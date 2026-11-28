@@ -33,7 +33,9 @@
    - Reuse the CQ-AP core (`cq_ap_core` / `ftx_cq_ap_inject`, `decode.c:1269–1320`) with a second force array. Do not add a second copy.
 5. **Consistency guard (new, mechanical).** A CRC-valid QSO-AP result is kept only if its decoded payload bits 0–27 and 29–56 **equal the forced values**. BP may flip a forced bit, because the forced magnitude is only 1.01 × the largest other one. Any other result is dropped and counted (`qso_mismatch`). Then the normal accept path follows: payload and text dedup, unpack, the plausibility filter, as for any tier.
 6. **Tag.** New tier `FTZ_TIER_QSO` and new `ApKind.Qso = 2`. The numbers are the native ↔ managed contract; `None = 0` and `Cq = 1` are unchanged. A QSO-AP row has `Path` as a tier-A row has. The tag is internal metadata, as `Cq` is: not serialised, and the panel, `ALL.TXT` and UDP are unchanged.
-7. **PSK Reporter: not uploaded.** A decode tagged `Qso` is excluded and counted under the existing `ap=` reason (`PskReporterEngine.cs:172`). FR-103's rule is that a decode the receiver helped with its own prior is not a spot. *(This differs from classic, which uploaded them untagged. The Product Owner may reverse it; see §5.)*
+7. **PSK Reporter: uploaded, as classic does** (Product Owner, 2026-11-28: "I don't see the issue with uploading them"). The `ap=` exclusion (`PskReporterEngine.cs:172`) stays `ApKind.Cq` only.
+   - **Why the CQ rule does not carry over.** CQ-AP forces only "CQ", so a false CQ-AP decode takes its callsign from weak bits and can spot a station that does not exist. QSO-AP forces the callsigns themselves: a false decode can only name the partner, who is in QSO with the station at that moment and so really on air and reaching it.
+   - **The worst case** is a spot with a slightly wrong report or time.
 8. **QSO automation is unchanged.** The answerer and caller read the decode as they do today. The tag is there if a later change wants to treat it differently.
 9. **Ordering and determinism.** The hit precedence becomes A → B → QSO → CQ. The sort by (frequency, time, payload) before the callsign table is touched is unchanged, so output stays byte-identical across thread counts.
 10. **Budget.** QSO-AP stops between candidates when the budget is gone, sets `abandoned`, and makes a residual round all-or-nothing, exactly as CQ-AP does.
@@ -55,7 +57,7 @@
    - `DecodeLeanAsync` snapshots `_apConstraints` **once per cycle** (it is volatile; one read), as classic does at `:915`, and passes it through `LeanCycleParams` to the lean call and to the XC round of the same cycle.
    - With `null` the flag is off.
    - Map `LeanTier.Qso` to `ApKind.Qso` at both mapping sites (`Ft8Decoder.cs:1784`, `Ft8LibInterop.cs:1079`).
-   - The PSK exclusion of §1.7 goes in. `IPskReporterStatusSource`'s `Ap` doc comment now says "CQ-AP or QSO-AP".
+   - PSK Reporter: no change (§1.7). The `ap=` exclusion stays `Cq` only.
 4. **Log:** the `lean:` line gains `qso-ap attempts=N decodes=M mismatch=K`, **counts only, never a callsign** (HK-037 / NFR-021). It is present only on cycles where AP was armed, so an unarmed cycle's line is unchanged.
 5. **REQUIREMENTS.md:** FR-108 gains one sentence for QSO-AP (as worded in §1). FR-103's ApKind enumeration gains `qso`. QA words it in the task.
 6. Shim / version bump as usual (`FT8_SHIM_VERSION` 20260084 unless taken). **Do NOT run ASan/UBSan/fuzz locally** (CI's `native-asan` job runs them on the PR).
@@ -71,7 +73,7 @@
 - **(f) Managed.**
   - With a fake interop: constraints set are passed to the lean call and to the XC round, and `null` clears them.
   - `LeanTier.Qso` maps to `ApKind.Qso`.
-  - A `Qso` decode is not uploaded and is counted under `ap=`.
+  - A `Qso` decode IS uploaded and is not counted under `ap=` (a `Cq` decode still is excluded).
 - **(g) Determinism.** Armed output is byte-identical at 1, 4 and 16 threads.
 
 ## 3. The replay (QA): ONE run, the false-decode control
@@ -108,5 +110,4 @@ The gain cannot be measured on the archived nights: they carry no QSO of the Cap
 
 - **MyCall-only AP** (replies to the Captain's CQ from callers not yet known: WSJT-X's "MyCall ??? ???"). Classic never had it, because the services arm only with a partner. It is a separate change on the Product Owner's word.
 - **Full-message AP** (MyCall HisCall RRR / RR73 / 73, forcing all 77 bits). WSJT-X's later AP types. A larger prior and a larger false-decode exposure; separate, if ever.
-- **Uploading QSO-AP decodes to PSK Reporter** (classic's behaviour). One line to reverse §1.7 if the Product Owner prefers parity.
 - **Classic.** It keeps its instead-of, pre-normalisation, OSD-on behaviour until DR-4 deletes it.
