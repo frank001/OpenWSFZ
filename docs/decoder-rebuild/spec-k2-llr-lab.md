@@ -90,7 +90,7 @@ Per slice and pooled, separately for K2, K2-iso, NOISE and DEC:
 5. L5 against L1 / L3 / L4: the interference share.
 6. Run cost (CPU-s per target per arm), pilot and full.
 
-**The reading rule (mechanical; HK-021).** A family is a **build candidate** only if ALL of these hold:
+**The reading rule (mechanical; HK-021).** It frames the report and does not gate anything: the numbers are reported, the Captain decides (minimal-test rule, 2026-11-24). A family is a **build candidate** only if ALL of these hold:
 - (i) **RESCUED ≥ 65 K2 targets pooled.** That is 5 % of the 1,308 K2 targets, ≈ 0.26 pp of the 24,910 WSJT-X decodes on the three slices. 0.26 pp is the size of the smallest change shipped so far in the rebuild: FINE-GRID H20 +0.60 pp; payload-fit H40 +0.97 pp. A smaller lever is not worth a native build at today's CPU (18 against the 6.31 target).
 - (ii) **Projected false ≤ 0.1 × projected gain per cycle**, i.e. precision ≥ ~90 %:
   - projected false per cycle = (FALSE_N / 2,000) × the slice's failed kept candidates per cycle in fgF (QA counts them from the probe rows; the xn figures were 45,322 / 69,543 / 70,117 over 170 / 240 / 240 cycles);
