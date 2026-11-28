@@ -1698,6 +1698,11 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         var sw = BudgetClock.StartNew(_timeProvider);
         int threads = _leanThreads;
         bool cqAp = _cqApEnabled;   // read ONCE per cycle, like every classic flag
+        // QSO-AP: the QSO services' AP constraints, ONE volatile read per cycle (as classic at the primary pass); it goes to the lean call and to this cycle's XC round. Null, or a
+        // callsign that did not pack, means off.
+        var qsoAp = _apConstraints;
+        byte[]? qsoApMycall  = qsoAp is { MycallBits.Length: >= 4, HiscallBits.Length: >= 4 } ? qsoAp.MycallBits[..4] : null;
+        byte[]? qsoApHiscall = qsoApMycall is not null ? qsoAp!.HiscallBits[..4] : null;
         var effort = (DecoderEffort)_effort;   // DR-2 step 2d: read ONCE per cycle
         // Step 2c: the residual rules read the same settings as the classic path, once per cycle, and act only in Both mode (as there).
         bool bothAudio       = _coherentFallbackAudio == CoherentFallbackAudio.Both;
@@ -1781,7 +1786,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
                     Band:         currentBand)
                 {
                     Path   = pathOverride ?? (tier == LeanTier.B ? PathFallback : PathOrdinary),   // the provenance tags the classic path gives the same kinds of row
-                    ApKind = tier == LeanTier.CqAp ? ApKind.Cq : ApKind.None
+                    ApKind = LeanTier.ToApKind(tier)
                 });
             }
             return mapped;
@@ -1795,7 +1800,8 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             Rounds: true, MaxRounds: effort == DecoderEffort.Fast ? 1 : 0,
             ResidualUngated: residualUngated, ResidualCandidates: residualCands,
             NoTierB: effort == DecoderEffort.Fast, WantResidual: xcOn, SkipFits: true,
-            Thin: LeanThin, TimeOsr: LeanTimeOsr, FreqOsr: LeanFreqOsr);
+            Thin: LeanThin, TimeOsr: LeanTimeOsr, FreqOsr: LeanFreqOsr,
+            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall);
 
         // Batch 1 leaves from the native call's round-0 hand-off: the callback (on the native call's thread) only completes this source with a copy; THIS flow publishes.
         var round0 = new TaskCompletionSource<LeanRound0>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1881,6 +1887,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         // XC-BUILD (S4): the template stage on the final residual (the buffer as of the last subtraction made; none when nothing was subtracted: a counted, logged skip).
         string xcOutcome = "off";
         int xcDetected = 0;
+        int xcQsoAttempts = 0, xcQsoDecodes = 0, xcQsoMismatch = 0;   // QSO-AP: the XC round's counts, added to the cycle's in the log line
         string xcRoundDetail = "";   // XC-ROUND: empty unless the round was attempted (so a cycle without it logs exactly what it did before)
         if (xcOn)
         {
@@ -1924,6 +1931,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
                     await onThirdBatch!(LeanBatchXcRound, batch4).ConfigureAwait(false);
                 }
                 xcRoundDetail = FormatLeanXcRound(xr.Stats, xcDetections.Count, batch4.Count);
+                xcQsoAttempts = xr.Stats.QsoApAttempts; xcQsoDecodes = xr.Stats.QsoApDecodes; xcQsoMismatch = xr.Stats.QsoApMismatch;
             }
         }
         sw.Stop();
@@ -1932,7 +1940,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         _logger?.LogInformation(
             "Cycle {Time}: lean: candidates={Candidates} tierA={TierA} results={Results} threads={Threads} abandoned={Abandoned} error={Error} " +
             "tierB: eligible={BEligible} attempted={BAttempted} crc={BCrc} f1b={BF1b} gated={BGated} published={BPublished} edge={BEdge} skipped={BSkipped} " +
-            "cqAp: attempts={CqAttempts} decodes={CqDecodes} " +
+            "cqAp: attempts={CqAttempts} decodes={CqDecodes}{QsoAp} " +
             "wall_ms spectrogram={SpecWall:F1} candidates={CandWall:F1} tierA={TierAWall:F1} tierB={TierBWall:F1} cqAp={CqWall:F1} unpack={UnpackWall:F1} total={TotalWall:F1} " +
             "cpu_ms spectrogram={SpecCpu:F1} candidates={CandCpu:F1} tierA={TierACpu:F1} tierB={TierBCpu:F1} cqAp={CqCpu:F1} unpack={UnpackCpu:F1} total={TotalCpu:F1} " +
             "s3: rounds={RoundsRun} ungated={Ungated} fitSkipped={S3Skipped} wall_ms={S3Wall:F1} cpu_ms={S3Cpu:F1} fitCpu_ms={S3Fit:F1} searchCpu_ms={S3Search:F1} decodeCpu_ms={S3Decode:F1} otherCpu_ms={S3Other:F1}{RoundDetail} " +
@@ -1940,6 +1948,8 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             timeStr, st.Candidates, st.TierADecodes, st.Results, st.Threads, st.Abandoned ? 1 : 0, st.Error,
             st.TierBEligible, st.TierBAttempted, st.TierBCrcValid, st.TierBF1b, st.TierBGated, st.TierBPublished, st.TierBEdge, st.TierBSkipped,
             st.CqApAttempts, st.CqApDecodes,
+            // QSO-AP: present only on a cycle where AP was armed (an unarmed cycle's line is unchanged); counts, never a callsign (HK-037 / NFR-021).
+            request.QsoAp ? $" qso-ap attempts={st.QsoApAttempts + xcQsoAttempts} decodes={st.QsoApDecodes + xcQsoDecodes} mismatch={st.QsoApMismatch + xcQsoMismatch}" : "",
             st.SpectrogramWallUs / 1000.0, st.CandidatesWallUs / 1000.0, st.TierAWallUs / 1000.0, st.TierBWallUs / 1000.0, st.CqApWallUs / 1000.0, st.UnpackWallUs / 1000.0, st.TotalWallUs / 1000.0,
             st.SpectrogramCpuUs / 1000.0, st.CandidatesCpuUs / 1000.0, st.TierACpuUs / 1000.0, st.TierBCpuUs / 1000.0, st.CqApCpuUs / 1000.0, st.UnpackCpuUs / 1000.0, st.TotalCpuUs / 1000.0,
             st.RoundsRun, st.Ungated, st.S3FitSkipped, st.S3WallUs / 1000.0, st.S3CpuUs / 1000.0, st.S3FitCpuUs / 1000.0, st.S3SearchCpuUs / 1000.0, st.S3DecodeCpuUs / 1000.0, st.S3OtherCpuUs / 1000.0,

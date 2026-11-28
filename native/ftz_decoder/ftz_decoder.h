@@ -29,7 +29,7 @@ extern "C" {
 #define FTZ_ERR_BADAUDIO (-4)   /* a sample is NaN, infinite or beyond +-FTZ_MAX_ABS_SAMPLE: not decodable audio        */
 #define FTZ_ERR_PARAM    (-5)   /* FINE-GRID: thin is not 0 or 1, or time_osr / freq_osr is not 0, 2 or 4 (nothing was run)  */
 
-#define FTZ_PARAMS_VERSION   7
+#define FTZ_PARAMS_VERSION   8
 #define FTZ_MIN_THREADS      1
 #define FTZ_MAX_THREADS      16
 #define FTZ_DEFAULT_THREADS  2
@@ -44,6 +44,7 @@ extern "C" {
 #define FTZ_FLAG_NO_TIER_B        32   /* step 2d, decoder.effort = fast: tier B is not run in any round (CQ-AP still is, if asked)                   */
 #define FTZ_FLAG_SKIP_FITS        64   /* step 2e (D3): a round-r result is fitted only if a candidate of round r that did NOT decode lies in its patch window (ftz_fit_needed) */
 
+#define FTZ_FLAG_QSO_AP           256  /* QSO-AP (params version 8): one extra BP-only attempt per eligible candidate with MyCall (payload bits 0-27) and HisCall (29-56) forced, before CQ-AP; params.ap_mycall / ap_hiscall */
 #define FTZ_FLAG_PROBE            128  /* SUB-PROBE (params version 6): test-only diagnostic; fill the caller's ftz_probe_t. OFF: nothing is allocated or computed. ON: the published decodes are byte-identical */
 
 #define FTZ_MAX_ROUNDS            3      /* rounds after round 0                                                                 */
@@ -56,6 +57,7 @@ extern "C" {
 #define FTZ_TIER_A   0
 #define FTZ_TIER_B   1
 #define FTZ_TIER_CQ  2
+#define FTZ_TIER_QSO 3   /* QSO-AP (shim 20260084); hit precedence A, B, QSO, CQ */
 
 /* Step 2d: the round-0 hand-off. Called once, on the thread that runs ftz_decode_cycle, while the call still holds its lock, right after round 0's results are
  * unpacked and BEFORE round 1 starts (also with n = 0: an empty batch 1 is a real cycle). results points at n FT8Result (48 bytes each) and tiers at n bytes
@@ -93,6 +95,10 @@ typedef struct
     int32_t time_osr;         /* search grid time oversampling: 0 = 2 (today), 2 or 4                                                                                              */
     int32_t freq_osr;         /* search grid frequency oversampling: 0 = 2 (today), 2 or 4 (4 is made by zero-padding the 2-symbol window; the window is not stretched)             */
     int32_t reserved3;
+    /* QSO-AP (params version 8); a caller built against version 7 has struct_size 96 and reads zero, and the flag as off. Pack28's four bytes (MSB-first, 28 bits used from the top)
+     * of MyCall and HisCall, read only with FTZ_FLAG_QSO_AP. 104 bytes in all. */
+    uint8_t ap_mycall[4];
+    uint8_t ap_hiscall[4];
 } ftz_params_t;
 
 /* ── SUB-PROBE: a test-only diagnostic, numbers only (no message text, no payload; HK-037). Read-only on decoder state. ──────────────────────────────────────
@@ -121,6 +127,8 @@ typedef struct
 #define FTZ_PO_NOT_KEPT_PATCH 12  /* a residual candidate outside every [f - 50, f + 100] Hz patch of the round's subtractions                                      */
 #define FTZ_PO_NOT_KEPT_CAP   13  /* RESERVED, never written on a CAND row: the cap cuts before ftx_find_candidates returns; see the LOW rows' reason 2              */
 #define FTZ_PO_B_SKIP         14  /* eligible for tier B, the budget ran out before it was attempted                                                              */
+#define FTZ_PO_QSO_OK         16  /* QSO-AP decoded and the result was published                                                                                 */
+#define FTZ_PO_QSO_FAIL       17  /* QSO-AP was attempted and failed (or its CRC-valid word broke the consistency guard), and the candidate did not go on to CQ-AP       */
 #define FTZ_PO_B_NOC3         15  /* tier B ran its estimate only: the coherent LLR stage (C3) and BP did not run                                                  */
 
 /* GATE codes (the gate column of a CAND row with outcome FTZ_PO_GATE). */
@@ -192,7 +200,7 @@ typedef struct
 /* Output statistics (aggregates only, never message text). Times are microseconds: wall per stage, and CPU summed over the
  * threads that worked on the stage. The counts and stage times of the first part are CUMULATIVE over all rounds (with the loop
  * off they are round 0's, as in step 2b). Twenty 32-bit fields and fourteen 64-bit times (80 + 112 = 192 bytes), then four
- * ftz_round_stats_t (448 bytes): 640 bytes. */
+ * ftz_round_stats_t (448 bytes): 640 bytes, then the QSO-AP block (32 bytes, shim 20260084): 672 bytes. */
 typedef struct
 {
     int32_t struct_size;
@@ -223,6 +231,12 @@ typedef struct
     int64_t unpack_wall_us,     unpack_cpu_us;
     int64_t total_wall_us,      total_cpu_us;
     ftz_round_stats_t rounds[FTZ_MAX_ROUNDS + 1];   /* [0] = round 0 (the step-2b work), [1..3] = the subtract-and-retry rounds */
+    /* QSO-AP (shim 20260084), counts and times only: attempts, rows in the output, CRC-valid words the consistency guard dropped. total_cpu_us includes qso_ap_cpu_us. 32 bytes. */
+    int32_t n_qso_attempts;
+    int32_t n_qso_decodes;
+    int32_t n_qso_mismatch;
+    int32_t reserved_qso;
+    int64_t qso_ap_wall_us, qso_ap_cpu_us;
 } ftz_stats_t;
 
 #define FTZ_MAX_CANDIDATES 256
@@ -291,6 +305,10 @@ int ftz_dedup_select(int round, int n, const uint8_t* payloads, const int32_t* s
 int ftz_test_thin(const int32_t* cands, int n, int cap, int time_osr, int freq_osr, int32_t* out);
 int ftz_test_waterfall(const float* pcm, int n, int time_osr, int freq_osr, int window_len, uint8_t* out, int out_cap, int32_t* dims);
 int ftz_text_replace_wins(int new_score, int old_score);
+/* QSO-AP test exports. ftz_qso_ap_build_force: force174 (174 bytes) gets 0 / 1 / 2 (not forced / bit 0 / bit 1) at payload bits 0-27 (MyCall) and 29-56 (HisCall) from Pack28's four bytes;
+ * returns 56, or -1 on a NULL argument. ftz_qso_guard_ok: 1 if a 10-byte payload carries the forced value at every forced position (the consistency guard, pure). */
+int ftz_qso_ap_build_force(const uint8_t* mycall, const uint8_t* hiscall, uint8_t* force174);
+int ftz_qso_guard_ok(const uint8_t* payload, const uint8_t* force174);
 
 /* 1 if a CRC-valid, new tier-B row of a residual round is published. f1b_passed: F1b <= T1. Since step 2e: an F1b-passed row, or (ungated on) any row, at any
  * frequency; rescand_on (decoder.coherentFallbackResidualCandidates) is accepted and has NO effect in the lean engine (the faithful union of classic's residual run

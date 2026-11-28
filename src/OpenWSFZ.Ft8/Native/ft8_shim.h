@@ -890,8 +890,14 @@ extern "C" {
  *              (time_sub, freq_sub). THIN drops a candidate when an already kept, higher-scoring candidate lies within 6.25 Hz and 0.16 s, before the cap (ftz_find_candidates; the vendored
  *              ftx_find_candidates is untouched). FINE makes the search grid 4 x 4: time by the hop, frequency by zero-padding the 2-symbol window (monitor_config_t.window_len, 0 = nfft = unchanged).
  *              An invalid thin or osr value returns FTZ_ERR_PARAM. Every default is off; the classic decoder is bit-identical.
+ *   20260084 - QSO-AP (lean only): ftz_params_t grows to version 8 (FTZ_FLAG_QSO_AP 256, ap_mycall[4], ap_hiscall[4]; a caller built against version 7 reads the flag as off) and ftz_stats_t to 672 bytes
+ *              (n_qso_attempts, n_qso_decodes, n_qso_mismatch, qso_ap_wall_us, qso_ap_cpu_us; total_cpu_us includes it). With the flag, every lean round (0, 1 to 3 and ftz_xc_round) makes ONE EXTRA
+ *              attempt per candidate that failed tier A and has no CRC-valid tier-B output, before CQ-AP: the CQ-AP core (normalise, then force at 1.01 x the largest other |LLR|, BP only) with payload
+ *              bits 0-27 = Pack28(MyCall) and 29-56 = Pack28(HisCall); a CRC-valid word whose bits at those positions differ from the forced values is dropped and counted. New tier FTZ_TIER_QSO (3),
+ *              probe outcomes FTZ_PO_QSO_OK 16 / FTZ_PO_QSO_FAIL 17; two test exports (ft8_qso_ap_pattern, ft8_qso_ap_probe_llrs). Flag off: every row, counter and probe row is as in 20260083.
+ *              The classic decoder and every classic export are untouched.
 */
-#define FT8_SHIM_VERSION 20260083
+#define FT8_SHIM_VERSION 20260084
 
 /* One decoded FT8 message. sizeof(FT8Result) == 48. */
 typedef struct
@@ -1178,6 +1184,27 @@ int ft8_cq_ap_probe_llrs(
     float*         out_final_llr174,
     uint8_t*       out_a91,
     int*           out_ldpc_errors);
+
+/*
+ * ft8_qso_ap_pattern — TEST export (QSO-AP, shim 20260084). force174 (174 bytes): 0 = not forced, 1 = forced to bit 0, 2 = forced to bit 1; payload bits 0-27 from
+ * mycall4 and 29-56 from hiscall4 (Pack28's four bytes, MSB-first). Returns 56, or -1 when an argument is NULL.
+ */
+int ft8_qso_ap_pattern(const uint8_t* mycall4, const uint8_t* hiscall4, uint8_t* out_force174);
+
+/*
+ * ft8_qso_ap_probe_llrs — TEST export. The QSO-AP core (normalise -> force the 56 positions -> BP only -> CRC) on a caller-supplied RAW 174-LLR vector, then the consistency
+ * guard. Returns 1 if a CRC-valid codeword was found (*out_guard_ok then says whether it carries the forced values; a 0 is a mismatch the decoder drops), 0 if not, -1 on bad
+ * arguments. out_final_llr174 (optional, 174 floats), out_a91 (optional, 12 bytes), out_ldpc_errors and out_guard_ok (optional).
+ */
+int ft8_qso_ap_probe_llrs(
+    const float*   raw_llr174,
+    const uint8_t* mycall4,
+    const uint8_t* hiscall4,
+    int            max_iters,
+    float*         out_final_llr174,
+    uint8_t*       out_a91,
+    int*           out_ldpc_errors,
+    int*           out_guard_ok);
 
 /*
  * ft8_encode_message — encode an FT8 text message to 79 tone indices.

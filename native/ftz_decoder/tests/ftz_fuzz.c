@@ -90,6 +90,7 @@ static int g_inject = 0;     /* the test hook inject_error_round of the next cal
 static int g_probe_cap = 0;  /* SUB-PROBE: rows of the probe buffer of the next call (0 = flag off); the buffer is exactly-sized, so AddressSanitizer sees any write past it */
 static int g_probe_rows = 0, g_probe_overflows = 0, g_probe_runs = 0;
 static int g_thin = 0, g_tosr = 0, g_fosr = 0;   /* FINE-GRID: thin and the search grid of the next call (0 = today's) */
+static int g_qso = 0;                            /* QSO-AP: 1 arms the QSO a-priori attempt (a fixed pair of 28-bit values) on the next calls */
 
 static int decode_full2(const float* pcm, int n, int threads, int max_cand, int flags, int budget_ms, int max_rounds, int expire_round,
                         FT8Result* out, uint8_t* tiers, uint8_t* rounds, ftz_stats_t* st, cb_probe_t* probe, float* out_residual)
@@ -107,6 +108,8 @@ static int decode_full2(const float* pcm, int n, int threads, int max_cand, int 
     p.out_residual = out_residual;
     p.inject_error_round = g_inject;
     p.thin = g_thin; p.time_osr = g_tosr; p.freq_osr = g_fosr;
+    if (g_qso) { p.flags |= FTZ_FLAG_QSO_AP; p.ap_mycall[0] = 0x2A; p.ap_mycall[1] = 0x5C; p.ap_mycall[2] = 0x13; p.ap_mycall[3] = 0xB0;
+                 p.ap_hiscall[0] = 0x71; p.ap_hiscall[1] = 0x0E; p.ap_hiscall[2] = 0xD4; p.ap_hiscall[3] = 0x60; }
     ftz_probe_t pb;
     ftz_probe_row_t* rows = NULL;
     if (g_probe_cap > 0)
@@ -126,7 +129,7 @@ static int decode_full2(const float* pcm, int n, int threads, int max_cand, int 
         {
             const ftz_probe_row_t* r = &rows[i];
             CHECK(r->kind >= FTZ_PROBE_SUB && r->kind <= FTZ_PROBE_LOW && r->round >= 0 && r->round <= FTZ_MAX_ROUNDS, "probe row %d: kind %d round %d", i, r->kind, r->round);
-            CHECK(r->kind == FTZ_PROBE_CAND ? (r->outcome >= 0 && r->outcome <= FTZ_PO_B_NOC3) : 1, "probe row %d: outcome %d", i, r->outcome);
+            CHECK(r->kind == FTZ_PROBE_CAND ? (r->outcome >= 0 && r->outcome <= FTZ_PO_QSO_FAIL) : 1, "probe row %d: outcome %d", i, r->outcome);
             CHECK(r->kind != FTZ_PROBE_LOW || (r->round >= 1 && r->kept >= 0 && r->kept <= 2), "probe row %d: LOW round %d reason %d", i, r->round, r->kept);
             CHECK(r->kind != FTZ_PROBE_SUB || r->round >= 1, "probe row %d: SUB in round %d", i, r->round);
         }
@@ -203,6 +206,31 @@ static int determinism(const char* path)
             CHECK(memcmp(first_resid, cur_resid, sizeof(first_resid)) == 0, "%s threads=%d: residual differs from threads=1", path, threads[t]);
             CHECK(probe.n == first_cb_n, "%s threads=%d: callback delivered %d, expected %d", path, threads[t], probe.n, first_cb_n);
         }
+    }
+    {   /* QSO-AP: armed with a fixed pair, the cycle's results, tiers and rounds are the same at 1 and 16 threads, and the stats counters are consistent */
+        static FT8Result qa[MAX_RESULTS], qb[MAX_RESULTS];
+        static uint8_t qta[MAX_RESULTS], qtb[MAX_RESULTS], qra[MAX_RESULTS], qrb[MAX_RESULTS];
+        int qna = -1;
+        g_qso = 1;
+        const int qthreads[] = { 1, 16 };
+        for (int t = 0; t < 2; t++)
+        {
+            ft8_hash_state_restore(start, image_size);
+            ftz_stats_t qs;
+            int rc = decode_full2(pcm, n, qthreads[t], 0, LOOP_FLAGS, 0, 0, 0, t == 0 ? qa : qb, t == 0 ? qta : qtb, t == 0 ? qra : qrb, &qs, NULL, NULL);
+            CHECK(rc >= 0, "%s qso-ap threads=%d: error %d", path, qthreads[t], rc);
+            if (rc < 0) continue;
+            CHECK(qs.n_qso_decodes >= 0 && qs.n_qso_decodes <= qs.n_qso_attempts && qs.n_qso_mismatch >= 0 && qs.n_qso_mismatch <= qs.n_qso_attempts, "%s qso-ap threads=%d: counters %d/%d/%d", path, qthreads[t], qs.n_qso_attempts, qs.n_qso_decodes, qs.n_qso_mismatch);
+            if (t == 0) qna = rc;
+            else
+            {
+                CHECK(rc == qna, "%s qso-ap threads=%d: %d results, expected %d", path, qthreads[t], rc, qna);
+                int m = rc < qna ? rc : qna;
+                CHECK(memcmp(qa, qb, sizeof(FT8Result) * (size_t)m) == 0 && memcmp(qta, qtb, (size_t)m) == 0 && memcmp(qra, qrb, (size_t)m) == 0, "%s qso-ap threads=%d: output differs from threads=1", path, qthreads[t]);
+            }
+        }
+        g_qso = 0;
+        printf("determinism %s: qso-ap armed, %d result(s), identical at 1/16 threads\n", path, qna);
     }
     {   /* XC-ROUND: the same fixed detections on the residual at 1, 2 and 16 threads give the same bytes (results, tiers, rounds, probe rows) */
         static FT8Result xa[MAX_RESULTS], xb[MAX_RESULTS];

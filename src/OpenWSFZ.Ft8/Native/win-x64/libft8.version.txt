@@ -1,4 +1,14 @@
-=== CURRENT: FINE-GRID, a thinned candidate list and a finer search grid, lean only (FT8_SHIM_VERSION 20260083) ===
+=== CURRENT: QSO-AP, a-priori decoding of MyCall and HisCall in the lean engine (FT8_SHIM_VERSION 20260084) ===
+
+Built 2026-11-28 on feat/lean-qso-ap (from qa/sprint-qso-ap e314b793, main 0e6c4b1e), local, not pushed. QA task dev-tasks/2026-11-28-lean-qso-ap.md (spec docs/decoder-rebuild/spec-qso-ap.md).
+What changed (native). ftz_params_t version 8: FTZ_FLAG_QSO_AP (256), ap_mycall[4], ap_hiscall[4] (Pack28's bytes); a caller built against version 7 reads the flag as off. ftz_stats_t grows to 672 bytes (n_qso_attempts,
+  n_qso_decodes, n_qso_mismatch, qso_ap_wall_us, qso_ap_cpu_us; total_cpu_us includes it). With the flag, every lean round (0, 1 to 3, ftz_xc_round) makes ONE EXTRA attempt per candidate that failed tier A and has no
+  CRC-valid tier-B output, BEFORE CQ-AP: the CQ-AP core (ftx_decode_candidate_cq_ap: normalise, force at 1.01 x the largest other |LLR|, BP only) with a second force array (payload bits 0-27 and 29-56); a CRC-valid word whose
+  bits at those positions differ from the forced ones is dropped and counted. New tier FTZ_TIER_QSO (3), hit precedence A, B, QSO, CQ; probe outcomes FTZ_PO_QSO_OK 16 / FTZ_PO_QSO_FAIL 17. Test exports ft8_qso_ap_pattern,
+  ft8_qso_ap_probe_llrs, ftz_qso_ap_build_force, ftz_qso_guard_ok (rebuild_shim.bat /EXPORT). Flag off: every row, counter and probe row equals 20260083 (LeanEngineQsoApUnarmedGoldenTests, recorded SHA-256 on the base build).
+  The classic decoder (ft8_decode_all, ftx_decode_candidate_ap, SubtractionPass) is untouched.
+
+=== PREVIOUS: FINE-GRID, a thinned candidate list and a finer search grid, lean only (FT8_SHIM_VERSION 20260083) ===
 
 Built 2026-11-27 on feat/fine-grid (from origin/main ea3350e2), local, not pushed. QA task dev-tasks/2026-11-27-fine-grid-thin-candidates-and-finer-search-grid.md (spec docs/decoder-rebuild/spec-fine-grid.md).
 What changed (native). ftz_params_t version 7: thin (0/1), time_osr, freq_osr (0, 2 or 4; 0 = 2); a caller built against version 6 reads zero = today's search. Anything else returns FTZ_ERR_PARAM. THIN (ftz_find_candidates in
