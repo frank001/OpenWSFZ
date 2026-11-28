@@ -32,6 +32,10 @@ Base `e314b793` (`qa/sprint-qso-ap`). 18 files, +1,048/-30. Spec: `docs/decoder-
 5. **VERSION left at 1.2** by the Developer (G9b keys on a new OpenSpec proposal; the spec is under `docs/`). Accepted, as FINE-GRID shipped without a bump.
 6. **Struct size and wire layout** differ from the neighbours (two `uint` words for the call bytes; a 672-byte stats struct): documented in the header comments and the shim changelog.
 
+## Addendum (QA, 2026-11-28): macOS fix `e385f099`
+
+CI on PR #310 was red on macOS only: test (a)'s recorded hashes, made on Windows, cover float fields and differ on arm64 (TESTING_STRATEGY section 11). The Developer's `e385f099` (test file only, 29 insertions) adds a second hash per case over the platform-independent part (text, tier, round, in order), recorded on the same base build `e314b793`, compared on every platform; the float hash stays for Windows and Linux. Reviewed the diff: nothing else changed, no `src/` or `native/` line. Verdict unchanged: APPROVED (Reviewed-commit for the fix: `e385f0991adf5e4dc2dd894d3de6fecc67a126b9`).
+
 ## Not covered
 
 No replay yet (QA's one false-decode control follows, `spec-qso-ap.md` section 3). No browser or on-air run: the gain during a real QSO is shown only by the Developer's synthetic sweep.
