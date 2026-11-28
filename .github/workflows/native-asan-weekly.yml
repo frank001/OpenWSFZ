@@ -1,0 +1,32 @@
+name: Native ASan weekly
+
+# The lean decoder's native code under AddressSanitizer and UndefinedBehaviorSanitizer (FR-108).
+# It used to be a job of ci.yml on every push; it took about 24 minutes, longer than every other job,
+# and had never failed on a real defect (Captain, 2026-11-28: remove it from CI, keep a weekly run).
+# native/ftz_decoder/tests/run_asan.sh builds the same sources as build_linux.sh with the sanitizers on,
+# then runs the harness ftz_fuzz.c: determinism at 1, 2 and 4 threads on the committed synthetic fixtures,
+# 10,000 fuzz runs (random, clipped, silent and DC audio, truncated and oversized buffers) and the
+# bad-audio / argument-error cases. A sanitizer report aborts the process: the run fails.
+#
+# A scheduled workflow runs only from the default branch. For a native change that must be checked before it
+# is merged, start it by hand on the branch: `gh workflow run native-asan-weekly.yml --ref <branch>`
+# (or "Run workflow" in the Actions tab).
+on:
+  schedule:
+    # Saturday 03:00 UTC, when nobody is waiting on CI.
+    - cron: '0 3 * * 6'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-asan:
+    name: Native ASan + UBSan (lean decoder)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Build and run the lean decoder's native tests under ASan + UBSan
+        run: bash native/ftz_decoder/tests/run_asan.sh --runs=10000
