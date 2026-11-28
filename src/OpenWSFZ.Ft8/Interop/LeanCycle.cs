@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using OpenWSFZ.Abstractions;
 
 namespace OpenWSFZ.Ft8.Interop;
 
@@ -17,13 +18,19 @@ namespace OpenWSFZ.Ft8.Interop;
 /// (default <see cref="LeanProbe.MaxRows"/>, the worst case; tests lower it to exercise the overflow). The daemon never sets either.
 /// FINE-GRID: <paramref name="Thin"/> drops a candidate when an already kept, higher-scoring one lies within 6.25 Hz and 0.16 s (before the cap), and <paramref name="TimeOsr"/> /
 /// <paramref name="FreqOsr"/> set the search grid's oversampling (0 = today's 2; only 2 or 4 are valid, anything else is a native error). Lean only, all off by default; the classic decoder never reads them.
+/// QSO-AP: <paramref name="QsoApMycall"/> and <paramref name="QsoApHiscall"/> are Pack28's four bytes of MyCall and HisCall (both set, or the QSO a-priori attempt is off); the daemon fills them from the QSO services' AP constraints, once per cycle.
 /// </summary>
 internal readonly record struct LeanCycleParams(
     int Threads, bool CqAp = false, int? BudgetMs = null, int MaxCandidates = 0,
     bool Rounds = false, int MaxRounds = 0, bool ResidualUngated = false, bool ResidualCandidates = false, int ExpireRound = 0,
     bool NoTierB = false, bool WantResidual = false, bool SkipFits = false, int InjectErrorRound = 0,
     bool Probe = false, int ProbeCapacity = LeanProbe.MaxRows,
-    bool Thin = false, int TimeOsr = 0, int FreqOsr = 0);
+    bool Thin = false, int TimeOsr = 0, int FreqOsr = 0,
+    byte[]? QsoApMycall = null, byte[]? QsoApHiscall = null)
+{
+    /// <summary>True when both callsigns are given (four bytes each): the native QSO-AP attempt runs.</summary>
+    public bool QsoAp => QsoApMycall is { Length: 4 } && QsoApHiscall is { Length: 4 };
+}
 
 /// <summary>Where a lean result came from (the native <c>FTZ_TIER_*</c> values).</summary>
 internal static class LeanTier
@@ -36,6 +43,12 @@ internal static class LeanTier
 
     /// <summary>The CQ a-priori attempt.</summary>
     public const byte CqAp = 2;
+
+    /// <summary>The QSO a-priori attempt (MyCall and HisCall forced).</summary>
+    public const byte Qso = 3;
+
+    /// <summary>The provenance tag a tier carries on a published decode.</summary>
+    public static ApKind ToApKind(byte tier) => tier == CqAp ? ApKind.Cq : tier == Qso ? ApKind.Qso : ApKind.None;
 }
 
 /// <summary>
@@ -66,6 +79,15 @@ internal struct FtzParamsWire
     public int TimeOsr;
     public int FreqOsr;
     public int Reserved3;
+    // QSO-AP (params version 8): Pack28's four bytes of MyCall and HisCall, MSB-first, each read as one little-endian word (so the bytes sit in memory in order). 104 bytes in all.
+    public uint ApMycall;
+    public uint ApHiscall;
+
+    /// <summary><c>FTZ_FLAG_QSO_AP</c>.</summary>
+    public const int FlagQsoAp = 256;
+
+    /// <summary>Four bytes as the little-endian word whose memory layout is those bytes.</summary>
+    internal static uint WordOf(byte[]? b) => b is { Length: >= 4 } ? (uint)(b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) : 0u;
 
     /// <summary><c>FTZ_FLAG_PROBE</c>.</summary>
     public const int FlagProbe = 128;
@@ -184,6 +206,9 @@ internal struct FtzStatsWire
     public long UnpackWallUs, UnpackCpuUs;
     public long TotalWallUs, TotalCpuUs;
     public FtzRoundWire Round0, Round1, Round2, Round3;
+    // QSO-AP (shim 20260084): 32 bytes, 672 in all.
+    public int NQsoAttempts, NQsoDecodes, NQsoMismatch, ReservedQso;
+    public long QsoApWallUs, QsoApCpuUs;
 }
 
 /// <summary>
@@ -250,6 +275,16 @@ internal readonly record struct LeanCycleStats(
     public int CqApAttempts { get; init; }
     /// <summary>CQ-AP rows in the output.</summary>
     public int CqApDecodes { get; init; }
+    /// <summary>QSO-AP attempts (candidates that failed tier A and tier B, with MyCall and HisCall armed).</summary>
+    public int QsoApAttempts { get; init; }
+    /// <summary>QSO-AP rows in the output.</summary>
+    public int QsoApDecodes { get; init; }
+    /// <summary>CRC-valid QSO-AP words the consistency guard dropped (a forced bit came out different).</summary>
+    public int QsoApMismatch { get; init; }
+    /// <summary>QSO-AP wall time, microseconds.</summary>
+    public long QsoApWallUs { get; init; }
+    /// <summary>QSO-AP CPU time summed over the workers, microseconds (included in the total).</summary>
+    public long QsoApCpuUs { get; init; }
     /// <summary>Tier B wall time, microseconds.</summary>
     public long TierBWallUs { get; init; }
     /// <summary>Tier B CPU time summed over the workers, microseconds.</summary>
@@ -293,6 +328,7 @@ internal readonly record struct LeanCycleStats(
         TierBEligible = s.NBEligible, TierBAttempted = s.NBAttempted, TierBCrcValid = s.NBCrcValid, TierBF1b = s.NBF1b, TierBGated = s.NBGated,
         TierBPublished = s.NBPublished, TierBEdge = s.NBEdge, TierBSkipped = s.NBSkipped,
         CqApAttempts = s.NCqAttempts, CqApDecodes = s.NCqDecodes,
+        QsoApAttempts = s.NQsoAttempts, QsoApDecodes = s.NQsoDecodes, QsoApMismatch = s.NQsoMismatch, QsoApWallUs = s.QsoApWallUs, QsoApCpuUs = s.QsoApCpuUs,
         TierBWallUs = s.TierBWallUs, TierBCpuUs = s.TierBCpuUs, CqApWallUs = s.CqApWallUs, CqApCpuUs = s.CqApCpuUs,
         RoundsRun = s.NRounds, Ungated = s.NUngated,
         Rounds = [LeanRoundStats.From(in s.Round0), LeanRoundStats.From(in s.Round1), LeanRoundStats.From(in s.Round2), LeanRoundStats.From(in s.Round3)],

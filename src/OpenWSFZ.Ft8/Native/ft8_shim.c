@@ -2964,3 +2964,35 @@ int ft8_coherent_fallback_process(
  * them, and so no build recipe needs a new compile line. Nothing above this line refers to them: the classic path is
  * untouched. */
 #include "../../../native/ftz_decoder/ftz_decoder.c"
+
+/* ── QSO-AP test exports (lean, shim 20260084) ─────────────────────────────────────────────────────────────────────────────
+ * Defined after the include above because they use ftz_qso_ap_build_force and ftz_qso_guard_ok. Test-only: the daemon never calls them. */
+
+/* The force pattern of a MyCall / HisCall pair (Pack28's four bytes each): 0 / 1 / 2 per LDPC position. Returns 56, or -1 on a NULL argument. */
+int ft8_qso_ap_pattern(const uint8_t* mycall4, const uint8_t* hiscall4, uint8_t* out_force174)
+{
+    return ftz_qso_ap_build_force(mycall4, hiscall4, out_force174);
+}
+
+/* The QSO-AP core (normalise -> force -> BP only -> CRC) on a caller-supplied RAW 174-LLR vector, then the consistency guard. Returns 1 when a CRC-valid codeword
+ * came out (out_guard_ok then says whether it carried the forced bits), 0 when none did, -1 on bad arguments. out_a91 (12 bytes) receives the packed codeword. */
+int ft8_qso_ap_probe_llrs(
+    const float*   raw_llr174,
+    const uint8_t* mycall4,
+    const uint8_t* hiscall4,
+    int            max_iters,
+    float*         out_final_llr174,
+    uint8_t*       out_a91,
+    int*           out_ldpc_errors,
+    int*           out_guard_ok)
+{
+    if (raw_llr174 == NULL) return -1;
+    uint8_t force[FTX_LDPC_N];
+    if (ftz_qso_ap_build_force(mycall4, hiscall4, force) < 0) return -1;
+    uint8_t a91[FTX_LDPC_K_BYTES];
+    memset(a91, 0, sizeof(a91));
+    const int ok = ftx_cq_ap_probe_llrs(raw_llr174, force, max_iters, 0 /* BP only */, out_final_llr174, a91, out_ldpc_errors);
+    if (out_a91 != NULL) memcpy(out_a91, a91, sizeof(a91));
+    if (out_guard_ok != NULL) *out_guard_ok = ok ? ftz_qso_guard_ok(a91, force) : 0;
+    return ok;
+}

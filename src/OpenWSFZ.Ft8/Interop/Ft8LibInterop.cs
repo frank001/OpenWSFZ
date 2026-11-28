@@ -491,7 +491,7 @@ internal static class Ft8LibInterop
     /// <c>ft8_coherent_fallback_set_groups</c>) with the new structs <c>FT8CohSetOutcome</c> and <c>FT8CohSetsResult</c>; nothing in the
     /// decode path calls them, no existing export or struct changes.
     /// </remarks>
-    private const int ExpectedShimVersion = 20260083;
+    private const int ExpectedShimVersion = 20260084;
 
     /// <summary>
     /// The native shim's actual loaded ABI version, as read once by the startup ABI
@@ -631,6 +631,20 @@ internal static class Ft8LibInterop
         [Out] float[] outFinalLlr174,
         [Out] byte[]  outA91,
         out int       outLdpcErrors);
+
+    /// <summary>QSO-AP (test export): the force pattern of a MyCall / HisCall pair (Pack28's four bytes each).</summary>
+    [DllImport("libft8.dll", EntryPoint = "ft8_qso_ap_pattern", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeQsoApPattern([In] byte[] mycall4, [In] byte[] hiscall4, [Out] byte[] force174);
+
+    /// <summary>QSO-AP (test export): the QSO-AP core on a raw 174-LLR vector, then the consistency guard.</summary>
+    [DllImport("libft8.dll", EntryPoint = "ft8_qso_ap_probe_llrs", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeQsoApProbeLlrs(
+        [In] float[] rawLlr174, [In] byte[] mycall4, [In] byte[] hiscall4, int maxIters,
+        [Out] float[] outFinalLlr174, [Out] byte[] outA91, out int outLdpcErrors, out int outGuardOk);
+
+    /// <summary>QSO-AP (test export): the consistency guard's predicate, pure.</summary>
+    [DllImport("libft8.dll", EntryPoint = "ftz_qso_guard_ok", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeQsoGuardOk([In] byte[] payload10, [In] byte[] force174);
 
     /// <summary>
     /// Return per-pass new-decode counts from the most recent
@@ -1052,7 +1066,8 @@ internal static class Ft8LibInterop
                           | (request.ResidualCandidates ? FtzParamsWire.FlagResidualCandidates : 0)
                           | (request.NoTierB ? FtzParamsWire.FlagNoTierB : 0)
                           | (request.SkipFits ? FtzParamsWire.FlagSkipFits : 0)
-                          | (request.Probe ? FtzParamsWire.FlagProbe : 0),
+                          | (request.Probe ? FtzParamsWire.FlagProbe : 0)
+                          | (request.QsoAp ? FtzParamsWire.FlagQsoAp : 0),
             BudgetMs      = request.BudgetMs.GetValueOrDefault(),
             MaxRounds     = request.MaxRounds,
             ExpireRound   = request.ExpireRound,
@@ -1060,6 +1075,8 @@ internal static class Ft8LibInterop
             Thin          = request.Thin ? 1 : 0,
             TimeOsr       = request.TimeOsr,
             FreqOsr       = request.FreqOsr,
+            ApMycall      = request.QsoAp ? FtzParamsWire.WordOf(request.QsoApMycall) : 0u,
+            ApHiscall     = request.QsoAp ? FtzParamsWire.WordOf(request.QsoApHiscall) : 0u,
         };
         if (onRound0 is not null)
         {
@@ -1076,7 +1093,7 @@ internal static class Ft8LibInterop
                         var w = Marshal.PtrToStructure<Ft8NativeResultWire>(resultsPtr + i * stride);
                         byte tier = tiersPtr == IntPtr.Zero ? LeanTier.A : Marshal.ReadByte(tiersPtr, i);
                         tierCopy[i] = tier;
-                        copy[i] = new Ft8NativeResult { FreqHz = w.FreqHz, Dt = w.Dt, Snr = w.Snr, Message = w.Message, ApKind = tier == LeanTier.CqAp ? ApKind.Cq : ApKind.None };
+                        copy[i] = new Ft8NativeResult { FreqHz = w.FreqHz, Dt = w.Dt, Snr = w.Snr, Message = w.Message, ApKind = LeanTier.ToApKind(tier) };
                     }
                     onRound0(new LeanRound0(copy, tierCopy));
                 }
@@ -1149,7 +1166,7 @@ internal static class Ft8LibInterop
                 Dt      = wire[i].Dt,
                 Snr     = wire[i].Snr,
                 Message = wire[i].Message,
-                ApKind  = tiers[i] == LeanTier.CqAp ? ApKind.Cq : ApKind.None,
+                ApKind  = LeanTier.ToApKind(tiers[i]),
             };
         }
         return new LeanCycleOutcome(results, LeanCycleStats.From(in stats))
@@ -1214,13 +1231,16 @@ internal static class Ft8LibInterop
                           | (request.ResidualUngated ? FtzParamsWire.FlagResidualUngated : 0)
                           | (request.ResidualCandidates ? FtzParamsWire.FlagResidualCandidates : 0)
                           | (request.NoTierB ? FtzParamsWire.FlagNoTierB : 0)
-                          | (request.Probe ? FtzParamsWire.FlagProbe : 0),
+                          | (request.Probe ? FtzParamsWire.FlagProbe : 0)
+                          | (request.QsoAp ? FtzParamsWire.FlagQsoAp : 0),
             BudgetMs      = request.BudgetMs.GetValueOrDefault(),
             ExpireRound   = request.ExpireRound,
             InjectErrorRound = request.InjectErrorRound,
             Thin          = request.Thin ? 1 : 0,
             TimeOsr       = request.TimeOsr,
             FreqOsr       = request.FreqOsr,
+            ApMycall      = request.QsoAp ? FtzParamsWire.WordOf(request.QsoApMycall) : 0u,
+            ApHiscall     = request.QsoAp ? FtzParamsWire.WordOf(request.QsoApHiscall) : 0u,
         };
 
         FtzProbeRowWire[]? probeRows = null;
@@ -1289,7 +1309,7 @@ internal static class Ft8LibInterop
                 Dt      = wire[i].Dt,
                 Snr     = wire[i].Snr,
                 Message = wire[i].Message,
-                ApKind  = outTiers[i] == LeanTier.CqAp ? ApKind.Cq : ApKind.None,
+                ApKind  = LeanTier.ToApKind(outTiers[i]),
             };
         }
         return new LeanCycleOutcome(results, LeanCycleStats.From(in stats))
@@ -1468,6 +1488,41 @@ internal static class Ft8LibInterop
         if (rc < 0)
             throw new InvalidOperationException("ft8_cq_ap_probe_llrs rejected its arguments.");
         return (rc == 1, final, a91, errors);
+    }
+
+    /// <summary>
+    /// QSO-AP (test export): the force pattern for MyCall and HisCall (Pack28's four bytes each), one entry per codeword position
+    /// (0 = not forced, 1 = forced to bit 0, 2 = forced to bit 1): payload bits 0-27 and 29-56.
+    /// </summary>
+    internal static byte[] QsoApPattern(byte[] mycall4, byte[] hiscall4)
+    {
+        EnsureInitialized();
+        var force = new byte[FtxLdpcN];
+        if (NativeQsoApPattern(mycall4, hiscall4, force) < 0)
+            throw new InvalidOperationException("ft8_qso_ap_pattern rejected its arguments.");
+        return force;
+    }
+
+    /// <summary>
+    /// QSO-AP (test export): normalise, force the 56 positions, BP only, CRC, on a RAW 174-LLR vector; <c>GuardOk</c> says whether a CRC-valid word carries the forced values
+    /// (a <c>false</c> is a mismatch the decoder drops and counts).
+    /// </summary>
+    internal static (bool Decoded, bool GuardOk, float[] FinalLlr, byte[] A91, int LdpcErrors) QsoApProbeLlrs(float[] rawLlr174, byte[] mycall4, byte[] hiscall4, int maxIters)
+    {
+        EnsureInitialized();
+        var final = new float[FtxLdpcN];
+        var a91   = new byte[Ft8NativeA91Bytes];
+        int rc = NativeQsoApProbeLlrs(rawLlr174, mycall4, hiscall4, maxIters, final, a91, out int errors, out int guard);
+        if (rc < 0)
+            throw new InvalidOperationException("ft8_qso_ap_probe_llrs rejected its arguments.");
+        return (rc == 1, guard != 0, final, a91, errors);
+    }
+
+    /// <summary>QSO-AP (test export): the consistency guard on a 10-byte payload and a force pattern.</summary>
+    internal static bool QsoGuardOk(byte[] payload10, byte[] force174)
+    {
+        EnsureInitialized();
+        return NativeQsoGuardOk(payload10, force174) != 0;
     }
 
     /// <summary>Codeword length (FTX_LDPC_N).</summary>

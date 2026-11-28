@@ -227,6 +227,10 @@ link /DLL ^
   /EXPORT:ft8_get_last_cq_ap_stats ^
   /EXPORT:ft8_cq_ap_pattern ^
   /EXPORT:ft8_cq_ap_probe_llrs ^
+  /EXPORT:ft8_qso_ap_pattern ^
+  /EXPORT:ft8_qso_ap_probe_llrs ^
+  /EXPORT:ftz_qso_ap_build_force ^
+  /EXPORT:ftz_qso_guard_ok ^
   /EXPORT:ftz_decode_cycle ^
   /EXPORT:ftz_xc_round ^
   /EXPORT:ftz_shutdown ^
