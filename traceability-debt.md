@@ -218,3 +218,15 @@ FR-087  # Settings opens over the live main page (modal iframe panel, one guarde
         # tests/web-ui/gui-state.playwright.mjs (A3-A9: close paths, dirty guard, config refresh,
         # daemon restart, direct visit, Ctrl-click, 401).
         # Remove when the Playwright script runs in CI and a mapped test can name FR-087.
+
+## Pending — waterfall-time-axis (waterfall time scale, #306)
+
+FR-110  # The waterfall has a selectable time scale with cycle markers — JS/canvas; UI-layer
+        # only, same class of gap as FR-086 above. The pure logic (group anchoring, per-bin
+        # maximum, the incremental render equal to the repaint after every step past ring
+        # wrap-around, marker rows, scale normalisation, storage guard) IS covered by node --test
+        # cases in web/js/waterfallTimeScale.test.js, invisible to TraceabilityCheck for the
+        # same reason as FR-086. The control, its persistence and the cursor regression at x1
+        # and x6 are exercised by the COMMITTED Playwright script
+        # tests/web-ui/waterfall-time-scale.playwright.mjs.
+        # Remove when the Playwright script runs in CI and a mapped test can name FR-110.
