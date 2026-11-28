@@ -443,6 +443,17 @@ internal static class Program
                 decoder.SetEngine(eng == "lean" ? DecoderEngine.Lean : DecoderEngine.Classic);
                 _leanThreads = a.TryGetValue("lean-threads", out var lt) ? int.Parse(lt, CultureInfo.InvariantCulture) : DecoderConfig.DefaultThreads;
                 decoder.SetLeanThreads(_leanThreads);
+#if HAS_QSOAP
+                // QSO-AP (shim 20260084, spec-qso-ap.md): --qso-ap MYCALL,HISCALL arms the decoder exactly as the QSO services do (SetApConstraints with Pack28's bytes), so the cycle's
+                // single read, the lean call and the XC round are the production path. Callsigns come from the command line only and are never logged; the log gets "armed" only.
+                if (a.TryGetValue("qso-ap", out var qap))
+                {
+                    var qparts = qap.Split(',');
+                    if (qparts.Length != 2 || qparts[0].Length == 0 || qparts[1].Length == 0) throw new ArgumentException("--qso-ap MYCALL,HISCALL");
+                    decoder.SetApConstraints(new Ft8ApConstraints(Ft8CallsignPacker.Pack28(qparts[0]), Ft8CallsignPacker.Pack28(qparts[1])));
+                    log.Line("INFO", "QSO-AP armed (lean engine): both callsigns packed");
+                }
+#endif
 #if HAS_FINEGRID
                 // FINE-GRID: --lean-thin 0|1, --lean-time-osr and --lean-freq-osr (0, 2 or 4; 0 = today's 2). Logged at the start so a run records what it ran with.
                 LeanThin = a.TryGetValue("lean-thin", out var lth) && lth == "1";
