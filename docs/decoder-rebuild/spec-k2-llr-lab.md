@@ -121,6 +121,19 @@ Calibration note: the ledger shows "findable localised defect" calls running hig
 - OSD as a lever on its own (classic K5, only reported as a column here).
 - Retry ordering (ruled out, 99 % retried).
 
+## 6a. Rulings on QA's pilot (2026-11-28)
+
+The pilot used 12 K2, 40 round-0 K2, 60 DEC and 200 NOISE targets; `libft8.dll` = pin `0ef023d5…`.
+
+1. **C0 corrected (Architect error, HK-038).** The ±0.02 s spread bar ignored that WSJT-X logs DT in 0.1 s steps, so its p10–p90 can never be narrower than about 0.1 s. New C0: **the median offset is the same on all three slices to within 0.02 s; the spread is reported.** Pilot: 0.68 / 0.68 / 0.68 s, p10–p90 0.64–0.74: passes. Only L3(c) uses WSJT-X's DT, and its ±0.05 s search covers the quantisation.
+2. **Texts the encoder cannot pack** (hashed calls and similar): excluded from the RESCUED / FALSE_T denominators and counted per population. A CRC-valid output at such a target is reported as **UNKNOWN**, never as rescued or false.
+3. **C1b population:** K2 targets whose best failed attempt was in round 0, as QA drew them. Confirmed.
+4. **C1a** is decided on the full DEC (500), not on the pilot (56 / 59).
+   - Text-equivalence misses (the same payload written differently) may be fixed by comparing in a normalised form inside the reading function. The bar is not moved.
+   - If, after that, more than 5 % of DEC fail for any other reason (no CRC, or a different payload), the run STOPs and QA reports.
+5. **Order:** L1 + L2 on the full populations first, then C1a / C2 at full size go to the Architect, then L3–L5.
+6. **Noted, not scored:** on the 11 pilot K2, V3's median unsat is 23 against **7 for the best of the 5 sets**. If that holds at full size, the probe's tier-B "14" mostly reflects V3 (`b_err` is V3 only), and the A-against-B gap is smaller than it looked. KL-6 is scored at full size only.
+
 ## 7. Deliverable
 
 A result note `qa/rr-study/results/2026-11-26-lc-base/k2-llr-lab-result.md` plus `k2_llr_lab.json` and the scripts under `qa/decoder-rebuild/` (`k2_llr_lab.py`, `k2_llr_lab_report.py`). The note holds aggregates only and names the controls' outcomes first. It rides in the next sprint PR.
