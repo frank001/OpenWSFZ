@@ -107,7 +107,7 @@ test('U4: a zero-size paint changes nothing and returns no buffer', () => {
 
 // U5
 test('U5: HISTORY_LINES + k pushes keep the newest HISTORY_LINES lines, in order', () => {
-  assert.equal(HISTORY_LINES, 2048);
+  assert.equal(HISTORY_LINES, 12288);
   const k = 37;
   const hist = new WaterfallHistory();
   const lines = [];

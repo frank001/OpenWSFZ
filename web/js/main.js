@@ -15,6 +15,8 @@ import { getConfig, getFrequencies, postTune, postAudioOffset,
          postTxEngageDecode,
          getDecodeFilter, postDecodeFilter }                                 from './api.js';
 import { WaterfallRenderer }                                                 from './spectrum.js';
+import { readStoredLinesPerRow, writeStoredLinesPerRow, historySpanText }     from './waterfallScale.js';
+import { normaliseLinesPerRow }                                            from './waterfallHistory.js';
 import { createCycleTimer }                                                  from './cycleTimer.js';
 import { isDecodeVisible, UNFILTERED_DECODE_FILTER }                         from './decodeFilter.js';
 import { createEarlyRowTracker, markEarlyRow }                              from './earlyRows.js';
@@ -1733,10 +1735,37 @@ document.addEventListener('DOMContentLoaded', () => {
     requestAnimationFrame(() => {
       waterfallResizeFramePending = false;
       renderer.resize();
+      refreshWaterfallScaleTitles();
     });
   }
   const observer = new ResizeObserver(scheduleWaterfallResize);
   observer.observe(canvas.parentElement ?? canvas);
+
+  // FR-110: time scale (lines per pixel row), kept in this browser's localStorage. Every access is
+  // guarded (a private window or blocked storage must not break the page); invalid or missing = 1.
+  const waterfallScaleEl = /** @type {HTMLSelectElement} */ (document.getElementById('waterfall-scale'));
+  const getWaterfallStorage = () => window.localStorage;
+
+  /** Hover text of each choice: how much history it shows at the current canvas height. */
+  function refreshWaterfallScaleTitles() {
+    const rows = renderer.rows;
+    for (const opt of waterfallScaleEl.options) {
+      const k = normaliseLinesPerRow(opt.value);
+      opt.title = rows > 0 ? `×${k}: about ${historySpanText(rows, k)} of history` : '';
+    }
+    waterfallScaleEl.title = waterfallScaleEl.selectedOptions[0]?.title ?? '';
+  }
+
+  const initialScale = readStoredLinesPerRow(getWaterfallStorage);
+  renderer.setLinesPerRow(initialScale);
+  waterfallScaleEl.value = String(initialScale);
+  refreshWaterfallScaleTitles();
+  waterfallScaleEl.addEventListener('change', () => {
+    const k = normaliseLinesPerRow(waterfallScaleEl.value);
+    renderer.setLinesPerRow(k);
+    writeStoredLinesPerRow(getWaterfallStorage, k);
+    refreshWaterfallScaleTitles();
+  });
 
   /** Re-arms a one-shot listener for the NEXT devicePixelRatio change. */
   function watchDevicePixelRatio() {

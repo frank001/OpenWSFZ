@@ -1083,6 +1083,21 @@ html::-webkit-scrollbar-thumb:hover,
   accent-color: var(--color-accent);
 }
 
+/* Time scale (FR-110): label chip like RX/TX, compact select */
+.waterfall-scale-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-muted);
+}
+
+#waterfall-scale {
+  width: auto;
+  font-size: 0.8rem;
+  padding: 0.1rem 0.3rem;
+}
+
 /* Usage hint pushed to the right */
 .freq-readout-hint {
   margin-left: auto;

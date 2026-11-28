@@ -10,12 +10,48 @@
  * @module waterfallHistory
  */
 
+/** Physical pixel rows of the tallest canvas the history must repaint in full (FR-086). */
+export const MAX_ROWS = 2048;
+
+/** The largest time scale offered (lines per pixel row). */
+export const MAX_LINES_PER_ROW = 6;
+
 /**
- * Number of spectrum lines kept. One stored line is one physical pixel row, so
- * this covers a canvas up to 2,048 physical pixels tall. It is a design
+ * Number of spectrum lines kept: 12,288 = 2,048 x 6. FR-086's rule, "covers a
+ * canvas up to 2,048 physical pixels tall", then holds at the largest scale.
+ * 12,288 is divisible by every offered scale (2, 3, 4, 6). It is a design
  * constant that comes from the layout, not a pass bar.
  */
-export const HISTORY_LINES = 2048;
+export const HISTORY_LINES = MAX_ROWS * MAX_LINES_PER_ROW;
+
+/** The offered time scales: spectrum lines combined into one pixel row (FR-110). */
+export const VALID_LINES_PER_ROW = Object.freeze([1, 2, 3, 4, 6]);
+
+/** The default scale: one line per row, today's page. */
+export const DEFAULT_LINES_PER_ROW = 1;
+
+/**
+ * One spectrum line spans 2,048 samples at 12 kHz = 0.170666... s. Rounded to
+ * 0.1707 s for the hover text only; nothing is computed from it but a label.
+ */
+export const LINE_PERIOD_S = 0.1707;
+
+/** FT8 cycle length: 15 s, in milliseconds. Cycle slots are floor(t / CYCLE_MS) (UTC, as the epoch is). */
+export const CYCLE_MS = 15000;
+
+/**
+ * Returns `value` as a valid scale, or 1 for anything outside {1, 2, 3, 4, 6}.
+ * A number is accepted, and so is the exact decimal string of one (what
+ * `localStorage` and a `<select>` hand back: "4"); "", " 4", "4.0", "abc" are not.
+ * @param {unknown} value
+ * @returns {number}
+ */
+export function normaliseLinesPerRow(value) {
+  const k = typeof value === 'string'
+    ? VALID_LINES_PER_ROW.find((v) => String(v) === value)
+    : value;
+  return typeof k === 'number' && VALID_LINES_PER_ROW.includes(k) ? k : DEFAULT_LINES_PER_ROW;
+}
 
 const LUT_SIZE       = 256;
 const RGB_STRIDE     = 3;
@@ -97,52 +133,159 @@ export function paintRow(bins, width, out, rowOffset, lut = DEFAULT_LUT) {
   }
 }
 
-/** Ring buffer of the newest `capacity` spectrum lines, each a private copy. */
+/**
+ * Per-bin maximum of `bins` folded into `acc` (D2). Order-independent and
+ * length-tolerant: `acc` grows to the longest line, shorter lines count as 0
+ * beyond their end. Real lines are all the same length; this only keeps the
+ * result deterministic if they ever are not.
+ *
+ * @param {number[]} acc   Accumulator (mutated).
+ * @param {ArrayLike<number>} bins
+ */
+function foldMax(acc, bins) {
+  for (let i = 0; i < bins.length; i++) {
+    if (i >= acc.length) acc.push(bins[i]);
+    else if (bins[i] > acc[i]) acc[i] = bins[i];
+  }
+}
+
+/**
+ * Ring buffer of the newest `capacity` spectrum lines, each a private copy,
+ * with the arrival time of each and the absolute count of lines ever pushed.
+ *
+ * Time scale (FR-110): at `k` lines per row, absolute line `n` (0-based)
+ * belongs to row group `floor(n / k)`; the newest group is row 0. Both the
+ * incremental path (`paintNewest`) and the repaint (`paint`) combine a group
+ * with the same `groupBins` and paint it with the same `paintRow`, so they
+ * cannot drift. They agree for every canvas with `height * k <= capacity`
+ * (the design limit: 2,048 rows at k = 6); beyond it a repaint cannot know
+ * what an eviction already took out of a scrolled row.
+ */
 export class WaterfallHistory {
   /** @param {number} [capacity=HISTORY_LINES] */
   constructor(capacity = HISTORY_LINES) {
     this._capacity = capacity;
     /** @type {(Uint8Array|undefined)[]} */
     this._lines    = new Array(capacity);
+    this._times    = new Float64Array(capacity);  // arrival time (ms) of the line in the same slot
     this._next     = 0;   // slot the next push writes
     this._count    = 0;   // stored lines, <= capacity
+    this._total    = 0;   // absolute count of lines ever pushed (never wraps)
     this._lut      = DEFAULT_LUT;
   }
 
   /** Number of lines currently stored. */
   get length() { return this._count; }
 
+  /** Absolute number of lines pushed so far; the newest line is number `total - 1`. */
+  get total() { return this._total; }
+
   /**
    * Stores a copy of `bins` as the newest line.
    * @param {ArrayLike<number>} bins
+   * @param {number} [timeMs=0]  Arrival time, ms since the epoch; the caller's clock, never read here.
    */
-  push(bins) {
+  push(bins, timeMs = 0) {
     this._lines[this._next] = Uint8Array.from(bins);
+    this._times[this._next] = timeMs;
     this._next = (this._next + 1) % this._capacity;
     if (this._count < this._capacity) this._count++;
+    this._total++;
+  }
+
+  /** Ring slot of the line `back` places before the newest (0 = newest). */
+  _slotBack(back) {
+    return (this._next - 1 - back + this._capacity * 2) % this._capacity;
   }
 
   /**
-   * Repaints the stored lines, newest at row 0, into a fresh RGBA buffer.
+   * Per-bin maximum of the stored lines of group `group` at scale `k`.
+   * Empty when none of the group's lines are stored.
+   *
+   * @param {number} group  Absolute group number, floor(n / k).
+   * @param {number} k
+   * @returns {number[]}
+   */
+  groupBins(group, k) {
+    const oldest = this._total - this._count;                 // absolute number of the oldest stored line
+    const first  = Math.max(group * k, oldest);
+    const last   = Math.min(group * k + k - 1, this._total - 1);
+    const acc    = [];
+    for (let n = first; n <= last; n++) foldMax(acc, this._lines[this._slotBack(this._total - 1 - n)]);
+    return acc;
+  }
+
+  /**
+   * True when the newest line is the first of its group at scale `k`
+   * (n mod k == 0): the renderer scrolls only then.
+   * @param {number} k
+   */
+  newestStartsGroup(k) {
+    return this._total > 0 && (this._total - 1) % k === 0;
+  }
+
+  /**
+   * The incremental render of the newest line into an existing RGBA buffer
+   * (call after `push`): scroll one row down when the line starts a group,
+   * then paint row 0 from the group's lines so far.
+   *
+   * @param {Uint8ClampedArray|Uint8Array} out  RGBA buffer, `width` pixels per row.
+   * @param {number} width
+   * @param {number} k
+   */
+  paintNewest(out, width, k) {
+    if (this._total === 0) return;
+    if (this.newestStartsGroup(k)) out.copyWithin(width * RGBA_STRIDE, 0);
+    paintRow(this.groupBins(Math.floor((this._total - 1) / k), k), width, out, 0, this._lut);
+  }
+
+  /**
+   * Repaints the stored lines, newest group at row 0, into a fresh RGBA buffer.
    * Rows below the stored history are black and opaque (as at start-up).
    * A zero width or height returns an empty buffer and touches nothing.
    *
    * @param {number} width
    * @param {number} height
+   * @param {number} [k=1]  Lines per row, one of VALID_LINES_PER_ROW.
    * @returns {Uint8ClampedArray}
    */
-  paint(width, height) {
+  paint(width, height, k = DEFAULT_LINES_PER_ROW) {
     if (width <= 0 || height <= 0) return new Uint8ClampedArray(0);
     const out = new Uint8ClampedArray(width * height * RGBA_STRIDE);
     // Black, fully opaque everywhere; stored rows overwrite below.
     for (let i = RGBA_STRIDE - 1; i < out.length; i += RGBA_STRIDE) out[i] = OPAQUE;
+    if (this._count === 0) return out;
 
-    const rows = Math.min(height, this._count);
+    const newestGroup = Math.floor((this._total - 1) / k);
+    const oldestGroup = Math.floor((this._total - this._count) / k);
+    const rows = Math.min(height, newestGroup - oldestGroup + 1);
     for (let row = 0; row < rows; row++) {
-      // Newest line is the slot before _next; older ones go backwards round the ring.
-      const slot = (this._next - 1 - row + this._capacity * 2) % this._capacity;
-      paintRow(this._lines[slot], width, out, row * width * RGBA_STRIDE, this._lut);
+      paintRow(this.groupBins(newestGroup - row, k), width, out, row * width * RGBA_STRIDE, this._lut);
     }
     return out;
+  }
+
+  /**
+   * Row indices (0 = newest) of the cycle markers within `height` rows (D4):
+   * the row holding the first line that arrived in a new 15 s slot, for each
+   * pair of consecutive stored lines whose slots differ. Ascending. Empty at
+   * scale 1. A stall in arrivals gives one marker, not one per missed slot.
+   *
+   * @param {number} height
+   * @param {number} k
+   * @returns {number[]}
+   */
+  markerRows(height, k) {
+    const rows = [];
+    if (k <= 1 || height <= 0 || this._count < 2) return rows;
+    const newestGroup = Math.floor((this._total - 1) / k);
+    const slotOf = (back) => Math.floor(this._times[this._slotBack(back)] / CYCLE_MS);
+    for (let back = 0; back < this._count - 1; back++) {
+      const n   = this._total - 1 - back;                     // absolute number of the newer line
+      const row = newestGroup - Math.floor(n / k);
+      if (row >= height) break;
+      if (slotOf(back) !== slotOf(back + 1) && rows[rows.length - 1] !== row) rows.push(row);
+    }
+    return rows;
   }
 }

@@ -1,3 +1,5 @@
+**User-facing:** yes (a new "Time scale" control on the waterfall; the default, x1, is today's display)
+
 ## Why
 
 The waterfall shows only about 51 s (3.4 FT8 cycles) of history in its 300 px panel: one spectrum line (170.7 ms) is one pixel row, a fixed scale. Watching a live run next to WSJT-X, the Product Owner asked for a compressed time axis, so that more history fits in the same height, with a choice of how much (issue #306, 2026-11-28). He approved the design shape on 2026-11-28 ("write it. raise the history").

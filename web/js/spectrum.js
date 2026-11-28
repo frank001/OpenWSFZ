@@ -11,10 +11,13 @@
  * @module spectrum
  */
 
-import { WaterfallHistory, paintRow } from './waterfallHistory.js';
+import { WaterfallHistory, normaliseLinesPerRow, DEFAULT_LINES_PER_ROW } from './waterfallHistory.js';
 
 const MAX_FREQ_HZ = 3000;
 const TICK_FREQS  = [500, 1000, 1500, 2000, 2500, 3000];
+
+/** Cycle marker (FR-110): a 1 CSS-pixel white line at 35 % opacity, as the frequency-axis ticks. */
+const MARKER_STYLE = 'rgba(255, 255, 255, 0.35)';
 
 /**
  * Scrolling waterfall renderer backed by a raw ImageData pixel buffer.
@@ -38,6 +41,8 @@ export class WaterfallRenderer {
     // Task 5.1 — RX and TX cursor positions in Hz; initialised to 1500 each.
     this._rxHz = 1500;
     this._txHz = 1500;
+    // Time scale (FR-110): spectrum lines combined into one pixel row.
+    this._linesPerRow = DEFAULT_LINES_PER_ROW;
     this._resize();
   }
 
@@ -71,28 +76,42 @@ export class WaterfallRenderer {
     this._resize();
   }
 
+  /** The current time scale: spectrum lines per pixel row. */
+  get linesPerRow() { return this._linesPerRow; }
+
+  /** Physical pixel rows of the waterfall canvas (0 while the panel is collapsed). */
+  get rows() { return this._imageData ? this._canvas.height : 0; }
+
   /**
-   * Render one spectrum line at the top of the waterfall.
-   * Previous content scrolls down by one physical pixel.
+   * Change the time scale (FR-110) and repaint from the stored raw lines, as a
+   * resize does. An invalid value is taken as 1.
+   * @param {number} k  One of 1, 2, 3, 4, 6.
+   */
+  setLinesPerRow(k) {
+    const next = normaliseLinesPerRow(k);
+    if (next === this._linesPerRow) return;
+    this._linesPerRow = next;
+    if (!this._imageData) return;
+    this._imageData.data.set(this._history.paint(this._canvas.width, this._canvas.height, next));
+    this._flushToCanvas();
+  }
+
+  /**
+   * Render one spectrum line (FR-110): at the current scale it scrolls the
+   * waterfall one row only when it starts a new group of lines, otherwise it
+   * folds into the top row's per-bin maximum.
    *
    * @param {number[]} bins  Array of OutputBinCount integers, each in [0, 255].
+   * @param {number} [nowMs=Date.now()]  Arrival time of the line, for the cycle markers.
    */
-  render(bins) {
+  render(bins, nowMs = Date.now()) {
     // Remember the line first, even while the pixel buffer is unavailable (zero-size panel).
-    this._history.push(bins);
+    this._history.push(bins, nowMs);
     if (!this._imageData) return;
 
-    const w    = this._canvas.width;
-    const data = this._imageData.data;
-
-    // Scroll existing content down by one pixel.
-    // copyWithin(target, start) copies [start .. data.length) to [target .. ).
-    // Source and destination overlap; the spec guarantees correct memmove semantics.
-    const rowBytes = w * 4;
-    data.copyWithin(rowBytes, 0);
-
-    // Write the new spectrum line into row 0 with the same painter the resize repaint uses.
-    paintRow(bins, w, data, 0);
+    // Scroll when the line starts a group, then paint row 0: the same code the property test checks
+    // against a repaint (waterfallHistory.js).
+    this._history.paintNewest(this._imageData.data, this._canvas.width, this._linesPerRow);
 
     // Composite onto back buffer then blit — single write to the visible canvas.
     this._flushToCanvas();
@@ -119,7 +138,7 @@ export class WaterfallRenderer {
 
     // Rebuild the pixel buffer from the stored lines (newest at the top, black below them).
     this._imageData = this._ctx.createImageData(w, h);
-    this._imageData.data.set(this._history.paint(w, h));
+    this._imageData.data.set(this._history.paint(w, h, this._linesPerRow));
 
     // Back buffer — always matches visible canvas dimensions.
     this._offscreen = new OffscreenCanvas(w, h);
@@ -142,15 +161,34 @@ export class WaterfallRenderer {
     // 1. Waterfall pixels → back buffer.
     this._offCtx.putImageData(this._imageData, 0, 0);
 
-    // 2. Frequency axis → back buffer.
+    // 2. Cycle markers (compressed scales only) → back buffer, under the axis and the cursors.
+    this._drawCycleMarkers(this._offCtx);
+
+    // 3. Frequency axis → back buffer.
     this._drawFrequencyAxis(this._offCtx);
 
-    // 3. Cursor lines → back buffer.
+    // 4. Cursor lines → back buffer.
     // Task 5.4 — drawn on top of waterfall and axis ticks.
     this._drawCursors(this._offCtx);
 
-    // 4. Single atomic blit to the visible canvas — no intermediate states.
+    // 5. Single atomic blit to the visible canvas — no intermediate states.
     this._ctx.drawImage(this._offscreen, 0, 0);
+  }
+
+  /**
+   * FR-110 — one horizontal line at the top edge of each row that holds the first line of a new
+   * 15 s slot (by arrival time). None at scale 1.
+   * @param {CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D} ctx
+   */
+  _drawCycleMarkers(ctx) {
+    if (this._linesPerRow <= 1) return;
+    const rows = this._history.markerRows(this._canvas.height, this._linesPerRow);
+    if (rows.length === 0) return;
+    const thickness = Math.max(1, Math.round(devicePixelRatio));   // 1 CSS pixel
+    ctx.save();
+    ctx.fillStyle = MARKER_STYLE;
+    for (const row of rows) ctx.fillRect(0, row, this._canvas.width, thickness);
+    ctx.restore();
   }
 
   /**
