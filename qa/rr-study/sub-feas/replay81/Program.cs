@@ -1061,7 +1061,7 @@ internal static class Program
             if (b1 is not null) ScoreTestB(run, stamp, b1, b2 ?? none, b3 ?? none);
 #endif
         }
-        catch (Exception ex) { exc = ex.GetType().Name; }
+        catch (Exception ex) { exc = ex.GetType().Name; Console.Error.WriteLine("EXC " + stamp + " " + ex.GetType().Name + " [" + (ex.Message.Length > 140 ? ex.Message[..140] : ex.Message) + "] at " + (ex.StackTrace ?? "").Split('\n')[0].Trim()); }   // exception message of OUR code (return codes) and the top frame; never decoded text (HK-037)
         sw.Stop();
         _abandon?.WriteLine(string.Join(",", stamp, SubfeasProbe.Ran ? "1" : "0", SubfeasProbe.Abandoned ? "1" : "0",
             SubfeasProbe.Contained ? "1" : "0"));
