@@ -111,6 +111,11 @@ def main():
         gt, gtime, gfreq = sys.argv[sys.argv.index("--grid") + 1].split(":")
         assert gt in ("0", "1") and gtime in ("0", "2", "4") and gfreq in ("0", "2", "4")
         args += ["--lean-thin", gt, "--lean-time-osr", gtime, "--lean-freq-osr", gfreq]
+    if "--qso-ap" in sys.argv:                               # QSO-AP (spec-qso-ap.md, Developer's change): --qso-ap MYCALL,HISCALL arms the lean engine's QSO-AP; the harness build must have HasQsoAp
+        assert arm == "L"                                    # callsigns are given on the command line only, never stored in this file
+        qso = sys.argv[sys.argv.index("--qso-ap") + 1]
+        assert qso.count(",") == 1 and all(qso.split(",")), "--qso-ap MYCALL,HISCALL"
+        args += ["--qso-ap", qso]
     t0 = time.time()
     p = subprocess.Popen(args, stdout=open(out + r"\stdout.txt", "w"), stderr=subprocess.STDOUT)
     p.wait()
