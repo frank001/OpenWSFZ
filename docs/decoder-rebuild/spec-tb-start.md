@@ -139,6 +139,21 @@ The CPU cost is reported for his decision and is not part of the rule.
 | TS-6 | Pooled projected gain ≥ 0.26 pp | 0.35 | H |
 | TS-7 | False outputs ≤ 0.1 × RESCUED | 0.55 | H |
 
+## 5c. Ruling on the second phase (Architect, 2026-11-29; the Captain decides)
+
+QA's `tb-start-result.md` §7. The population was unselected: 75,198 failed round-0 candidates, 1,822 targets. NOISE 0 of 2,000.
+
+**At +0.05 Hz**
+- **Gain:** 49 rescued, **0.197 pp pooled** (S40 0.06, H40 0.20, H20 0.30). It is a round-0 lower bound.
+- **Cost:** **+5.8 % CPU** (about 1.0 CPU-s per cycle).
+- **False:** 27 outputs have unknown text, **0.55 × RESCUED**. Another 165 are copies of decodes already published, which lean's DUP rule drops.
+
+**Reading rule: both parts fail.** The gain is short of 0.26 pp, and the false share is far above 0.1. TS-6 and TS-7 MISS. **No build spec follows.**
+- **A repeat check of the 27 unknowns would not change this.** Even if every one were real, they would be added unconfirmed (ours_only) decodes, not matched gain, and ours_only is already over its target (5.23 % against 4.27 %).
+- **The post-hoc 3-phase union (67, 0.269 pp, about +17 % CPU)** was not part of the predicate and is not read as passing.
+
+**Status: closed.** The decoder work pauses again (Product Owner, 2026-11-29).
+
 ## 6. Reported
 
 A note `qa/rr-study/results/2026-11-26-lc-base/tb-start-result.md` (aggregates only; checks C9–C11 and the false-decode reference first), `tb_start.json`, and the script `qa/decoder-rebuild/tb_start.py`. Also run cost per call for E2 and E3 against native. It rides in the sprint PR.

@@ -68,7 +68,9 @@ The gain grows with crowding and is absent below about 25 decodes per cycle. On 
 - **⏸️ The decoder work is PAUSED** (Product Owner, 2026-11-29), **except TB-START** (`spec-tb-start.md`), which he opened the same day. TB-START is an offline measurement of tier B's start-frequency sensitivity.
   - **Result:** near threshold, tier B's decode is a lottery over the grid phase (0.1 Hz period). A better estimator does not fix it.
   - **This corrects FG-LOSS:** FINE-GRID's losses and gains are draws from the same lottery, not a defect.
-  - No lever; the work is paused again. The one option left is a second tier-B call at another phase (about +22 % CPU, gain unmeasured). See `spec-tb-start.md` §5a.
+  - No lever.
+  - **The second-phase call was priced as well:** +0.197 pp for +5.8 % CPU, with false output at 0.55 × the rescues. Not built.
+  - **⏸️ Paused again.** See `spec-tb-start.md` §5a–§5c.
 - **DR-4** (delete classic) and the CPU target are the plan's own unfinished items. Neither has been requested.
 - **The Product Owner's question of 2026-11-27, whether to pause the decoder work here,** stays open. The gap to WSJT-X is 9.7–13.1 pp on the strict count and 2.4–4.9 % counting our unconfirmed decodes.
 **Author:** Architect (AI-assisted), 2026-11-24T17:00Z
