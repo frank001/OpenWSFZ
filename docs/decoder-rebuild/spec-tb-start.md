@@ -1,0 +1,89 @@
+# TB-START: why is tier B knife-edge in its start frequency? (offline measurement)
+
+**To:** QA (QA tooling only; no Developer task)
+**From:** Architect, 2026-11-29
+**Approved:** Product Owner, 2026-11-29 ("let's investigate that start-frequency sensitivity in tier B"). This lifts the decoder pause for this arm only.
+**Why:** FG-LOSS (`spec-fg-loss.md` §5a–§5b; QA `fg-loss-result.md` §6–§7) showed the following. On 46 round-0 decodes that `fgF` lost, with the same code and the same audio, tier B decodes 31 when it starts from `xn`'s lattice point and 0 when it starts from `fgF`'s candidate, 1.5625 Hz away. A start change of 0.005 Hz flips about 2 of 46. Starting ±0.04 s away in time changes nothing. The cause is unknown, and it sits inside tier B. It may also matter beyond FINE-GRID's losses: tier B is the tier that fails on K2.
+
+**Process:** offline, on the original audio and the populations already on disk. No `src/` or `native/` change, no build, no replay, no HK-039 record. Under 2 h, so no go is needed. QA's clean-room Python reference (validated against native V3 by K2-LLR-LAB C3) may be used. HK-037 / NFR-021 as before. Working files go to `D:\Projects\claude\_qa-scratch\tb-start\` and are kept.
+
+## 0. The hypothesis, from the code (`native/ft8_lib_vendor/refine/coherent_fallback.c` at `ea2c1d14`, unchanged on `main`)
+
+- **The estimator's objective** (`cf_surface_accumulate`, `:256–300`) is |Σ over all 21 Costas symbols of the symbol's correlation × exp(−j 2π df i / 2000)|, with `i` the absolute decimated sample index (`:268–276`). It is a single coherent sum over the three Costas blocks at symbols 0, 36 and 72 (`kCostasStart`, `:80`).
+- **In df, that surface is an array pattern.** Three blocks spaced D = 36 × 0.16 s = 5.76 s give:
+  - teeth repeating every 1 / D ≈ **0.174 Hz** (grating lobes);
+  - a first null at 1 / (3D) ≈ **0.058 Hz** from each tooth;
+  - an envelope from the 1.12 s blocks of about ±0.9 Hz.
+- **The surface is sampled at 0.1 Hz** (`CF_DF_STEP_HZ`, `:69`; DF grid `:269`), anchored on the start f0 (`cf_set_carrier`, `cf_estimate` `:338–351`).
+  - At 0.05 Hz from a tooth, the three-block pattern is down to about 0.18 of its peak.
+  - So how well the true tooth is sampled depends on frac((f_true − f0) / 0.1 Hz).
+  - A start 1.5625 Hz away moves that fraction by 0.0625 Hz, about one tooth width. A time shift does not move it.
+  - That fits all three observations.
+- **The LLR stage** (`cf_v3_llrs`, `:402–480`) uses per-symbol 320-sample DFTs plus coherent sums over 2–3 adjacent symbols at `f0 + est_df`. It is fairly tolerant of a df error of 0.1–0.2 Hz (about 10° per symbol at 0.174 Hz). So if the hypothesis holds, the damage probably comes through the argmax choosing a **wrong tooth with a wrong dt, or a far peak**, not through a small df error. §2 S1 tells these apart.
+
+This is a hypothesis. The arm measures it; it does not assume it.
+
+## 1. Populations
+
+- **P46:** the 46 round-0 L-TRIED decodes of FG-LOSS §6–§7. Two starts each: `xn`'s lattice point (X) and `fgF`'s failed candidate (F), both snapped as in FG-LOSS §7.
+- **DEC:** K2-LLR-LAB's 500, start = the probe row. **NOISE:** its 2,000, same.
+- **K2 (secondary, read only as a side result):** K2-LLR-LAB's 1,211 packable K2 targets, start = the probe row.
+
+## 2. Measures and arms
+
+**S1, surface anatomy** (Python reference; same objective as native, evaluated on a fine grid: df ±2 Hz in 0.005 Hz × the native 49 dt steps). For each target × start, report:
+- the fine-grid argmax (df*, dt*) and the native 0.1 Hz-grid argmax (df_n, dt_n);
+- the ratio of the native peak to the fine peak;
+- a **class**, exclusive and in this order:
+  - **SAME:** |df_n − df*| ≤ 0.05 Hz and |dt_n − dt*| ≤ 0.005 s;
+  - **TOOTH:** df_n lies within 0.03 Hz of df* ± k × the measured tooth spacing, k = 1 or 2;
+  - **FAR:** everything else.
+- the same classes, with (df*, dt*) taken from the X start's fine surface, for the F start: is F's fine surface the same surface, merely sampled differently?
+
+**S2, grid-phase sweep** (native `ft8_coherent_fallback_sets_at`, as lean runs it). From F, starts at f0 + 0.00, 0.01, …, 0.09 Hz, with t unchanged (10 starts). Report RESCUED per offset and best-of-10. If the hypothesis holds, rescue depends on the grid phase and not on the distance, and best-of-10 approaches X.
+
+**S3, fix emulation.** The estimate is replaced, then the LLRs are taken AS-IS at the new position (`ft8_coherent_llr_at`, V3), then BP (`ft8_ldpc_decode_llrs`):
+- **E0:** native estimate (control; it must reproduce native V3's outcome on P46 within 2 targets);
+- **E1:** fine-grid argmax (0.005 Hz), the oracle of the estimator;
+- **E2:** native grid, then a local refinement of ±0.05 Hz in 0.005 Hz steps around the native argmax (21 extra df points at the argmax's dt ± 1 step). This is the cheap fix;
+- **E3:** native surface at 0.05 Hz steps (twice the df points). This is the simple fix.
+
+S3 is V3 only, because the sets walk is not reachable at an off-grid position without src. That is stated in the report, and E0 is the like-for-like reference.
+
+Every S2 / S3 arm is run from both X and F on P46, and from the probe row on DEC, NOISE and K2.
+
+## 3. Checks, before any result is read
+
+- **C9 (the comb is real):** on DEC (X = the probe row), the median spacing between the fine surface's main tooth and its nearest grating lobe is within **10 % of 0.174 Hz** (1 / 5.76 s, from `:80`). If it is not, §0's model is wrong. That is reported, and S1's TOOTH class is dropped (the rest is read as description).
+- **C10 (reference equals native):** the Python surface sampled on the native 0.1 Hz grid gives native's argmax on ≥ 98 % of DEC (rounding ties excepted, counted).
+- **C11 (E0 reproduces native):** within 2 targets on P46 and within 1 % on DEC.
+- **False-decode reference first (lesson E223):** E0's own FALSE_T on P46 and FALSE_N on NOISE are measured before any E1–E3 bar is read. The bars below are stated relative to them.
+
+## 4. Reading rule (mechanical; frames the report, gates nothing; the Captain decides)
+
+- **Mechanism confirmed** if C9 holds and, on P46:
+  - ≥ 70 % of F-start failures are TOOTH or FAR;
+  - ≥ 70 % of X-start rescues are SAME.
+  - The 70 % is a judgement bar; the shares are reported regardless.
+- **Lever** if E2 or E3, started from F, meets all of:
+  - **≥ 25 of 46** rescued. That is 80 % of X's 31: E0 at X is the reference, and the fix should come close to it;
+  - FALSE_T on P46 ≤ E0-at-X's own count + 2;
+  - FALSE_N ≤ E0's FALSE_N + 2 per 2,000 (the K2-LLR-LAB C2 denominator);
+  - DEC rescued ≥ E0's DEC count − 5 (1 % of 500).
+
+  A lever leads to a small build spec. Since rounds ≥ 1 are untested here, that build is measured by one replay, numbers reported.
+- **Side result, K2:** E1–E3 K2 rescues are reported against E0 on K2. They cannot reopen K2 by themselves (the Captain closed it); a large number is reported to him as data.
+
+## 5. Predictions (scored at the ruling, in the ledger)
+
+| ID | Prediction | p | Class |
+|---|---|---|---|
+| TS-1 | C9 holds (tooth spacing within 10 % of 0.174 Hz) | 0.75 | C |
+| TS-2 | Mechanism confirmed per §4 | 0.50 | H |
+| TS-3 | E2 or E3 is a lever per §4 | 0.40 | H |
+| TS-4 | S2 best-of-10 from F rescues ≥ 25 of 46 | 0.50 | H |
+| TS-5 | The best of E1–E3 rescues ≥ 65 K2 more than E0 | 0.15 | H |
+
+## 6. Reported
+
+A note `qa/rr-study/results/2026-11-26-lc-base/tb-start-result.md` (aggregates only; checks C9–C11 and the false-decode reference first), `tb_start.json`, and the script `qa/decoder-rebuild/tb_start.py`. Also run cost per call for E2 and E3 against native. It rides in the sprint PR.
