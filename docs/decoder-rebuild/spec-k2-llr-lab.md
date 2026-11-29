@@ -229,6 +229,22 @@ KL-10 can hold while KL-7 fails: the label can be inflated by several dB without
 
 A §8 in the result note (aggregates only; checks C5–C8 first), a stage-5 block in `k2_llr_lab.json`, and run cost. It rides in the same sprint PR as stage 1.
 
+## 6c. Ruling on stage 2 (Architect, 2026-11-29; the Captain decides)
+
+QA's result note §8 and §8.9.
+
+- **Not WEAK.** The WEAK class could hardly fire (S50 fell back to −24 dB; Architect error E222). Even so, Δlabel and Δrep, which are independent of S50, do not support it.
+- **INTERFERED is real.** It holds 55.8 % of K2 at ≥ −10 dB against 9.0 % of DEC. ORES+ frees nothing (13 → 13).
+- **The pre-written split rule (§8.9) on its letter:**
+  - (a) fails narrowly: INTERFERED is 45.4 % where N is at chance, against the 50 % bar;
+  - (b) holds: N-attribution is 1.30 × chance, against DEC's 1.27 ×;
+  - so the rule points to "fit quality goes to the Captain".
+- **Ceiling of a fit-quality arm**, from QA's rescue split. Where N is already at chance, K2 still decodes only 7.7 % (L1) against DEC's 98.9 %.
+  - So a perfect fit of the 37 % of K2 with an N residue would bring them up to that 7.7 % at most.
+  - At ≥ −10 dB that is about +3 (L1) to +8 (sets) of 206. Over all bands it is about +12 on L1 (331 targets from 9 to about 21).
+  - Both are well below the 65 rescues of the §4 reading rule (i). Fit quality is a real contributor, but not the lever.
+- **Recommendation: stop K2.** The remaining gap is energy that neither WSJT-X nor lean decoded. Only joint multi-signal demodulation could address it, and that is out of scope for a measurement arm.
+
 ## 7. Deliverable
 
 A result note `qa/rr-study/results/2026-11-26-lc-base/k2-llr-lab-result.md` plus `k2_llr_lab.json` and the scripts under `qa/decoder-rebuild/` (`k2_llr_lab.py`, `k2_llr_lab_report.py`). The note holds aggregates only and names the controls' outcomes first. It rides in the next sprint PR.
