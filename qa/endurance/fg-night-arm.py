@@ -10,7 +10,7 @@ band is 40m. audio device is USB Codec", then: run until 12:00 local Saturday, P
 CAT OFF (WSJT-X FT991A holds the radio's CAT), auto-answer OFF, external reporting OFF, remote access OFF, no TX. WSJT-X FT991A runs beside on the same radio and device (USB Audio CODEC, no Voicemeeter),
 cleaned before the run. ERA "FG ON": every figure of this run belongs to it; never pooled with an earlier night or series (the earlier eras were classic or lean WITHOUT THIN + 4 x 4).
 Pre-launch asserts (any failure aborts before a single decode): DLL SHA (the pin), provenance commit + clean, port free, decoder values, safety fields, WSJT-X device == daemon device.
-Read-back after launch: /api/v1/config shows crossCyclePrior TRUE, PSK enabled, engine lean or absent; /api/v1/status depth Deep, capture active on the USB CODEC; WSJT-X's live dial (from its own ALL.TXT) == --dial-mhz;
+Read-back after launch: /api/v1/config shows crossCyclePrior TRUE, PSK enabled, engine lean or absent; /api/v1/status capture active (REMOVE-CLASSIC: no depth read-back any more) on the USB CODEC; WSJT-X's live dial (from its own ALL.TXT) == --dial-mhz;
 the first `lean:` and `Cross-cycle prior: outcome=` log lines. One command; --dry prints the plan and writes nothing.
 """
 from __future__ import annotations
@@ -155,10 +155,10 @@ def main() -> None:
     assert cfg["pskReporter"]["enabled"] is True
     assert d["crossCyclePrior"] is True and not d.get("crossCyclePriorShadow"), d
     assert d["osdNhardMax"] == 24 and d["nhard24MigrationApplied"] is True and d["nhard40MigrationApplied"] is True, d
-    assert d["decodingDepth"] == "Deep" and d["coherentFallbackEnabled"] is True and d["coherentFallbackMultiSet"] is True, d
-    assert d["cqApEnabled"] is True and d["lateSubtractionRound"] is True and d["coherentFallbackResidualCandidates"] is True, d
+    # REMOVE-CLASSIC (PR #316, v1.3): the keys of the classic decoder (decodingDepth, coherentFallbackEnabled / MultiSet, lateSubtractionRound, subtractionEnabled, earlyDecodeEnabled, engine) no longer exist,
+    # and the daemon drops them from the config on its next save; only the keys the lean engine reads are asserted. A stored removed key is tolerated (the daemon ignores it).
+    assert d["cqApEnabled"] is True and d["coherentFallbackResidualCandidates"] is True, d
     assert d["coherentFallbackResidualUngated"] is True and d["coherentFallbackAudio"] == "Both", d
-    assert d["subtractionEnabled"] is True and d.get("earlyDecodeEnabled") is True, d
     # the product's defaults for what the station section does not carry: lean engine, automatic threads, normal effort
     assert d.get("engine") in (None, "lean"), ("the engine must be lean (absent = the default)", d.get("engine"))
     assert d.get("threads") in (None, 0), ("threads must be automatic (absent or 0)", d.get("threads"))
@@ -207,12 +207,11 @@ def main() -> None:
     dec = cf.get("decoder", {}) or {}
     xc_rb, shadow_rb, eng_rb = dec.get("crossCyclePrior"), dec.get("crossCyclePriorShadow"), dec.get("engine")
     psk_rb = (cf.get("pskReporter") or {}).get("enabled")
-    tp = stt.get("thirdPass")
-    depth_rb = tp.get("decodingDepth") if isinstance(tp, dict) else None
+    depth_rb = None   # REMOVE-CLASSIC: /api/v1/status has no thirdPass block and the decoder has no depth; the key stays in the summary as null for the report scripts
     cap_rb, dev_rb = stt.get("captureActive"), str(stt.get("audioDevice"))
-    print("READ-BACK: crossCyclePrior", xc_rb, "| shadow", shadow_rb, "| engine", eng_rb, "| psk enabled", psk_rb, "| depth", depth_rb, "| captureActive", cap_rb, "| audioDevice", dev_rb)
-    if (xc_rb is not True or shadow_rb is True or eng_rb not in (None, "lean") or psk_rb is not True or depth_rb != "Deep" or cap_rb is not True or "USB Audio CODEC" not in dev_rb):
-        abort_run(f"read-back mismatch: crossCyclePrior {xc_rb!r}, shadow {shadow_rb!r}, engine {eng_rb!r}, psk {psk_rb!r}, depth {depth_rb!r}, captureActive {cap_rb!r}, audioDevice {dev_rb!r}", [])
+    print("READ-BACK: crossCyclePrior", xc_rb, "| shadow", shadow_rb, "| engine", eng_rb, "| psk enabled", psk_rb, "| captureActive", cap_rb, "| audioDevice", dev_rb)
+    if (xc_rb is not True or shadow_rb is True or eng_rb not in (None, "lean") or psk_rb is not True or cap_rb is not True or "USB Audio CODEC" not in dev_rb):
+        abort_run(f"read-back mismatch: crossCyclePrior {xc_rb!r}, shadow {shadow_rb!r}, engine {eng_rb!r}, psk {psk_rb!r}, captureActive {cap_rb!r}, audioDevice {dev_rb!r}", [])
     wsjtx_at_start = {"size": WSJTX_ALL.stat().st_size, "lines": sum(1 for _ in open(WSJTX_ALL, "rb")), "utc": dt.datetime.now(dt.timezone.utc).isoformat()}
     print("WSJT-X ALL.TXT at the daemon's start:", wsjtx_at_start)
     live_dial = wsjtx_dial_mhz(WSJTX_ALL)
