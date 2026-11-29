@@ -84,6 +84,33 @@ Every S2 / S3 arm is run from both X and F on P46, and from the probe row on DEC
 | TS-4 | S2 best-of-10 from F rescues ≥ 25 of 46 | 0.50 | H |
 | TS-5 | The best of E1–E3 rescues ≥ 65 K2 more than E0 | 0.15 | H |
 
+## 5a. Ruling (Architect, 2026-11-29; the Captain decides)
+
+QA's `tb-start-result.md`. Checks C9, C10 and C11 PASS; E0's false-decode reference was measured first. TS-1 and TS-4 HIT; TS-2, TS-3 and TS-5 MISS.
+
+**What §0 got right and what it got wrong**
+- **Right:** the surface is a comb (spacing 0.165 Hz), and tier B's outcome is periodic in the grid phase with a 0.1 Hz period (S2), not in the distance from the start.
+- **Wrong:** "under-sampling lowers the true peak". The 0.1 Hz grid samples the comb well (peak ratio 0.93–0.94). It decides which of several **near-equal teeth** wins.
+- **Mechanism rule not met as written** (48.4 % against the 70 % bar).
+
+**What actually governs the decode (QA's oracle additions)**
+- The Costas-only argmax is often not the true position: native is right in 27 % of DEC, and even a 0.005 Hz grid in only 52 %.
+- Even so, 98 % of DEC decode, because tier B decodes over a contiguous df interval of about ±0.25 Hz on weak signals and ±0.4 Hz or more on strong ones. The ±0.17 Hz teeth fall inside it.
+- Starting at the true (all-symbols) position decodes **fewer** P46 targets than native tier B started from X.
+- So for weak signals near threshold, whether tier B decodes is a lottery over its start. A better estimator does not remove it: no E1–E3 arm reaches 25 of 46 from F, and E1 and E3 cost DEC decodes with the sets walk.
+
+**Correction to FG-LOSS** (`spec-fg-loss.md` §5b, and plan §0.4's "knife-edge" line)
+- P46 was selected as "`xn` decoded it, `fgF` did not". At the other nine grid phases, either start rescues 8–25 of 46, and the X and F curves mirror each other.
+- **FINE-GRID's 44 / 101 / 148 losses and its 185 / 226 / 203 gains are draws from the same grid-phase lottery.** They are not a fine-grid defect, and the net gain stands as measured.
+- My FG-LOSS reading ("the start position is the cause") was right on the selected set and misleading as a description of the decoder.
+
+**Is there a lever?**
+- **None of the planned estimator swaps is a lever.**
+- **What the lottery does offer is diversity:** a second tier-B call at a different grid phase (e.g. +0.05 Hz). On P46 the best of 10 phases reaches 27–33.
+- That is the same trade as FG-LOSS (B): one more tier-B call per failed candidate (≈ 0.0096 CPU-s × about 400 a cycle ≈ +3.8 CPU-s, about +22 %). Its gain on an **unselected** population is unmeasured.
+- **Recommendation: pause** (the Product Owner's standing direction), with the mechanism now understood and filed.
+- If he wants it priced, one offline run will do: the union of phases 0.00 and 0.05 on an unselected set of round-0 failed candidates matched to WSJT-X decodes, with NOISE FALSE_N and DEC loss, in about 10 minutes. Nothing else is proposed.
+
 ## 6. Reported
 
 A note `qa/rr-study/results/2026-11-26-lc-base/tb-start-result.md` (aggregates only; checks C9–C11 and the false-decode reference first), `tb_start.json`, and the script `qa/decoder-rebuild/tb_start.py`. Also run cost per call for E2 and E3 against native. It rides in the sprint PR.
