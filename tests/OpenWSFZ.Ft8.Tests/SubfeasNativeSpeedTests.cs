@@ -344,68 +344,6 @@ public sealed class SubfeasNativeSpeedTests
 
     // ── 8.8: M2, diagnostics off leaves the decode output alone ──────────────────────────────────────
 
-    [Fact(DisplayName = "8.8: ResidualDecode_DiagnosticsOff_OutputFieldsEqualDiagnosticsOn (and the LLR statistics really are skipped)")]
-    public void ResidualDecode_DiagnosticsOff_OutputFieldsEqualDiagnosticsOn()
-    {
-        try
-        {
-            // A noise cycle has many failing candidates; a fixture cycle has real decodes. Both must be unchanged.
-            foreach (float[] pcm in new[] { NoiseCycle(), Norm(Fixture("synth-qso-02.wav")) })
-            {
-                Ft8LibInterop.SetDiagnosticsEnabled(true);
-                var on = Ft8LibInterop.DecodeAll(pcm);
-                float floorOn = Ft8LibInterop.GetLastNoiseFloorDb();
-
-                Ft8LibInterop.SetDiagnosticsEnabled(false);
-                var off = Ft8LibInterop.DecodeAll(pcm);
-                int failOff = Ft8LibInterop.GetLastLlrStats(Ft8LibInterop.MaxDecodePasses).FailCount.Sum();
-                float floorOff = Ft8LibInterop.GetLastNoiseFloorDb();
-
-                off.Select(r => (r.FreqHz, r.Dt, r.Snr, r.Message)).Should().Equal(on.Select(r => (r.FreqHz, r.Dt, r.Snr, r.Message)),
-                    "diagnostics off must not change a single decode output field, SNR included");
-                floorOff.Should().Be(floorOn, "the noise floor feeds the local-noise SNR fallback and is NOT gated");
-                failOff.Should().Be(0, "with diagnostics off the LDPC-failure statistics are not accumulated");
-            }
-
-            // Control: the switch is not a no-op on a cycle that has failing candidates.
-            Ft8LibInterop.SetDiagnosticsEnabled(true);
-            Ft8LibInterop.DecodeAll(NoiseCycle());
-            Ft8LibInterop.GetLastLlrStats(Ft8LibInterop.MaxDecodePasses).FailCount.Sum()
-                .Should().BeGreaterThan(0, "control: with diagnostics ON a noise cycle produces failing candidates to count");
-        }
-        finally { Ft8LibInterop.SetDiagnosticsEnabled(true); }
-    }
-
-    [Fact(DisplayName = "8.8: NoiseFloorFallback_SnrUnchanged (residual decode SNR fields identical with diagnostics on and off)")]
-    public void NoiseFloorFallback_SnrUnchanged()
-    {
-        try
-        {
-            float[] norm = Norm(Fixture("synth-qso-01.wav"));
-            (float[] re, float[] im) = Ft8LibInterop.SubfeasComputeAnalytic(norm);
-            Fresh(4);
-            var residual = (float[])norm.Clone();
-            foreach (var job in Pass0Jobs(norm))
-            {
-                var (rc, shat) = Ft8LibInterop.SubfeasFitSignal(re, im, job.Tones, job.Dt, job.Freq);
-                rc.Should().BeOneOf(0, -3);
-                for (int i = 0; i < PcmLen; i++) residual[i] -= shat[i];
-            }
-
-            Ft8LibInterop.SetDiagnosticsEnabled(true);
-            var on = Ft8LibInterop.DecodeAll(residual);
-            var snrOn = Ft8LibInterop.GetLastSnrTerms(64);
-            Ft8LibInterop.SetDiagnosticsEnabled(false);
-            var off = Ft8LibInterop.DecodeAll(residual);
-            var snrOff = Ft8LibInterop.GetLastSnrTerms(64);
-
-            off.Select(r => (r.FreqHz, r.Dt, r.Snr)).Should().Equal(on.Select(r => (r.FreqHz, r.Dt, r.Snr)));
-            snrOff.SignalDb.Should().Equal(snrOn.SignalDb);
-            snrOff.LocalNoiseDb.Should().Equal(snrOn.LocalNoiseDb);
-        }
-        finally { Ft8LibInterop.SetDiagnosticsEnabled(true); }
-    }
-
     // ── A5 end to end, real fits ─────────────────────────────────────────────────────────────────────
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────────
@@ -441,21 +379,6 @@ public sealed class SubfeasNativeSpeedTests
         return WavReader.Read(s);
     }
 
-    /// <summary>The pass-0 decodes of a cycle that <see cref="SubtractionPass"/> would fit (same predicate, restated).</summary>
-    private static List<(byte[] Tones, float Dt, float Freq)> Pass0Jobs(float[] norm)
-    {
-        var jobs = new List<(byte[], float, float)>();
-        foreach (var nr in Ft8LibInterop.DecodeAll(norm))
-        {
-            string msg = nr.Message.TrimEnd();
-            if (msg.Contains('<') || msg.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length < 3) continue;
-            var tones = new byte[Ft8LibInterop.EncodedToneCount];
-            try { Ft8LibInterop.EncodeMessage(msg, tones); } catch (InvalidOperationException) { continue; }
-            jobs.Add((tones, nr.Dt, nr.FreqHz));
-        }
-        return jobs;
-    }
-
     /// <summary>
     /// The pass-0 job list as the golden was recorded. osd-sign-fix (#215, shim 20260060): the golden's 5 fixture rows were
     /// recorded on shim 20260055, whose inverted OSD also accepted 2 chance-CRC "decodes" on synth-qso-01 beside the 3 real
@@ -469,6 +392,21 @@ public sealed class SubfeasNativeSpeedTests
         Ft8LibInterop.SetOsdSignFix(0);
         try { return Pass0Jobs(norm); }
         finally { Ft8LibInterop.SetOsdSignFix(saved); }
+    }
+
+    /// <summary>The decodes of a cycle (one lean decode) that a fit would be run on: plausible, at least three fields, no hashed call, encodable.</summary>
+    private static List<(byte[] Tones, float Dt, float Freq)> Pass0Jobs(float[] norm)
+    {
+        var jobs = new List<(byte[], float, float)>();
+        foreach (var nr in LeanDecode.All(norm))
+        {
+            string msg = nr.Message.TrimEnd();
+            if (msg.Contains('<') || msg.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length < 3) continue;
+            var tones = new byte[Ft8LibInterop.EncodedToneCount];
+            try { Ft8LibInterop.EncodeMessage(msg, tones); } catch (InvalidOperationException) { continue; }
+            jobs.Add((tones, nr.Dt, nr.FreqHz));
+        }
+        return jobs;
     }
 
     /// <summary>One real signal from a fixture cycle plus the analytic buffer it is fitted against (a fit of about 1.2 s).</summary>

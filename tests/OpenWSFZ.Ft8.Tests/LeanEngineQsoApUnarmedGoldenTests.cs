@@ -51,7 +51,6 @@ public sealed class LeanEngineQsoApUnarmedGoldenTests(ITestOutputHelper output) 
     public void Dispose()
     {
         Ft8LibInterop.SetDecodeParams(10, 0.10f, 60);
-        Ft8LibInterop.SetCqApEnabled(false);
         Ft8LibInterop.LeanShutdown();
     }
 

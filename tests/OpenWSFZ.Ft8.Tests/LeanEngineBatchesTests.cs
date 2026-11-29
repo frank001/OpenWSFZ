@@ -384,7 +384,6 @@ public sealed class LeanEngineBatchesNativeTests(ITestOutputHelper output) : IDi
     public void Dispose()
     {
         Ft8LibInterop.SetDecodeParams(10, 0.10f, 60);
-        Ft8LibInterop.SetCqApEnabled(false);
         Ft8LibInterop.LeanShutdown();
     }
 

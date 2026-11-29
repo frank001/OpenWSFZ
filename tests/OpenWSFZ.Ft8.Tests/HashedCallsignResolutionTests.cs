@@ -79,7 +79,7 @@ public sealed class HashedCallsignResolutionTests
 
         // Cycle 1 — separate DecodeAll call: Type 4 announcement ("CQ Q0X7ZFZ").
         float[] pcm1 = BuildPcmFromType4(nonstd, DefaultFreqHz);
-        var results1 = Ft8LibInterop.DecodeAll(pcm1);
+        var results1 = LeanDecode.All(pcm1);
         results1.Should().Contain(r => r.Message.Contains(nonstd),
             "cycle 1 must decode the Type 4 announcement and learn the callsign's hash");
 
@@ -87,7 +87,7 @@ public sealed class HashedCallsignResolutionTests
         // callsign's 22-bit hash (ft8_encode_message's pack28 automatically falls back to
         // the nonstandard-hash branch for any callsign that isn't a 6-char basecall shape).
         float[] pcm2 = BuildPcmFromEncodedMessage($"Q1TST {nonstd} JO33", DefaultFreqHz);
-        var results2 = Ft8LibInterop.DecodeAll(pcm2);
+        var results2 = LeanDecode.All(pcm2);
 
         results2.Should().Contain(r => r.Message.Contains(nonstd),
             "the persistent hash table must resolve the hash learned in cycle 1, so cycle " +
@@ -150,7 +150,7 @@ public sealed class HashedCallsignResolutionTests
         const string neverAnnounced = "Q0NEVER1"; // never used as a Type 4 announcement anywhere in this suite
 
         float[] pcm = BuildPcmFromEncodedMessage($"Q1TST {neverAnnounced} JO33", DefaultFreqHz);
-        var results = Ft8LibInterop.DecodeAll(pcm);
+        var results = LeanDecode.All(pcm);
 
         results.Should().Contain(r => r.Message.Contains("<...>"),
             "a callsign hash with no prior Type 4 announcement in this process session must " +
@@ -174,7 +174,7 @@ public sealed class HashedCallsignResolutionTests
         for (int i = 0; i < combined.Length; i++)
             combined[i] = pcmAnnounce[i] + pcmReference[i];
 
-        var results = Ft8LibInterop.DecodeAll(combined);
+        var results = LeanDecode.All(combined);
 
         results.Should().Contain(r => r.Message.Contains(nonstd) && r.Message.StartsWith("CQ"),
             "the Type 4 announcement must still decode correctly within the combined cycle");
@@ -246,7 +246,7 @@ public sealed class HashedCallsignResolutionTests
         foreach (var batch in callsigns.Chunk(BatchFreqsHz.Length))
         {
             float[] pcm = BuildBatchedPcm(batch, BuildPcmFromType4);
-            _ = Ft8LibInterop.DecodeAll(pcm);
+            _ = LeanDecode.All(pcm);
         }
 
         int rejectsAfter = Ft8LibInterop.GetHashTableRejectCount();
@@ -256,7 +256,7 @@ public sealed class HashedCallsignResolutionTests
         foreach (var batch in callsigns.Chunk(BatchFreqsHz.Length))
         {
             float[] pcm = BuildBatchedPcm(batch, (cs, f) => BuildPcmFromEncodedMessage($"Q1TST {cs} JO33", f));
-            var results = Ft8LibInterop.DecodeAll(pcm);
+            var results = LeanDecode.All(pcm);
             foreach (var cs in batch)
                 if (results.Any(r => r.Message.Contains(cs)))
                     resolved.Add(cs);
@@ -325,7 +325,7 @@ public sealed class HashedCallsignResolutionTests
         const string knownCallsign = "Q000000";
 
         float[] pcmVerifyBefore = BuildPcmFromEncodedMessage($"Q1D12PR {knownCallsign} JO33", DefaultFreqHz);
-        var verifyBeforeResults = Ft8LibInterop.DecodeAll(pcmVerifyBefore);
+        var verifyBeforeResults = LeanDecode.All(pcmVerifyBefore);
         verifyBeforeResults.Should().Contain(r => r.Message.Contains(knownCallsign),
             "the sibling sizing test must have already run and stored this callsign — if " +
             "this fails, the class's [TestCaseOrderer] is not enforcing the required method order");
@@ -336,7 +336,7 @@ public sealed class HashedCallsignResolutionTests
         // "repeat CQ from the same station" shape a real corpus produces. This is the assertion
         // that fails on the pre-D-012-fix code.
         float[] pcmReannounce = BuildPcmFromType4(knownCallsign, DefaultFreqHz);
-        var reannounceResults = Ft8LibInterop.DecodeAll(pcmReannounce);
+        var reannounceResults = LeanDecode.All(pcmReannounce);
         reannounceResults.Should().Contain(r => r.Message.Contains(knownCallsign),
             "the repeat announcement must still decode correctly");
 
@@ -353,7 +353,7 @@ public sealed class HashedCallsignResolutionTests
         // no-op path only refreshes the stored hash's high bits; it must not corrupt or evict
         // the entry).
         float[] pcmVerifyAfter = BuildPcmFromEncodedMessage($"Q1D12PA {knownCallsign} JO33", DefaultFreqHz);
-        var verifyAfterResults = Ft8LibInterop.DecodeAll(pcmVerifyAfter);
+        var verifyAfterResults = LeanDecode.All(pcmVerifyAfter);
         verifyAfterResults.Should().Contain(r => r.Message.Contains(knownCallsign),
             "the known callsign must remain resolvable after its repeat announcement");
     }
@@ -414,7 +414,7 @@ public sealed class HashedCallsignResolutionTests
         foreach (var batch in callsigns.Chunk(BatchFreqsHz.Length))
         {
             float[] pcm = BuildBatchedPcm(batch, BuildPcmFromType4);
-            _ = Ft8LibInterop.DecodeAll(pcm);
+            _ = LeanDecode.All(pcm);
         }
 
         int rejectsAfter = Ft8LibInterop.GetHashTableRejectCount();
@@ -429,7 +429,7 @@ public sealed class HashedCallsignResolutionTests
         var firstBatch = callsigns.Take(BatchFreqsHz.Length).ToArray();
         float[] verifyPcm = BuildBatchedPcm(
             firstBatch, (cs, f) => BuildPcmFromEncodedMessage($"Q1SAT {cs} JO33", f));
-        var verifyResults = Ft8LibInterop.DecodeAll(verifyPcm);
+        var verifyResults = LeanDecode.All(verifyPcm);
         foreach (var cs in firstBatch)
             verifyResults.Should().Contain(r => r.Message.Contains(cs),
                 $"{cs} was stored before the table filled and must remain resolvable — a full " +
@@ -440,7 +440,7 @@ public sealed class HashedCallsignResolutionTests
         // the reject counter. Pre-fix, the full-table guard ran before the already-known probe and
         // every such re-announcement was miscounted.
         int beforeReannounce = Ft8LibInterop.GetHashTableRejectCount();
-        _ = Ft8LibInterop.DecodeAll(BuildPcmFromType4(callsigns[0], DefaultFreqHz));
+        _ = LeanDecode.All(BuildPcmFromType4(callsigns[0], DefaultFreqHz));
         int afterReannounce = Ft8LibInterop.GetHashTableRejectCount();
 
         (afterReannounce - beforeReannounce).Should().Be(0,
@@ -456,13 +456,13 @@ public sealed class HashedCallsignResolutionTests
     {
         var (first, _, code) = FindEmptyColliding12BitPair("Q1H12A");
 
-        var announceResults = Ft8LibInterop.DecodeAll(BuildPcmFromType4(first, DefaultFreqHz));
+        var announceResults = LeanDecode.All(BuildPcmFromType4(first, DefaultFreqHz));
         announceResults.Should().Contain(r => r.Message.Contains(first),
             "the announcement must decode before the hash-reference lookup below means anything");
 
         byte[] hashRefBits = TestFt8Encoder.PackType4HashReference(code, "Q1H12ADE1");
         float[] pcm = TestFt8Encoder.BuildPcmFromType4Bits(hashRefBits, DefaultFreqHz);
-        var results = Ft8LibInterop.DecodeAll(pcm);
+        var results = LeanDecode.All(pcm);
 
         results.Should().Contain(r => r.Message.Contains(first) && r.Message.Contains("Q1H12ADE1"),
             "a 12-bit code with exactly one occupant must still resolve to the literal callsign, " +
@@ -475,16 +475,16 @@ public sealed class HashedCallsignResolutionTests
     {
         var (first, second, code) = FindEmptyColliding12BitPair("Q1H12B");
 
-        Ft8LibInterop.DecodeAll(BuildPcmFromType4(first, DefaultFreqHz))
+        LeanDecode.All(BuildPcmFromType4(first, DefaultFreqHz))
             .Should().Contain(r => r.Message.Contains(first));
-        Ft8LibInterop.DecodeAll(BuildPcmFromType4(second, DefaultFreqHz))
+        LeanDecode.All(BuildPcmFromType4(second, DefaultFreqHz))
             .Should().Contain(r => r.Message.Contains(second));
 
         int suppressedBefore = Ft8LibInterop.GetH12SuppressedCount();
 
         byte[] hashRefBits = TestFt8Encoder.PackType4HashReference(code, "Q1H12BDE1");
         float[] pcm = TestFt8Encoder.BuildPcmFromType4Bits(hashRefBits, DefaultFreqHz);
-        var results = Ft8LibInterop.DecodeAll(pcm);
+        var results = LeanDecode.All(pcm);
 
         results.Should().Contain(r => r.Message.Contains("<...>") && r.Message.Contains("Q1H12BDE1"),
             "AC-1/AC-3: the decode must survive with the unresolved placeholder standing in for " +
@@ -539,7 +539,7 @@ public sealed class HashedCallsignResolutionTests
     {
         byte[] bits = TestFt8Encoder.PackType4HashReference(code, "Q1H12PROBE");
         float[] pcm = TestFt8Encoder.BuildPcmFromType4Bits(bits, DefaultFreqHz);
-        var results = Ft8LibInterop.DecodeAll(pcm);
+        var results = LeanDecode.All(pcm);
         var probe = results.FirstOrDefault(r => r.Message.Contains("Q1H12PROBE"));
         return probe.Message?.Contains("<...>") == true;
     }

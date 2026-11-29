@@ -491,7 +491,7 @@ internal static class Ft8LibInterop
     /// <c>ft8_coherent_fallback_set_groups</c>) with the new structs <c>FT8CohSetOutcome</c> and <c>FT8CohSetsResult</c>; nothing in the
     /// decode path calls them, no existing export or struct changes.
     /// </remarks>
-    private const int ExpectedShimVersion = 20260084;
+    private const int ExpectedShimVersion = 20260085;
 
     /// <summary>
     /// The native shim's actual loaded ABI version, as read once by the startup ABI
@@ -564,27 +564,6 @@ internal static class Ft8LibInterop
     private static extern int NativeVersionCheck();
 
     /// <summary>
-    /// Decode all FT8 signals in a 15-second PCM buffer.
-    /// </summary>
-    /// <param name="pcm">Float32 samples, 12 kHz mono, normalised to [-1, 1].</param>
-    /// <param name="pcmLen">Must be 180 000.</param>
-    /// <param name="results">Caller-allocated output buffer.</param>
-    /// <param name="maxResults">Size of the <paramref name="results"/> buffer.</param>
-    /// <returns>
-    /// Number of unique messages written (0..maxResults), or -1 if
-    /// <paramref name="pcmLen"/> ≠ 180 000, or -2 if an access violation
-    /// was caught by the native SEH wrapper (MSVC / Windows only).
-    /// The public <see cref="DecodeAll"/> method translates -2 into
-    /// <see cref="NativeAccessViolationException"/>.
-    /// </returns>
-    [DllImport("libft8.dll", EntryPoint = "ft8_decode_all", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int NativeDecodeAll(
-        [In] float[]            pcm,
-        int                     pcmLen,
-        [Out] Ft8NativeResultWire[] results,
-        int                     maxResults);
-
-    /// <summary>
     /// DR-2 step 2a (shim 20260073): the lean engine's one native call per cycle (<c>native/ftz_decoder/ftz_decoder.h</c>). Returns the number of
     /// results (&gt;= 0) or a negative error code; the call never raises, and the statistics (also on an error) say how many results are valid.
     /// </summary>
@@ -602,20 +581,6 @@ internal static class Ft8LibInterop
     /// <summary>DR-2 step 2a: stops and frees the lean engine's worker pool (the next <c>ftz_decode_cycle</c> re-creates it).</summary>
     [DllImport("libft8.dll", EntryPoint = "ftz_shutdown", CallingConvention = CallingConvention.Cdecl)]
     private static extern void NativeFtzShutdown();
-
-    /// <summary>
-    /// cq-ap (shim 20260072): sets the per-thread CQ a-priori flag of the next <see cref="NativeDecodeAll"/> calls on this thread.
-    /// </summary>
-    [DllImport("libft8.dll", EntryPoint = "ft8_set_cq_ap", CallingConvention = CallingConvention.Cdecl)]
-    private static extern void NativeSetCqAp(int enabled);
-
-    /// <summary>cq-ap: apKind (0 none, 1 cq) of each decode of the most recent <see cref="NativeDecodeAll"/> on this thread, index-aligned with its results.</summary>
-    [DllImport("libft8.dll", EntryPoint = "ft8_get_last_ap_kinds", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int NativeGetLastApKinds([Out] byte[] kinds, int capacity);
-
-    /// <summary>cq-ap: CQ-AP attempts, decodes and OSD entries of the most recent <see cref="NativeDecodeAll"/> on this thread.</summary>
-    [DllImport("libft8.dll", EntryPoint = "ft8_get_last_cq_ap_stats", CallingConvention = CallingConvention.Cdecl)]
-    private static extern void NativeGetLastCqApStats(out int attempts, out int decodes, out int osdEntries);
 
     /// <summary>cq-ap (test export): the CQ-AP forcing pattern, 174 bytes (0 = not forced, 1 = forced to bit 0, 2 = forced to bit 1); returns the forced count or -1.</summary>
     [DllImport("libft8.dll", EntryPoint = "ft8_cq_ap_pattern", CallingConvention = CallingConvention.Cdecl)]
@@ -647,70 +612,6 @@ internal static class Ft8LibInterop
     private static extern int NativeQsoGuardOk([In] byte[] payload10, [In] byte[] force174);
 
     /// <summary>
-    /// Return per-pass new-decode counts from the most recent
-    /// <see cref="NativeDecodeAll"/> call on this thread.
-    /// </summary>
-    /// <param name="counts">Caller-allocated output array.</param>
-    /// <param name="capacity">Size of <paramref name="counts"/>.</param>
-    /// <returns>Number of passes actually executed (≤ <paramref name="capacity"/>).</returns>
-    [DllImport("libft8.dll", EntryPoint = "ft8_get_last_pass_counts", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int NativeGetLastPassCounts(
-        [Out] int[] counts,
-        int         capacity);
-
-    /// <summary>
-    /// Return per-pass candidate counts from the most recent
-    /// <see cref="NativeDecodeAll"/> call on this thread.
-    /// </summary>
-    /// <param name="counts">Caller-allocated output array.</param>
-    /// <param name="capacity">Size of <paramref name="counts"/>.</param>
-    /// <returns>Number of passes actually executed (≤ <paramref name="capacity"/>).</returns>
-    [DllImport("libft8.dll", EntryPoint = "ft8_get_last_candidate_counts", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int NativeGetLastCandidateCounts(
-        [Out] int[] counts,
-        int         capacity);
-
-    /// <summary>
-    /// Return per-pass LLR statistics (redesigned at shim 20260020):
-    /// mean abs(LLR), pre-normalisation variance, and fail count for
-    /// LDPC-failing candidates from the most recent <see cref="NativeDecodeAll"/>
-    /// call on this thread.
-    /// </summary>
-    [DllImport("libft8.dll", EntryPoint = "ft8_get_last_llr_stats",
-               CallingConvention = CallingConvention.Cdecl)]
-    private static extern int NativeGetLastLlrStats(
-        [Out] float[] outMeanAbs,
-        [Out] float[] outPrenormVariance,
-        [Out] int[]   outFailCount,
-        int           capacity);
-
-    /// <summary>
-    /// Return the two terms of the per-signal SNR formula for every decode
-    /// returned by the most recent <see cref="NativeDecodeAll"/> call on this
-    /// thread (Amendment 2, corrected by Amendment 3, shim 20260045). See
-    /// <c>ft8_shim.h</c>'s <c>ft8_get_last_snr_terms</c> doc comment for the
-    /// full contract (NULL/both-NULL/negative-capacity handling, index
-    /// alignment with <c>results[]</c>).
-    /// </summary>
-    [DllImport("libft8.dll", EntryPoint = "ft8_get_last_snr_terms",
-               CallingConvention = CallingConvention.Cdecl)]
-    private static extern int NativeGetLastSnrTerms(
-        [Out] float[] outSignalDb,
-        [Out] float[] outLocalNoiseDb,
-        int           capacity);
-
-    /// <summary>
-    /// Supply known AP bit constraints for the next decode cycle
-    /// (H6 directed AP decode, shim 20260020).
-    /// Bits are packed MSB-first; pass <paramref name="numMycallBits"/>==0 to disable.
-    /// </summary>
-    [DllImport("libft8.dll", EntryPoint = "ft8_set_ap_bits",
-               CallingConvention = CallingConvention.Cdecl)]
-    private static extern void NativeSetApBits(
-        [In] byte[] mycallBits,   int numMycallBits,
-        [In] byte[] hiscallBits,  int numHiscallBits);
-
-    /// <summary>
     /// Update the three runtime-configurable OSD gate parameters
     /// (decoder-settings-page, shim 20260030).
     /// Values take effect on the next <see cref="NativeDecodeAll"/> call.
@@ -738,24 +639,6 @@ internal static class Ft8LibInterop
     [DllImport("libft8.dll", EntryPoint = "ft8_get_osd_sign_fix",
                CallingConvention = CallingConvention.Cdecl)]
     private static extern int NativeGetOsdSignFix();
-
-    /// <summary>
-    /// Return the compile-time <c>K_MAX_PASSES</c> constant from the native shim.
-    /// Used at initialisation time to detect drift between the C and C# pass-count
-    /// constants before any decode call is attempted.
-    /// </summary>
-    [DllImport("libft8.dll", EntryPoint = "ft8_get_max_passes", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int NativeGetMaxPasses();
-
-    /// <summary>
-    /// Return the histogram-median waterfall noise floor (dB) from the most recent
-    /// <see cref="NativeDecodeAll"/> call on this thread.
-    /// Value is <c>median_uint8 * 0.5f − 120.0f</c>, matching the noise_floor_db
-    /// used in the SNR formula: <c>SNR = signal_db − noise_floor_db − 26</c>.
-    /// Returns 0.0f if <see cref="NativeDecodeAll"/> has not yet been called on this thread.
-    /// </summary>
-    [DllImport("libft8.dll", EntryPoint = "ft8_get_last_noise_floor_db", CallingConvention = CallingConvention.Cdecl)]
-    private static extern float NativeGetLastNoiseFloorDb();
 
     /// <summary>
     /// Return the process-lifetime count of Type 4 callsign announcements discarded because
@@ -896,48 +779,9 @@ internal static class Ft8LibInterop
 
     // ── COH-FALLBACK Stage 2 (shim 20260068) ─────────────────────────────────────────────────────────────
 
-    [DllImport("libft8.dll", EntryPoint = "ft8_coherent_fallback_snapshot_size", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int NativeCohFallbackSnapshotSize();
-
-    [DllImport("libft8.dll", EntryPoint = "ft8_coherent_fallback_snapshot", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int NativeCohFallbackSnapshot([Out] byte[] buf, int cap);
-
-    [DllImport("libft8.dll", EntryPoint = "ft8_coherent_fallback_run", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int NativeCohFallbackRun(
-        [In] float[] pcm, int pcmLen, [In] byte[] snapshot, int snapshotLen, int flags, double budgetMs,
-        IntPtr cancel, out CohFallbackStatsNative stats, [Out] CohFallbackOutNative[] rows, int rowsCap);
-
-    [DllImport("libft8.dll", EntryPoint = "ft8_coherent_fallback_unpack", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int NativeCohFallbackUnpack([In] byte[] payload, [Out] byte[] textOut, int cap);
-
     // ── COH-FALLBACK step 4 (shim 20260069) ──────────────────────────────────────────────────────────────
 
-    [DllImport("libft8.dll", EntryPoint = "ft8_coherent_fallback_plan", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int NativeCohFallbackPlan(
-        [In] byte[] snapshot, int snapshotLen, [Out] int[] candIndex, [Out] CohFallbackOutNative[] rows, int cap, out CohFallbackStatsNative stats);
-
-    [DllImport("libft8.dll", EntryPoint = "ft8_coherent_fallback_ctx_new", CallingConvention = CallingConvention.Cdecl)]
-    private static extern IntPtr NativeCohFallbackCtxNew();
-
-    [DllImport("libft8.dll", EntryPoint = "ft8_coherent_fallback_ctx_free", CallingConvention = CallingConvention.Cdecl)]
-    private static extern void NativeCohFallbackCtxFree(IntPtr ctx);
-
-    [DllImport("libft8.dll", EntryPoint = "ft8_coherent_fallback_ctx_set_flags", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int NativeCohFallbackCtxSetFlags(IntPtr ctx, int flags);
-
-    [DllImport("libft8.dll", EntryPoint = "ft8_coherent_fallback_process", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int NativeCohFallbackProcess(
-        IntPtr ctx, [In] float[] pcm, int pcmLen, [In] byte[] snapshot, int snapshotLen, int candIndex,
-        out CohFallbackOutNative row, ref CohFallbackStatsNative acc);
-
     // ── COH-MULTISET Stage 1 (shim 20260071): the diagnostic export ──────────────────────────────────────
-
-    [DllImport("libft8.dll", EntryPoint = "ft8_coherent_fallback_sets_at", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int NativeCohFallbackSetsAt(
-        [In] float[] pcm, int pcmLen, double freqHz, double timeOffsetS, int flags, out CohSetsResultNative res, [Out] double[]? outRaw);
-
-    [DllImport("libft8.dll", EntryPoint = "ft8_coherent_fallback_set_groups", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int NativeCohFallbackSetGroups(int groupSize, [Out] int[] firstK, [Out] int[] nSyms, int cap);
 
     /// <summary>decode-early-batch-panel (shim 20260058): bytes the caller must supply to <see cref="NativeHashStateSave"/>.</summary>
     [DllImport("libft8.dll", EntryPoint = "ft8_hash_state_size", CallingConvention = CallingConvention.Cdecl)]
@@ -952,77 +796,6 @@ internal static class Ft8LibInterop
     private static extern int NativeHashStateRestore([In] byte[] buf, int len);
 
     // ── Public API ───────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Decode all FT8 signals from a 180 000-sample PCM buffer.
-    /// Performs <c>K_MAX_PASSES</c> (currently 2) decode passes internally:
-    /// pass 0 on the full waterfall; pass 1 on a waterfall with spectrogram-domain
-    /// soft-SNR tile suppression applied — each pass-0 decoded signal's tile energy
-    /// is attenuated in the waterfall via <c>suppress_candidate_tiles</c> before
-    /// pass 1 candidate search begins
-    /// (shim version 20260010, H4 suppression ramp [−5, +15]; 25% suppression at 0 dB SNR).
-    /// </summary>
-    /// <param name="pcm">12 kHz mono float32 PCM, normalised to [-1, 1].</param>
-    /// <returns>Array of decoded results (may be empty; never null).</returns>
-    /// <exception cref="ArgumentException">
-    /// Thrown when <paramref name="pcm"/> does not contain exactly 180 000 samples.
-    /// </exception>
-    /// <exception cref="NativeAccessViolationException">
-    /// Thrown when the native shim catches an access violation (-2 return code,
-    /// Windows only).  Callers should catch this, log at WARNING, and skip the cycle.
-    /// </exception>
-    /// <exception cref="InvalidOperationException">
-    /// Thrown if the native DLL cannot be loaded, the ABI version check fails,
-    /// or the native shim returns an unexpected negative code other than -2.
-    /// </exception>
-    public static Ft8NativeResult[] DecodeAll(float[] pcm)
-    {
-        if (pcm.Length != PcmSampleCount)
-            throw new ArgumentException(
-                $"PCM buffer must be exactly 180 000 samples (15 s × 12 kHz). Got {pcm.Length}.",
-                nameof(pcm));
-
-        EnsureInitialized();
-
-        var wire = new Ft8NativeResultWire[MaxResults];
-        int count = NativeDecodeAll(pcm, pcm.Length, wire, MaxResults);
-
-        // -2 = access violation caught by the SEH wrapper in ft8_decode_all
-        //      (MSVC / Windows only).  Throw NativeAccessViolationException so
-        //      the caller (Ft8Decoder) can log a WARNING and skip the cycle.
-        //      DO NOT call GetLastPassCounts / GetLastNoiseFloorDb after this —
-        //      TLS state is unreliable after an AV (R-1 guard).
-        if (count == -2)
-            throw new NativeAccessViolationException();
-
-        if (count < 0)
-            throw new InvalidOperationException(
-                $"ft8_decode_all returned {count} — unexpected error from native shim.");
-
-        if (count == 0) return [];
-
-        // cq-ap (shim 20260072): the apKind of each decode comes from the index-aligned TLS getter, read here on the thread that
-        // made the call (same-thread contract, as the other ft8_get_last_* getters). It is all zero with the flag off.
-        var kinds = new byte[count];
-        int kindCount = NativeGetLastApKinds(kinds, count);
-        if (kindCount != count)
-            throw new InvalidOperationException(
-                $"ft8_get_last_ap_kinds returned {kindCount} entries for {count} decodes — the count contract is broken.");
-
-        var results = new Ft8NativeResult[count];
-        for (int i = 0; i < count; i++)
-        {
-            results[i] = new Ft8NativeResult
-            {
-                FreqHz  = wire[i].FreqHz,
-                Dt      = wire[i].Dt,
-                Snr     = wire[i].Snr,
-                Message = wire[i].Message,
-                ApKind  = kinds[i] == (byte)ApKind.Cq ? ApKind.Cq : ApKind.None,
-            };
-        }
-        return results;
-    }
 
     /// <summary>
     /// DR-2 step 2a: decodes one cycle with the lean engine (<c>ftz_decode_cycle</c>): spectrogram, candidates, tier A, unpack, sorted. Any native
@@ -1443,24 +1216,6 @@ internal static class Ft8LibInterop
     }
 
     /// <summary>
-    /// cq-ap (shim 20260072): sets the per-thread CQ a-priori flag for the next <see cref="DecodeAll"/> calls on the calling thread.
-    /// Call it on the decoding thread right before every <see cref="DecodeAll"/> (as <see cref="SetApBits"/>), and clear it where the thread is reused.
-    /// </summary>
-    public static void SetCqApEnabled(bool enabled)
-    {
-        EnsureInitialized();
-        NativeSetCqAp(enabled ? 1 : 0);
-    }
-
-    /// <summary>cq-ap: the CQ-AP counters of the most recent <see cref="DecodeAll"/> on this thread: attempts, decodes reaching the results, OSD entries from the CQ-AP path (0 in production).</summary>
-    public static (int Attempts, int Decodes, int OsdEntries) GetLastCqApStats()
-    {
-        EnsureInitialized();
-        NativeGetLastCqApStats(out int attempts, out int decodes, out int osd);
-        return (attempts, decodes, osd);
-    }
-
-    /// <summary>
     /// cq-ap (test export): the CQ-AP forcing pattern, one entry per codeword position (0 = not forced, 1 = forced to bit 0, 2 = forced to
     /// bit 1). Throws if the native encoder rejects the pattern message.
     /// </summary>
@@ -1532,150 +1287,6 @@ internal static class Ft8LibInterop
     private const int Ft8NativeA91Bytes = 12;
 
     /// <summary>
-    /// Return per-pass new-decode counts from the most recent
-    /// <see cref="DecodeAll"/> call on this thread.
-    /// Must be called on the same thread that called <see cref="DecodeAll"/>.
-    /// </summary>
-    /// <param name="maxPasses">Maximum number of passes to query (array capacity).</param>
-    /// <returns>
-    /// Array of length equal to the number of passes actually executed,
-    /// where <c>result[i]</c> is the number of new (non-duplicate) messages
-    /// decoded in pass <c>i</c> (0-indexed). Sum equals the total returned
-    /// by <see cref="DecodeAll"/>.
-    /// </returns>
-    public static int[] GetLastPassCounts(int maxPasses)
-    {
-        EnsureInitialized();
-
-        var counts = new int[maxPasses];
-        int numPasses = NativeGetLastPassCounts(counts, maxPasses);
-        if (numPasses <= 0) return [];
-        return counts[..numPasses];
-    }
-
-    /// <summary>
-    /// Return per-pass candidate counts from the most recent
-    /// <see cref="DecodeAll"/> call on this thread.
-    /// <para>
-    /// <c>result[i]</c> is the number of candidates returned by
-    /// <c>ftx_find_candidates</c> in pass <c>i</c>, before any LDPC decode
-    /// attempt.  Compare with <see cref="GetLastPassCounts"/> to distinguish
-    /// candidate-generation failure (result[i] is low) from LDPC convergence
-    /// failure (result[i] is high but GetLastPassCounts[i] is zero).
-    /// </para>
-    /// Must be called on the same thread that called <see cref="DecodeAll"/>.
-    /// </summary>
-    public static int[] GetLastCandidateCounts(int maxPasses)
-    {
-        EnsureInitialized();
-
-        var counts = new int[maxPasses];
-        int numPasses = NativeGetLastCandidateCounts(counts, maxPasses);
-        if (numPasses <= 0) return [];
-        return counts[..numPasses];
-    }
-
-    /// <summary>
-    /// Return per-pass LLR statistics from the most recent <see cref="DecodeAll"/>
-    /// call on this thread (redesigned at shim 20260020).
-    /// <para>
-    /// <c>MeanAbs[i]</c> — post-normalisation mean absolute LLR across LDPC-failing
-    /// candidates in pass <c>i</c>.  Returns 0.0f for passes with no failing candidates.
-    /// </para>
-    /// <para>
-    /// <c>PrenormVariance[i]</c> — pre-normalisation variance of the raw log174 array,
-    /// averaged across failing candidates in pass <c>i</c>.  A small value (≪1) confirms
-    /// the D-001 root cause: near-zero LLRs due to equal-SNR mutual interference that
-    /// cannot be rescued by normalisation (hypothesis H_LLR, inconclusive at post-norm
-    /// mean; pre-norm variance is the correct discriminant).
-    /// </para>
-    /// <para>
-    /// <c>FailCount[i]</c> — number of LDPC-failing candidates in pass <c>i</c>.
-    /// </para>
-    /// Must be called on the same thread that called <see cref="DecodeAll"/>.
-    /// </summary>
-    public static (float[] MeanAbs, float[] PrenormVariance, int[] FailCount) GetLastLlrStats(int maxPasses)
-    {
-        EnsureInitialized();
-
-        var meanAbs         = new float[maxPasses];
-        var prenormVariance = new float[maxPasses];
-        var failCount       = new int[maxPasses];
-        int numPasses       = NativeGetLastLlrStats(meanAbs, prenormVariance, failCount, maxPasses);
-
-        if (numPasses <= 0)
-            return ([], [], []);
-
-        return (meanAbs[..numPasses], prenormVariance[..numPasses], failCount[..numPasses]);
-    }
-
-    /// <summary>
-    /// Return the two terms of the per-signal SNR formula for every decode
-    /// returned by the most recent <see cref="DecodeAll"/> call on this thread
-    /// (Amendment 2, corrected by Amendment 3, shim 20260045).
-    /// <para>
-    /// <c>snr = signal_db - local_noise_db - 26.5f</c>. <c>SignalDb[i]</c> /
-    /// <c>LocalNoiseDb[i]</c> correspond to the <c>i</c>-th result from that
-    /// same <see cref="DecodeAll"/> call — INDEX-ALIGNED, same order.
-    /// </para>
-    /// Must be called on the same thread that called <see cref="DecodeAll"/>.
-    /// </summary>
-    /// <param name="maxDecoded">Maximum number of decodes to query (array capacity).</param>
-    /// <returns>
-    /// Arrays trimmed to the actual returned count, which must equal the
-    /// count <see cref="DecodeAll"/> itself returned for the same call
-    /// (AC-N3, the count contract).
-    /// </returns>
-    public static (float[] SignalDb, float[] LocalNoiseDb) GetLastSnrTerms(int maxDecoded)
-    {
-        EnsureInitialized();
-
-        var signalDb     = new float[maxDecoded];
-        var localNoiseDb = new float[maxDecoded];
-        int numDecoded    = NativeGetLastSnrTerms(signalDb, localNoiseDb, maxDecoded);
-
-        if (numDecoded <= 0)
-            return ([], []);
-
-        return (signalDb[..numDecoded], localNoiseDb[..numDecoded]);
-    }
-
-    /// <summary>
-    /// Supply known AP bit constraints for the next decode cycle (H6 directed AP decode,
-    /// shim 20260020).
-    /// <para>
-    /// Bits are 28-bit packed callsign fields, MSB-first.  Pass an empty array for either
-    /// parameter to disable that constraint.  Pass both empty to disable AP entirely
-    /// (the default state; behaves identically to shim 20260019).
-    /// </para>
-    /// <para>
-    /// The constraints are applied only during pass 0 (the primary decode pass).
-    /// Pass 1 (spectrogram-suppressed) always uses waterfall-derived LLRs unchanged.
-    /// </para>
-    /// <para>
-    /// <b>Note:</b> the <see cref="Ft8Decoder"/> caller integration is deferred to a
-    /// follow-on change.  This method exposes the interop seam; calling it with non-empty
-    /// arrays enables the native AP path.
-    /// </para>
-    /// </summary>
-    /// <param name="mycallBits">28-bit packed mycall bits, MSB-first (4 bytes); empty to disable.</param>
-    /// <param name="hiscallBits">28-bit packed hiscall bits, MSB-first (4 bytes); empty to disable.</param>
-    public static void SetApBits(byte[] mycallBits, byte[] hiscallBits)
-    {
-        EnsureInitialized();
-
-        int numMycall  = Math.Min(mycallBits.Length  * 8, 28);
-        int numHiscall = Math.Min(hiscallBits.Length * 8, 28);
-
-        // Ensure the arrays are at least 1 byte so the P/Invoke pointer is non-null.
-        // If the caller passes an empty array we pass 0 for the bit count (AP disabled).
-        byte[] mc = mycallBits.Length  > 0 ? mycallBits  : [0];
-        byte[] hc = hiscallBits.Length > 0 ? hiscallBits : [0];
-
-        NativeSetApBits(mc, numMycall, hc, numHiscall);
-    }
-
-    /// <summary>
     /// Update the three runtime-configurable OSD gate parameters (decoder-settings-page,
     /// shim 20260030).  Values take effect on the next <see cref="DecodeAll"/> call.
     /// <para>
@@ -1723,25 +1334,6 @@ internal static class Ft8LibInterop
     {
         EnsureInitialized();
         return NativeGetOsdSignFix();
-    }
-
-    /// <summary>
-    /// Return the histogram-median waterfall noise floor (dB) from the most recent
-    /// <see cref="DecodeAll"/> call on this thread.
-    /// <para>
-    /// Value is <c>median_uint8 * 0.5f − 120.0f</c>, matching the <c>noise_floor_db</c>
-    /// used in the native SNR formula: <c>SNR = signal_db − noise_floor_db − 26.5</c>.
-    /// Logging this value per cycle allows D-003 (intermittent ~15 dB SNR under-report)
-    /// to be diagnosed: if D-003 is caused by a noise-floor estimator anomaly, affected
-    /// cycles will show this value elevated by ~15 dB relative to neighbouring cycles.
-    /// </para>
-    /// Must be called on the same thread that called <see cref="DecodeAll"/>.
-    /// Returns 0.0f if <see cref="DecodeAll"/> has not yet been called on this thread.
-    /// </summary>
-    public static float GetLastNoiseFloorDb()
-    {
-        EnsureInitialized();
-        return NativeGetLastNoiseFloorDb();
     }
 
     /// <summary>
@@ -2119,182 +1711,14 @@ internal static class Ft8LibInterop
                 $"ft8_hash_state_restore rejected a {buffer.Length}-byte image (needs exactly {NativeHashStateSize()}).");
     }
 
-    /// <summary>
-    /// COH-FALLBACK Stage 2: copies the candidate list and decoded payloads retained by the last <see cref="DecodeAll"/> call
-    /// ON THE CALLING THREAD into a fresh buffer. Call it on the thread that ran <see cref="DecodeAll"/>, with no native decode between.
-    /// </summary>
-    public static byte[] CohFallbackSnapshot()
-    {
-        EnsureInitialized();
-        var buf = new byte[NativeCohFallbackSnapshotSize()];
-        if (NativeCohFallbackSnapshot(buf, buf.Length) != buf.Length)
-            throw new InvalidOperationException("ft8_coherent_fallback_snapshot rejected its buffer.");
-        return buf;
-    }
-
-    /// <summary>
-    /// COH-FALLBACK Stage 2: runs the fallback over a snapshot taken by <see cref="CohFallbackSnapshot"/>, on any thread, touching no
-    /// shared native state. <paramref name="budgetMs"/> &lt; 0 = no deadline; otherwise no candidate is started after the budget has
-    /// passed (it is counted as abandoned). Cancelling <paramref name="ct"/> has the same effect for the candidates not yet started.
-    /// </summary>
-    /// <exception cref="NativeAccessViolationException">An access violation was contained by the native SEH wrapper.</exception>
-    public static CohFallbackRunResult CohFallbackRun(float[] pcm, byte[] snapshot, double budgetMs, CancellationToken ct)
-        => CohFallbackRun(pcm, snapshot, budgetMs, multiSet: false, ct);
-
-    /// <summary>COH-MULTISET: as above, with the per-call multi-set bit (<c>FT8_COH_RUN_MULTISET</c> in the native flags; never a process global).</summary>
-    public static CohFallbackRunResult CohFallbackRun(float[] pcm, byte[] snapshot, double budgetMs, bool multiSet, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(pcm);
-        ArgumentNullException.ThrowIfNull(snapshot);
-        if (pcm.Length != PcmSampleCount)
-            throw new ArgumentException($"PCM buffer must be exactly {PcmSampleCount} samples. Got {pcm.Length}.", nameof(pcm));
-        EnsureInitialized();
-
-        // The candidate count bounds the row count; the snapshot's first int32 is that count.
-        int nCands = BitConverter.ToInt32(snapshot, 0);
-        var rows = new CohFallbackOutNative[Math.Max(nCands, 1)];
-        IntPtr cancel = Marshal.AllocHGlobal(sizeof(int));
-        Marshal.WriteInt32(cancel, 0);
-        try
-        {
-            using var reg = ct.Register(static p => Marshal.WriteInt32((IntPtr)p!, 1), cancel);
-            int n = NativeCohFallbackRun(pcm, pcm.Length, snapshot, snapshot.Length, multiSet ? CohRunMultiSet : 0, budgetMs, cancel, out var stats, rows, rows.Length);
-            if (n == -2) throw new NativeAccessViolationException();
-            if (n < 0) throw new InvalidOperationException($"ft8_coherent_fallback_run returned {n}.");
-            var list = new List<CohFallbackRow>(n);
-            for (int i = 0; i < n; i++) list.Add(CohFallbackRow.From(in rows[i]));
-            return new CohFallbackRunResult(CohFallbackStats.From(in stats), list);
-        }
-        finally
-        {
-            // The registration is disposed before the memory is freed (using declared after the try's allocation order): the callback
-            // can no longer run once Dispose has returned.
-            Marshal.FreeHGlobal(cancel);
-        }
-    }
-
-    /// <summary>
-    /// COH-FALLBACK step 4: the eligible candidates of a snapshot (<see cref="CohFallbackSnapshot"/>), in candidate order, with every row
-    /// pre-filled as abandoned. Touches no shared state; callable from any thread.
-    /// </summary>
-    public static CohFallbackPlan CohFallbackMakePlan(byte[] snapshot)
-    {
-        ArgumentNullException.ThrowIfNull(snapshot);
-        EnsureInitialized();
-        int nCands = BitConverter.ToInt32(snapshot, 0);
-        int cap = Math.Max(nCands, 1);
-        var idx = new int[cap];
-        var rows = new CohFallbackOutNative[cap];
-        int n = NativeCohFallbackPlan(snapshot, snapshot.Length, idx, rows, cap, out var stats);
-        if (n < 0) throw new InvalidOperationException($"ft8_coherent_fallback_plan returned {n}.");
-        var list = new List<CohFallbackRow>(n);
-        var order = new List<int>(n);
-        for (int i = 0; i < n; i++) { list.Add(CohFallbackRow.From(in rows[i])); order.Add(idx[i]); }
-        return new CohFallbackPlan(CohFallbackStats.From(in stats), order, list);
-    }
-
     /// <summary>COH-MULTISET Stage 2: <c>FT8_COH_RUN_MULTISET</c>, the native per-call / per-context multi-set bit.</summary>
     internal const int CohRunMultiSet = 1;
-
-    /// <summary>
-    /// COH-MULTISET Stage 2: sets the multi-set walk bit on a scratch context made by <see cref="CohFallbackNewContext"/>. A new context is OFF;
-    /// the caller sets it before each cycle's <see cref="CohFallbackProcess"/> calls.
-    /// </summary>
-    internal static void CohFallbackSetContextMultiSet(IntPtr ctx, bool on)
-    {
-        int rc = NativeCohFallbackCtxSetFlags(ctx, on ? CohRunMultiSet : 0);
-        if (rc != 0) throw new InvalidOperationException($"ft8_coherent_fallback_ctx_set_flags returned {rc}.");
-    }
 
     /// <summary>COH-MULTISET Stage 1: <c>ft8_coherent_fallback_sets_at</c> flag, TEST ONLY: J2, J3 and N1 use the identity tone map.</summary>
     internal const int CohSetsIdentityGray = 1;
 
     /// <summary>Number of raw vectors <c>ft8_coherent_fallback_sets_at</c> returns (V3, C1, J2, J3, N1) and their length.</summary>
     internal const int CohSetsRawVectors = 5, CohSetsRawLength = 174;
-
-    /// <summary>
-    /// COH-MULTISET Stage 1 (diagnostic, nothing in the product calls it): at the anchor (<paramref name="freqHz"/>, <paramref name="timeOffsetS"/>),
-    /// candidate convention) the fine-sync estimate, V3's BP outcome and, for each of C1, J2, J3, N1, its 174 raw values and BP-only outcome,
-    /// computed for every set whatever the walk would do, plus the walk's result.
-    /// </summary>
-    internal static CohSetsResult CohFallbackSetsAt(float[] pcm, double freqHz, double timeOffsetS, int flags = 0)
-    {
-        ArgumentNullException.ThrowIfNull(pcm);
-        EnsureInitialized();
-        var raw = new double[CohSetsRawVectors * CohSetsRawLength];
-        int rc = NativeCohFallbackSetsAt(pcm, pcm.Length, freqHz, timeOffsetS, flags, out var n, raw);
-        if (rc != 0) throw new InvalidOperationException($"ft8_coherent_fallback_sets_at returned {rc}.");
-        var payload = new byte[12];
-        BinaryPrimitives.WriteUInt64LittleEndian(payload.AsSpan(0, 8), n.WalkA910);
-        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(8, 4), n.WalkA911);
-        var vectors = new double[CohSetsRawVectors][];
-        for (int v = 0; v < CohSetsRawVectors; v++) vectors[v] = raw.AsSpan(v * CohSetsRawLength, CohSetsRawLength).ToArray();
-        return new CohSetsResult(n.EstDfHz, n.EstDtS, n.Peak, n.DtStep, n.Edge != 0, n.WalkEntered != 0, n.WalkSet, payload,
-            CohSetOutcome.From(in n.V3),
-            new[] { CohSetOutcome.From(in n.C1), CohSetOutcome.From(in n.J2), CohSetOutcome.From(in n.J3), CohSetOutcome.From(in n.N1) },
-            vectors);
-    }
-
-    /// <summary>COH-MULTISET Stage 1: the (first data symbol, length) groups of J2 (<paramref name="groupSize"/> 2) or J3 (3), as the native code makes them.</summary>
-    internal static IReadOnlyList<(int FirstK, int Length)> CohFallbackSetGroups(int groupSize)
-    {
-        EnsureInitialized();
-        var first = new int[30];
-        var len = new int[30];
-        int n = NativeCohFallbackSetGroups(groupSize, first, len, first.Length);
-        if (n < 0) throw new ArgumentOutOfRangeException(nameof(groupSize), $"ft8_coherent_fallback_set_groups returned {n}.");
-        var list = new List<(int, int)>(n);
-        for (int i = 0; i < n; i++) list.Add((first[i], len[i]));
-        return list;
-    }
-
-    /// <summary>COH-FALLBACK step 4: a new native scratch context for ONE worker thread. Free it with <see cref="CohFallbackFreeContext"/>.</summary>
-    public static IntPtr CohFallbackNewContext()
-    {
-        EnsureInitialized();
-        var ctx = NativeCohFallbackCtxNew();
-        if (ctx == IntPtr.Zero) throw new OutOfMemoryException("ft8_coherent_fallback_ctx_new returned NULL.");
-        return ctx;
-    }
-
-    /// <summary>COH-FALLBACK step 4: frees a context made by <see cref="CohFallbackNewContext"/>.</summary>
-    public static void CohFallbackFreeContext(IntPtr ctx) => NativeCohFallbackCtxFree(ctx);
-
-    /// <summary>
-    /// COH-FALLBACK step 4: runs ONE eligible candidate (snapshot index <paramref name="candidateIndex"/>) on the calling thread with that
-    /// thread's own <paramref name="ctx"/>, adding its counts to <paramref name="acc"/>. Reads only the snapshot and PCM.
-    /// </summary>
-    /// <exception cref="NativeAccessViolationException">An access violation was contained by the native SEH wrapper.</exception>
-    public static CohFallbackRow CohFallbackProcess(
-        IntPtr ctx, float[] pcm, byte[] snapshot, int candidateIndex, ref CohFallbackStatsNative acc)
-    {
-        ArgumentNullException.ThrowIfNull(pcm);
-        ArgumentNullException.ThrowIfNull(snapshot);
-        if (pcm.Length != PcmSampleCount)
-            throw new ArgumentException($"PCM buffer must be exactly {PcmSampleCount} samples. Got {pcm.Length}.", nameof(pcm));
-        int rc = NativeCohFallbackProcess(ctx, pcm, pcm.Length, snapshot, snapshot.Length, candidateIndex, out var row, ref acc);
-        if (rc == -2) throw new NativeAccessViolationException();
-        if (rc != 0) throw new InvalidOperationException($"ft8_coherent_fallback_process returned {rc}.");
-        return CohFallbackRow.From(in row);
-    }
-
-    /// <summary>
-    /// COH-FALLBACK Stage 2: the message text of a 77-bit payload (the first 10 bytes of <paramref name="payload"/>) through the ordinary
-    /// message decode, or <c>null</c> when it does not decode. Touches the session hash table like any decode: the caller must hold the
-    /// decode gate and run no other native decode at the same time.
-    /// </summary>
-    public static string? CohFallbackUnpack(byte[] payload)
-    {
-        ArgumentNullException.ThrowIfNull(payload);
-        EnsureInitialized();
-        var text = new byte[CohFallbackTextBytes];
-        int rc = NativeCohFallbackUnpack(payload, text, text.Length);
-        if (rc == -3) throw new NativeAccessViolationException();
-        if (rc == -2) return null;
-        if (rc != 0) throw new InvalidOperationException($"ft8_coherent_fallback_unpack returned {rc}.");
-        int len = Array.IndexOf(text, (byte)0);
-        return System.Text.Encoding.ASCII.GetString(text, 0, len < 0 ? text.Length : len);
-    }
 
     /// <summary>Output buffer size for <see cref="CohFallbackUnpack"/> (FTX_MAX_MESSAGE_LENGTH + 1 = 36, with headroom).</summary>
     private const int CohFallbackTextBytes = 64;
@@ -2368,17 +1792,6 @@ internal static class Ft8LibInterop
         // (f-004-operator-visibility-improvements) — set only after the mismatch
         // check above passes, so a caller can never observe a stale or wrong value.
         _loadedShimVersion = actual;
-
-        // Step 3b: K_MAX_PASSES / MaxDecodePasses drift check.
-        // If the native shim is ever rebuilt with a different K_MAX_PASSES while
-        // the managed constant stays at its old value, pass-count data would be
-        // silently truncated or over-read.  Catch this mismatch immediately.
-        int nativeMaxPasses = NativeGetMaxPasses();
-        if (nativeMaxPasses != MaxDecodePasses)
-            throw new InvalidOperationException(
-                $"Native K_MAX_PASSES ({nativeMaxPasses}) does not match managed " +
-                $"MaxDecodePasses ({MaxDecodePasses}). " +
-                "Rebuild the native library or update the managed constant.");
 
         // Step 4: verify managed struct size matches native. Runs exactly once during lazy init
         // so the reflection cost (Marshal.SizeOf uses internal caching, not a compile-time

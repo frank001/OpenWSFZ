@@ -10,25 +10,7 @@ namespace OpenWSFZ.Ft8.Interop;
 /// </summary>
 internal sealed class Ft8NativeInteropAdapter : IFt8NativeInterop
 {
-    public int MaxDecodePasses
-        => Ft8LibInterop.MaxDecodePasses;
 
-    /// <inheritdoc/>
-    /// <exception cref="NativeAccessViolationException">
-    /// Re-thrown from <see cref="Ft8LibInterop.DecodeAll"/> when the native
-    /// shim's SEH wrapper catches an access violation.
-    /// </exception>
-    public Ft8NativeResult[] DecodeAll(float[] pcm)
-        => Ft8LibInterop.DecodeAll(pcm);
-
-    public int[] GetLastPassCounts(int maxPasses)
-        => Ft8LibInterop.GetLastPassCounts(maxPasses);
-
-    public int[] GetLastCandidateCounts(int maxPasses)
-        => Ft8LibInterop.GetLastCandidateCounts(maxPasses);
-
-    public float GetLastNoiseFloorDb()
-        => Ft8LibInterop.GetLastNoiseFloorDb();
 
     public int GetHashTableRejectCount()
         => Ft8LibInterop.GetHashTableRejectCount();
@@ -37,20 +19,6 @@ internal sealed class Ft8NativeInteropAdapter : IFt8NativeInterop
     public int GetH12AmbiguousCount()  => Ft8LibInterop.GetH12AmbiguousCount();
     public int GetH12DivergentCount()  => Ft8LibInterop.GetH12DivergentCount();
     public int GetH12SuppressedCount() => Ft8LibInterop.GetH12SuppressedCount();
-
-    public (float[] MeanAbs, float[] PrenormVariance, int[] FailCount) GetLastLlrStats(int maxPasses)
-        => Ft8LibInterop.GetLastLlrStats(maxPasses);
-
-    public void SetApBits(byte[] mycallBits, byte[] hiscallBits)
-        => Ft8LibInterop.SetApBits(mycallBits, hiscallBits);
-
-    /// <inheritdoc />
-    public void SetCqApEnabled(bool enabled)
-        => Ft8LibInterop.SetCqApEnabled(enabled);
-
-    /// <inheritdoc />
-    public (int Attempts, int Decodes, int OsdEntries) GetLastCqApStats()
-        => Ft8LibInterop.GetLastCqApStats();
 
     public void SetDecodeParams(int kMinScorePass2, float osdCorrThreshold, int osdNhardMax)
         => Ft8LibInterop.SetDecodeParams(kMinScorePass2, osdCorrThreshold, osdNhardMax);
@@ -68,9 +36,6 @@ internal sealed class Ft8NativeInteropAdapter : IFt8NativeInterop
 
     public float[] CoherentLlrAt(float[] pcm, float freqHz, float timeOffsetS)
         => Ft8LibInterop.CoherentLlrAt(pcm, freqHz, timeOffsetS);
-
-    public (float[] SignalDb, float[] LocalNoiseDb) GetLastSnrTerms(int maxDecoded)
-        => Ft8LibInterop.GetLastSnrTerms(maxDecoded);
 
     public byte[] EncodeMessage(string message)
     {
@@ -107,12 +72,4 @@ internal sealed class Ft8NativeInteropAdapter : IFt8NativeInterop
 
     public void HashStateRestore(byte[] buffer) => Ft8LibInterop.HashStateRestore(buffer);
 
-    /// <inheritdoc/>
-    public byte[]? CohFallbackSnapshot() => Ft8LibInterop.CohFallbackSnapshot();
-
-    /// <inheritdoc/>
-    public ICohFallbackBackend? CohFallbackBackend => CohFallbackLibBackend.Instance;
-
-    /// <inheritdoc/>
-    public string? CohFallbackUnpack(byte[] payload) => Ft8LibInterop.CohFallbackUnpack(payload);
 }

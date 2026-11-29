@@ -55,7 +55,7 @@ public sealed class HashTableRejectCountTests
 
         // Cycle 1 — announce the callsign so it is stored in the persistent hash table.
         float[] pcm1 = BuildPcmFromType4(nonstd, DefaultFreqHz);
-        var results1 = Ft8LibInterop.DecodeAll(pcm1);
+        var results1 = LeanDecode.All(pcm1);
         results1.Should().Contain(r => r.Message.Contains(nonstd),
             "cycle 1 must decode the Type 4 announcement and store the callsign's hash");
 
@@ -68,7 +68,7 @@ public sealed class HashTableRejectCountTests
         // Cycle 2 — reference the stored callsign by hash. If reading the counter had corrupted
         // or cleared the table, this cross-cycle resolution would fail.
         float[] pcm2 = BuildPcmFromEncodedMessage($"Q1RDO2 {nonstd} JO33", DefaultFreqHz);
-        var results2 = Ft8LibInterop.DecodeAll(pcm2);
+        var results2 = LeanDecode.All(pcm2);
         results2.Should().Contain(r => r.Message.Contains(nonstd),
             "the callsign stored in cycle 1 must still resolve in cycle 2 — reading the reject " +
             "count must not alter the hash table's contents or resolution behaviour");

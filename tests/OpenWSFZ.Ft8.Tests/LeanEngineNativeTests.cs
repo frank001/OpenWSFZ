@@ -22,14 +22,11 @@ public sealed class LeanEngineNativeTests : IDisposable
 
     public LeanEngineNativeTests()
     {
-        Ft8LibInterop.SetApBits([], []);
-        Ft8LibInterop.SetCqApEnabled(false);
     }
 
     public void Dispose()
     {
         Ft8LibInterop.SetDecodeParams(DefaultKMinScorePass2, DefaultOsdCorrThreshold, DefaultOsdNhardMax);
-        Ft8LibInterop.SetCqApEnabled(false);
         Ft8LibInterop.LeanShutdown();
     }
 
@@ -57,40 +54,7 @@ public sealed class LeanEngineNativeTests : IDisposable
     private static string Serialise(IEnumerable<Ft8NativeResult> results)
         => string.Join("\n", results.Select(r => $"{r.FreqHz}|{BitConverter.SingleToInt32Bits(r.Dt):X8}|{r.Snr}|{r.Message}"));
 
-    /// <summary>The classic PRIMARY pass's texts: the first <c>passCounts[0]</c> results of <c>ft8_decode_all</c> (the pass-1 results follow them), CQ-AP and OSD off.</summary>
-    private static HashSet<string> ClassicPrimaryTexts(float[] pcm)
-    {
-        Ft8LibInterop.SetDecodeParams(DefaultKMinScorePass2, DefaultOsdCorrThreshold, osdNhardMax: -1);   // nhard > -1 always: every OSD accept is refused
-        Ft8LibInterop.SetCqApEnabled(false);
-        Ft8NativeResult[] all = Ft8LibInterop.DecodeAll(pcm);
-        int primary = Ft8LibInterop.GetLastPassCounts(2)[0];
-        return all.Take(primary).Select(r => r.Message.TrimEnd()).ToHashSet(StringComparer.Ordinal);
-    }
-
     // ── test 1: primary-pass equality ────────────────────────────────────────────────────────────────────────────
-
-    [Theory(DisplayName = "FR-108: DR-2 test 1: on the committed synthetic fixtures the lean engine's decoded texts equal the classic primary pass's (CQ-AP and OSD off)")]
-    [InlineData("synth-qso-01.wav")]
-    [InlineData("synth-qso-02.wav")]
-    [InlineData("synth-qso-03.wav")]
-    public void LeanTexts_EqualTheClassicPrimaryPassTexts(string fixture)
-    {
-        float[] pcm = LoadFixtureWav(fixture);
-        pcm.Should().HaveCount(180_000);
-        byte[] start = SaveHashState();
-
-        Ft8LibInterop.HashStateRestore(start);
-        HashSet<string> classic = ClassicPrimaryTexts(pcm);
-
-        Ft8LibInterop.HashStateRestore(start);
-        LeanCycleOutcome lean = Lean(pcm, threads: 2);
-        Ft8LibInterop.HashStateRestore(start);
-
-        lean.Stats.Error.Should().Be(LeanCycleStats.Ok);
-        classic.Should().NotBeEmpty("the fixture must decode something for the comparison to mean anything");
-        lean.Results.Select(r => r.Message.TrimEnd()).ToHashSet(StringComparer.Ordinal).Should().BeEquivalentTo(classic);
-        lean.Results.Length.Should().Be(classic.Count, "one result per text: the lean engine publishes a text once");
-    }
 
     [Fact(DisplayName = "FR-108: DR-2 D1: the results come back sorted by frequency, then time, and the stats are consistent counts (no text)")]
     public void Results_AreSorted_AndStatsAreCounts()

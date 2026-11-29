@@ -166,14 +166,7 @@ cl /I native\ft8_lib_vendor /I native\ft8_lib_vendor\fft /I native\ft8_lib_vendo
 :: Link into DLL — exports must stay in sync with rebuild_shim.bat
 link /DLL /OUT:libft8.dll ^
    /EXPORT:ft8_lib_version_check ^
-   /EXPORT:ft8_decode_all ^
-   /EXPORT:ft8_get_last_pass_counts ^
-   /EXPORT:ft8_get_max_passes ^
-   /EXPORT:ft8_get_last_noise_floor_db ^
    /EXPORT:ft8_encode_message ^
-   /EXPORT:ft8_get_last_candidate_counts ^
-   /EXPORT:ft8_get_last_llr_stats ^
-   /EXPORT:ft8_set_ap_bits ^
    /EXPORT:ft8_set_decode_params ^
    /EXPORT:ft8_get_hash_table_reject_count ^
    /EXPORT:ft8_refine_candidate ^
@@ -193,8 +186,6 @@ link /DLL /OUT:libft8.dll ^
    /EXPORT:ft8_hash_state_size ^
    /EXPORT:ft8_hash_state_save ^
    /EXPORT:ft8_hash_state_restore ^
-   /EXPORT:ft8_coherent_fallback_at ^
-   /EXPORT:ft8_coherent_fallback_cycle ^
    constants.obj crc.obj decode.obj encode.obj ldpc.obj message.obj text.obj ^
    monitor.obj kiss_fft.obj kiss_fftr.obj ft8_shim.obj sync_refiner.obj coherent_llr.obj coherent_fallback.obj subfeas_fit.obj
 
@@ -355,3 +346,21 @@ natively; the MSVC VLA patches are not needed.
 `win-x64/libft8.version.txt` records the source commit SHA, compiler version, and build
 date so the DLL is auditable without needing to rebuild it. The file covers all three
 platform binaries (Windows, Linux, macOS) — each platform adds its own row.
+
+## REMOVE-CLASSIC classification (shim 20260085)
+
+Every `DllImport` of `Ft8LibInterop.cs` (61 `DllImport` attributes counted in the file before this change, 39 now; the Architect's spec said 67) and every export of `ft8_shim.c`, by reachability from the kept entry points
+(`ftz_decode_cycle`, `ftz_xc_round`, the encoder, the setters of the settings lean reads). A call graph of `ft8_shim.c` plus `ftz_decoder.c` was
+computed by script and read by hand; function-pointer tables (`s_hash_if`) and calls from `patched/ft8/decode.c` back into the shim were added by hand.
+Anything in doubt stayed.
+
+| Group | Exports (managed `DllImport` in brackets where the name differs) |
+|---|---|
+| **lean-reachable** | `ftz_decode_cycle`, `ftz_xc_round`, `ftz_shutdown`, `ftz_fit_needed`, `ftz_patch_keep`, `ftz_payload_same_qso`, `ftz_dedup_select`, `ftz_text_replace_wins`, `ftz_residual_b_accept`, `ftz_test_thin`, `ftz_test_waterfall`, `ftz_qso_ap_build_force`, `ftz_qso_guard_ok`; the subfeas exports lean calls (`ft8_subfeas_compute_analytic`, `_fit_signal`, `_pool_configure`, `_pool_shutdown`, `_pool_get_stats`) |
+| **encoder** | `ft8_encode_message` |
+| **shared state** | `ft8_hash_state_size` / `_save` / `_restore`, `ft8_get_hash_table_reject_count`, `ft8_get_h12_*_count`, `ft8_get_h12_by_code`, `ft8_get_h12_unresolved_by_code`, `ft8_set_decode_params`, `ft8_set_osd_sign_fix`, `ft8_get_osd_sign_fix`, `ft8_get_last_osd_diag`, `ft8_osd_diag_accept` / `_reject` and `ft8_cq_ap_osd_entered` (tier A in `patched/ft8/decode.c` calls them), `ft8_set_diagnostics_enabled`, `ft8_lib_version_check` |
+| **probe / test exports (kept, in doubt)** | `ft8_cq_ap_pattern`, `ft8_cq_ap_probe_llrs`, `ft8_qso_ap_pattern`, `ft8_qso_ap_probe_llrs`, `ft8_extract_llrs_at`, `ft8_ldpc_decode_llrs`, `ft8_refine_candidate`, `ft8_coherent_llr_at` |
+| **classic-only, DELETED** | `ft8_decode_all` [`NativeDecodeAll`]; `ft8_get_last_pass_counts`, `ft8_get_last_candidate_counts`, `ft8_get_max_passes`, `ft8_get_last_llr_stats`, `ft8_get_last_noise_floor_db`, `ft8_get_last_snr_terms`, `ft8_get_last_ap_kinds`, `ft8_get_last_cq_ap_stats`; `ft8_set_ap_bits`, `ft8_set_cq_ap`; `ft8_coherent_fallback_at`, `_sets_at`, `_set_groups`, `_cycle`, `_snapshot_size`, `_snapshot`, `_run`, `_unpack`, `_plan`, `_ctx_new`, `_ctx_free`, `_ctx_set_flags`, `_process`; the static helpers `suppress_candidate_tiles`, `synth_ft8_gfsk_quad`, `build_gfsk_kernel`, `compute_quadrature_amplitude`, `cf_outcome_crc_valid`, `cf_set_outcome` and the thread-local state only they used |
+
+`ft8_shim.c` still `#include`s `ftz_decoder.c` at its end (the translation unit is not split). `monitor.h` and `monitor.c` are untouched, so the CI native
+recipes (which overlay `monitor.c` only) need no change. The vendored `refine/` and `subfeas/` trees are untouched.
