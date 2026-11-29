@@ -7,9 +7,8 @@ using Xunit;
 namespace OpenWSFZ.Ft8.Tests;
 
 /// <summary>
-/// DR-2 step 2a (FR-108), the managed side of <c>decoder.engine</c> (D4) and the lean cycle's log line (D5), against a fake native layer so every case
-/// is exact: <c>lean</c> reaches <c>ftz_decode_cycle</c> and never the classic path; <c>classic</c> and an absent key never reach the lean call and equal
-/// the base build's recording; a native error code and an exception are logged and the next cycle runs; the log line carries counts and times only.
+/// DR-2 step 2a (FR-108), the managed side of the lean cycle (D4) and its log line (D5), against a fake native layer so every case
+/// is exact: a cycle reaches <c>ftz_decode_cycle</c> and no other native decode; a native error code and an exception are logged and the next cycle runs; the log line carries counts and times only.
 /// Q-prefix calls only (NFR-021). No delay anywhere: every decode is awaited, never slept on.
 /// </summary>
 public sealed class LeanEngineWiringTests
@@ -99,35 +98,32 @@ public sealed class LeanEngineWiringTests
 
     private static readonly DateTime Start = new(2026, 11, 24, 12, 0, 0, DateTimeKind.Utc);
 
-    private static (Ft8Decoder Decoder, CapturingLogger Log) Build(IFt8NativeInterop interop, DecoderEngine engine = DecoderEngine.Lean)
+    private static (Ft8Decoder Decoder, CapturingLogger Log) Build(IFt8NativeInterop interop)
     {
         var log = new CapturingLogger();
         var decoder = new Ft8Decoder(new FakeClock(Start), log, interop);
-        decoder.SetEngine(engine);
         return (decoder, log);
     }
 
     private static IEnumerable<string> LeanLines(CapturingLogger log)
         => log.Entries.Where(e => e.Level == LogLevel.Information && e.Message.Contains("lean:")).Select(e => e.Message);
 
-    // ── the switch ───────────────────────────────────────────────────────────────────────────────────────────────
+    // ── the engine (REMOVE-CLASSIC: there is no switch) ────────────────────────────────────────
 
-    [Fact(DisplayName = "FR-109: DR-3: the config default and an unknown value read lean, only the word classic reads classic; a bare decoder object starts classic until the daemon sets the engine from the config at start")]
-    public void Engine_ConfigDefaultIsLean()
+    [Fact(DisplayName = "FR-108: REMOVE-CLASSIC: a decoder with no engine set runs the lean engine: the first cycle reaches ftz_decode_cycle (there is no classic default)")]
+    public async Task NoEngineSet_RunsLean()
     {
-        var decoder = new Ft8Decoder(new FakeClock(Start), new CapturingLogger(), new LeanFake());
-        decoder.Engine.Should().Be(DecoderEngine.Classic, "the object is configured by the daemon at start (Program.cs SetEngine), exactly as for every other setting");
-        new DecoderConfig().GetEngineKind().Should().Be(DecoderEngine.Lean);
-        DecoderEngineNames.Parse(null).Should().Be(DecoderEngine.Lean);
-        DecoderEngineNames.Parse("").Should().Be(DecoderEngine.Lean);
-        DecoderEngineNames.Parse("turbo").Should().Be(DecoderEngine.Lean);
-        DecoderEngineNames.Parse("classic").Should().Be(DecoderEngine.Classic);
-        DecoderEngineNames.Parse(" Classic ").Should().Be(DecoderEngine.Classic);
-        DecoderEngineNames.Parse("lean").Should().Be(DecoderEngine.Lean);
-        DecoderEngineNames.Parse(" Lean ").Should().Be(DecoderEngine.Lean);
+        var fake = new LeanFake();
+        fake.Outcomes.Enqueue(() => new LeanCycleOutcome([Native("CQ Q1ABC JO22")], Stats(results: 1)));
+        var decoder = new Ft8Decoder(new FakeClock(Start), new CapturingLogger(), fake);   // nothing else is configured: no SetEngine exists any more
+
+        var results = await decoder.DecodeAsync(LoudPcm(), Start, "20m");
+
+        fake.ThreadsSeen.Should().HaveCount(1, "the first and only decode path is the lean call");
+        results.Select(r => r.Message).Should().Equal("CQ Q1ABC JO22");
     }
 
-    [Fact(DisplayName = "FR-108: DR-2 D4: with engine lean the cycle goes through ftz_decode_cycle once and the classic path is not entered (every classic native member of the fake throws)")]
+    [Fact(DisplayName = "FR-108: DR-2 D4: the cycle goes through ftz_decode_cycle once and no other native decode is entered (every classic native member of the fake throws)")]
     public async Task Lean_RoutesToTheNativeCall_AndNotTheClassicPath()
     {
         var fake = new LeanFake();
@@ -148,7 +144,6 @@ public sealed class LeanEngineWiringTests
         fake.Outcomes.Enqueue(() => new LeanCycleOutcome([Native("CQ Q1ABC JO22")], Stats(results: 1)));
         fake.Outcomes.Enqueue(() => new LeanCycleOutcome([Native("CQ Q1ABC JO22")], Stats(results: 1)));
         var (decoder, _) = Build(fake);
-        decoder.SetSubtractionEnabled(true);   // the classic flags are irrelevant to the lean engine
 
         var batches = new List<(int Number, string[] Texts)>();
         await decoder.DecodeStagedAsync(LoudPcm(), Start, null, (n, b) => { batches.Add((n, b.Select(r => r.Message).ToArray())); return Task.CompletedTask; });
@@ -160,52 +155,6 @@ public sealed class LeanEngineWiringTests
         var second = await decoder.DecodeTwoStageAsync(LoudPcm(), Start, null, b => { firstBatches.Add(b.Select(r => r.Message).ToArray()); return Task.CompletedTask; });
         firstBatches.Should().ContainSingle();
         second.Should().BeEmpty();
-    }
-
-    [Fact(DisplayName = "FR-108: DR-2 D4: with engine classic, set explicitly, the native calls, batches and log lines equal the base build's recording")]
-    public async Task ExplicitClassic_EqualsTheBaseRecording()
-    {
-        string actual = await ClassicEngineGoldenTests.RecordAsync(d => d.SetEngine(DecoderEngine.Classic));
-        actual.Should().Be(ClassicEngineGoldenTests.GoldenText);
-    }
-
-    [Fact(DisplayName = "FR-108: DR-2 D4: with engine classic the lean native call is never made")]
-    public async Task Classic_NeverCallsTheLeanEntry()
-    {
-        var log = new CapturingLogger();
-        var decoder = new Ft8Decoder(new FakeClock(Start), log, new NoLeanFake());
-        await decoder.DecodeAsync(LoudPcm(), Start, null);   // NoLeanFake.DecodeLeanCycle throws
-        decoder.SetEngine(DecoderEngine.Classic);
-        await decoder.DecodeAsync(LoudPcm(), Start, null);
-    }
-
-    private sealed class NoLeanFake : IFt8NativeInterop
-    {
-        public LeanCycleOutcome DecodeLeanCycle(float[] pcm, LeanCycleParams request, Action<LeanRound0>? onRound0) => throw new NotSupportedException("Not modelled by this fake.");
-        public LeanCycleOutcome DecodeLeanXcRound(float[] pcm, LeanCycleParams request, float[] residual, IReadOnlyList<LeanXcDetection> detections) => throw new NotSupportedException("Not modelled by this fake.");
-        public void LeanShutdown() { }
-        public int MaxDecodePasses => 2;
-        public Ft8NativeResult[] DecodeAll(float[] pcm) => [Native("CQ Q1ABC JO22")];
-        public int[] GetLastPassCounts(int maxPasses) => [1, 0];
-        public int[] GetLastCandidateCounts(int maxPasses) => [1, 0];
-        public float GetLastNoiseFloorDb() => -70.0f;
-        public int GetHashTableRejectCount() => 0;
-        public int GetH12DisplayingCount() => 0;
-        public int GetH12AmbiguousCount() => 0;
-        public int GetH12DivergentCount() => 0;
-        public int GetH12SuppressedCount() => 0;
-        public (float[] MeanAbs, float[] PrenormVariance, int[] FailCount) GetLastLlrStats(int maxPasses) => (new float[maxPasses], new float[maxPasses], new int[maxPasses]);
-        public void SetApBits(byte[] mycallBits, byte[] hiscallBits) { }
-        public void SetDecodeParams(int kMinScorePass2, float osdCorrThreshold, int osdNhardMax) { }
-        public (float DeltaFreqHz, float DeltaTimeS, float SyncScore, int CoarseDtSamp, int FineDtSamp) RefineCandidate(
-            float[] pcm, int coarseFreqHz, float coarseTimeOffsetS) => (0f, 0f, 0f, 0, 0);
-        public float[] CoherentLlrAt(float[] pcm, float freqHz, float timeOffsetS) => new float[174];
-        public (float[] SignalDb, float[] LocalNoiseDb) GetLastSnrTerms(int maxDecoded) => ([], []);
-        public byte[] EncodeMessage(string message) => new byte[79];
-        public (float[] Re, float[] Im) SubfeasComputeAnalytic(float[] pcm) => (new float[180_000], new float[180_000]);
-        public (int ReturnCode, float[] Shat) SubfeasFitSignal(
-            float[] xARe, float[] xAIm, byte[] tones, float decodedDtS, float decodedFreqHz, IntPtr cancelFlag) => (0, new float[180_000]);
-        public LeanCycleOutcome DecodeLeanCycle(float[] pcm, LeanCycleParams request) => throw new InvalidOperationException("the lean entry was called with engine classic");
     }
 
     // ── D2: threads ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -278,18 +227,6 @@ public sealed class LeanEngineWiringTests
 
         results.Select(r => r.Message).Should().Equal("CQ Q1ABC JO22");
         results[0].FreqHz.Should().Be(1200, "the first occurrence, in the native (sorted) order, is the one kept");
-    }
-
-    [Fact(DisplayName = "FR-108: DR-2 D4: under engine lean the early decode returns nothing and does not call the native layer")]
-    public async Task Lean_EarlyDecode_ReturnsNothing()
-    {
-        var fake = new LeanFake();
-        var (decoder, _) = Build(fake);
-
-        var early = await decoder.DecodeEarlyAsync(LoudPcm(), Start, null);
-
-        early.Should().BeEmpty();
-        fake.ThreadsSeen.Should().BeEmpty();
     }
 
     // ── step 2b: the request, the tiers ──────────────────────────────────────────────────────────────────────────

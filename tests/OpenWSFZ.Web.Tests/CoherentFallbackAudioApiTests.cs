@@ -10,8 +10,7 @@ namespace OpenWSFZ.Web.Tests;
 
 /// <summary>
 /// COH-FB-AUDIO: <c>decoder.coherentFallbackAudio</c> through the config API. HK-035: the POST is an overlay (a body without the key keeps the stored
-/// value; a body with only the key changes only it); the value is on the wire by name; an invalid name behaves exactly as an invalid
-/// <c>decodingDepth</c> does (no new behaviour).
+/// value; a body with only the key changes only it); the value is on the wire by name; an invalid name is refused and changes nothing.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class CoherentFallbackAudioApiTests : IClassFixture<WebTestFactory>
@@ -36,7 +35,7 @@ public sealed class CoherentFallbackAudioApiTests : IClassFixture<WebTestFactory
     public async Task PostConfig_Overlay_ChangesOnlyThatKey()
     {
         var store = _factory.Services.GetRequiredService<IConfigStore>();
-        await store.SaveAsync(new AppConfig() with { Decoder = new DecoderConfig { KMinScorePass2 = 11, CoherentFallbackMultiSet = false } });
+        await store.SaveAsync(new AppConfig() with { Decoder = new DecoderConfig { KMinScorePass2 = 11 } });
         var client = _factory.CreateClient();
 
         var r1 = await client.PostAsync("/api/v1/config", Json("""{"decoder":{"coherentFallbackAudio":"Both"}}"""));
@@ -44,8 +43,6 @@ public sealed class CoherentFallbackAudioApiTests : IClassFixture<WebTestFactory
         var d = store.Current.Decoder!;
         d.CoherentFallbackAudio.Should().Be(CoherentFallbackAudio.Both);
         d.KMinScorePass2.Should().Be(11, "only the key in the body changed");
-        d.CoherentFallbackMultiSet.Should().BeFalse("only the key in the body changed");
-        d.DecodingDepth.Should().Be(DecodingDepth.Deep);
 
         var r2 = await client.PostAsync("/api/v1/config", Json("""{"decoder":{"kMinScorePass2":12}}"""));
         r2.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -57,7 +54,7 @@ public sealed class CoherentFallbackAudioApiTests : IClassFixture<WebTestFactory
         store.Current.Decoder!.CoherentFallbackAudio.Should().Be(CoherentFallbackAudio.Original, "names are read case-insensitively");
     }
 
-    [Fact(DisplayName = "FR-099: COH-FB-AUDIO: an invalid value is not accepted, behaves exactly as an invalid decodingDepth does, and changes nothing")]
+    [Fact(DisplayName = "FR-099: COH-FB-AUDIO: an invalid value is not accepted and changes nothing")]
     public async Task PostConfig_InvalidValue_BehavesLikeOtherEnums()
     {
         var store = _factory.Services.GetRequiredService<IConfigStore>();
@@ -65,9 +62,7 @@ public sealed class CoherentFallbackAudioApiTests : IClassFixture<WebTestFactory
         var client = _factory.CreateClient();
 
         var bad = await client.PostAsync("/api/v1/config", Json("""{"decoder":{"coherentFallbackAudio":"Everything"}}"""));
-        var badDepth = await client.PostAsync("/api/v1/config", Json("""{"decoder":{"decodingDepth":"Everything"}}"""));
 
-        ((int)bad.StatusCode).Should().Be((int)badDepth.StatusCode, "an invalid name for this enum behaves exactly as for decodingDepth");
         bad.StatusCode.Should().NotBe(HttpStatusCode.OK);
         store.Current.Decoder!.CoherentFallbackAudio.Should().Be(CoherentFallbackAudio.Both, "the refused body changed nothing");
     }

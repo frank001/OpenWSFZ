@@ -57,10 +57,6 @@
       "kMinScorePass2",
       "osdCorrThreshold",
       "osdNhardMax",
-      "earlyDecodeEnabled",
-      "earlyDecodeCutSeconds",
-      "coherentFallbackEnabled",
-      "engine",
       "effort",
       "threads"
     ],

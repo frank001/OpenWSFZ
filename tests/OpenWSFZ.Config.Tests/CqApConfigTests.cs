@@ -25,7 +25,7 @@ public sealed class CqApConfigTests
     private static bool Effective(JsonConfigStore store) => (store.Current.Decoder ?? new DecoderConfig()).CqApEnabled;
 
     // Both markers true so no migration rewrites the decoder section: the file under test is read as written.
-    private const string MarkersOnly = "\"nhard40MigrationApplied\":true,\"subtractionOnMigrationApplied\":true";
+    private const string MarkersOnly = "\"nhard40MigrationApplied\":true";
 
     [Fact(DisplayName = "FR-103: CQ-AP D2: the code default is false, an absent key reads false, explicit values are read, the wire name is camelCase")]
     public void CodeDefault_IsFalse_AbsentKeyReadsFalse()
@@ -35,7 +35,7 @@ public sealed class CqApConfigTests
             .Decoder!.CqApEnabled.Should().BeFalse();
         JsonSerializer.Deserialize("""{}""", ConfigJsonContext.Default.AppConfig)!
             .Decoder.Should().BeNull("no decoder section: the daemon falls back to a new DecoderConfig, which is false");
-        JsonSerializer.Deserialize("""{"decoder":{"lateSubtractionRound":true}}""", ConfigJsonContext.Default.AppConfig)!
+        JsonSerializer.Deserialize("""{"decoder":{"threads":4}}""", ConfigJsonContext.Default.AppConfig)!
             .Decoder!.CqApEnabled.Should().BeFalse("a body for another key leaves this one at its default");
         JsonSerializer.Deserialize("""{"decoder":{"cqApEnabled":true}}""", ConfigJsonContext.Default.AppConfig)!
             .Decoder!.CqApEnabled.Should().BeTrue();

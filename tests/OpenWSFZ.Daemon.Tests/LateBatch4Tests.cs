@@ -263,25 +263,14 @@ public sealed class LateBatch4Tests
         public readonly Channel<DecodeBatch> Answerer = Channel.CreateUnbounded<DecodeBatch>();
         public readonly Channel<DecodeBatch> Caller = Channel.CreateUnbounded<DecodeBatch>();
         public readonly Channel<DecodeBatch> External = Channel.CreateUnbounded<DecodeBatch>();
-        public bool Deep, FallbackOn, HasFallbackDelegate = true;
-        public bool SubtractionOn = true;
-        public Func<bool>? Lean;
-        public int SingleCalls;
-        public int StagedCalls, TwoStageCalls;
+        public int StagedCalls;
         public Func<Func<int, IReadOnlyList<DecodeResult>, Task>, Task>? Staged;
 
         public DecodePump Build() => new(new DecodePumpDependencies(
             CurrentDialFrequency:     () => 14.074,
             FallbackDialFrequency:    () => 0.0,
             DeriveBand:               _ => "20m",
-            SubtractionEnabled:       () => SubtractionOn,
-            DecodeSingleBatch:        (_, _, _, _) => { SingleCalls++; return Task.FromResult<IReadOnlyList<DecodeResult>>([]); },
-            DecodeTwoStage:           async (_, _, _, publishFirst, _) =>
-            {
-                TwoStageCalls++;
-                await publishFirst([Rs("CQ Q1ABC JO33")]);
-                return [];
-            },
+            DecodeStaged:             async (_, _, _, publishBatch, _) => { StagedCalls++; await Staged!(publishBatch); },
             ApplyNoiseSuppression:    r => r,
             PublishToPanel:           r => { lock (Panel) Panel.Add(r); return Task.CompletedTask; },
             AppendAllTxt:             (_, _, r) => { lock (AllTxt) AllTxt.Add(r); return Task.CompletedTask; },
@@ -291,13 +280,7 @@ public sealed class LateBatch4Tests
             AnswererChannel:          Answerer.Writer,
             CallerChannel:            Caller.Writer,
             ExternalReportingChannel: External.Writer,
-            Logger:                   Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)
-        {
-            DecodeStaged = async (_, _, _, publishBatch, _) => { StagedCalls++; await Staged!(publishBatch); },
-            DecodingDeep = () => Deep,
-            CoherentFallbackOn = HasFallbackDelegate ? () => FallbackOn : null,
-            LeanEngine = Lean,
-        });
+            Logger:                   Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance));
 
         public static async IAsyncEnumerable<(float[] Pcm, DateTime CycleStart, double? DialFrequency)> Windows(params DateTime[] cycles)
         {
@@ -313,10 +296,10 @@ public sealed class LateBatch4Tests
         }
     }
 
-    [Fact(DisplayName = "R14: Deep - the staged entry's batch 4 reaches the panel, ALL.TXT, filter admission, external reporting and both QSO channels, numbered 4, in order after batch 3")]
+    [Fact(DisplayName = "R14: the staged entry's batch 4 reaches the panel, ALL.TXT, filter admission, external reporting and both QSO channels, numbered 4, in order after batch 3")]
     public async Task Pump_Batch4_ReachesEverySink()
     {
-        var rig = new PumpRig { Deep = true, FallbackOn = true };
+        var rig = new PumpRig();
         rig.Staged = async publish =>
         {
             await publish(1, [Rs("CQ Q1ABC JO33")]);
@@ -340,10 +323,10 @@ public sealed class LateBatch4Tests
         rig.Admitted.Should().Contain("CQ Q1JKL FN20");
     }
 
-    [Fact(DisplayName = "DR-2 2d D6: with the lean engine the pump uses the staged entry whatever the classic switches say (residual pass off, Normal depth, fallback off), and batches 1, 2 and 3 reach every sink numbered")]
-    public async Task Pump_Lean_RoutesToStaged_WhateverTheClassicFlagsSay()
+    [Fact(DisplayName = "DR-2 2d D6: the pump uses the staged entry for every window, and batches 1, 2 and 3 reach every sink numbered")]
+    public async Task Pump_RoutesEveryWindowToStaged()
     {
-        var rig = new PumpRig { SubtractionOn = false, Deep = false, FallbackOn = false, Lean = () => true };
+        var rig = new PumpRig();
         rig.Staged = async publish =>
         {
             await publish(1, [Rs("CQ Q1ABC JO33")]);
@@ -354,52 +337,8 @@ public sealed class LateBatch4Tests
         await rig.Build().RunAsync(PumpRig.Windows(Cycle1), CancellationToken.None);
 
         rig.StagedCalls.Should().Be(1);
-        rig.TwoStageCalls.Should().Be(0);
-        rig.SingleCalls.Should().Be(0);
         PumpRig.Drain(rig.Answerer).Select(b => b.BatchNumber).Should().Equal(1, 2, 3);
         PumpRig.Drain(rig.External).Select(b => b.BatchNumber).Should().Equal(1, 2, 3);
         rig.AllTxt.Select(p => p.Single().Message).Should().Equal("CQ Q1ABC JO33", "CQ Q1DEF EN37", "CQ Q1GHI IO91");
-    }
-
-    [Fact(DisplayName = "DR-2 2d D6: with the lean hook false or absent the pump is the pre-change pump: residual pass off is the single decode, on with the flags off is the two-stage entry")]
-    public async Task Pump_LeanHookFalseOrAbsent_ChangesNothing()
-    {
-        foreach (Func<bool>? hook in new Func<bool>?[] { null, () => false })
-        {
-            var off = new PumpRig { SubtractionOn = false, Lean = hook };
-            off.Staged = _ => Task.CompletedTask;
-            await off.Build().RunAsync(PumpRig.Windows(Cycle1), CancellationToken.None);
-            (off.SingleCalls, off.TwoStageCalls, off.StagedCalls).Should().Be((1, 0, 0));
-
-            var on = new PumpRig { SubtractionOn = true, Lean = hook };
-            on.Staged = _ => Task.CompletedTask;
-            await on.Build().RunAsync(PumpRig.Windows(Cycle1), CancellationToken.None);
-            (on.SingleCalls, on.TwoStageCalls, on.StagedCalls).Should().Be((0, 1, 0));
-        }
-    }
-
-    [Fact(DisplayName = "R14: Normal depth with the fallback flag ON - the staged entry is used (so batch 3, the fallback's, can leave); flag OFF - the two-stage entry as ever")]
-    public async Task Pump_Normal_UsesStagedOnlyWhileTheFlagIsOn()
-    {
-        var on = new PumpRig { Deep = false, FallbackOn = true };
-        on.Staged = async publish =>
-        {
-            await publish(1, [Rs("CQ Q1ABC JO33")]);
-            await publish(2, [Rs("CQ Q1DEF EN37", 2100)]);
-            await publish(3, [Rs("CQ Q1JKL FN20", 2700)]);
-        };
-        await on.Build().RunAsync(PumpRig.Windows(Cycle1), CancellationToken.None);
-        (on.StagedCalls, on.TwoStageCalls).Should().Be((1, 0));
-        PumpRig.Drain(on.Answerer).Select(b => b.BatchNumber).Should().Equal(1, 2, 3);
-
-        var off = new PumpRig { Deep = false, FallbackOn = false };
-        off.Staged = _ => throw new InvalidOperationException("the staged entry must not be used");
-        await off.Build().RunAsync(PumpRig.Windows(Cycle1), CancellationToken.None);
-        (off.StagedCalls, off.TwoStageCalls).Should().Be((0, 1));
-
-        var none = new PumpRig { Deep = false, FallbackOn = true, HasFallbackDelegate = false };
-        none.Staged = _ => throw new InvalidOperationException("the staged entry must not be used");
-        await none.Build().RunAsync(PumpRig.Windows(Cycle1), CancellationToken.None);
-        (none.StagedCalls, none.TwoStageCalls).Should().Be((0, 1), "no CoherentFallbackOn delegate: the pump is the pre-change pump");
     }
 }

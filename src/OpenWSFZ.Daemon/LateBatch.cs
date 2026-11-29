@@ -59,7 +59,7 @@ internal static class LateBatch
     /// <summary>Spare slots on top of the queued cycles (the Architect's judgement, HK-038).</summary>
     public const int QsoChannelSpare = 2;
 
-    /// <summary>Batches a cycle can deliver to a QSO service with <c>decoder.coherentFallbackEnabled</c> OFF: batch 1, the residual pass, the third pass.</summary>
+    /// <summary>Batches a cycle could deliver to a QSO service before the fallback's own batch (REMOVE-CLASSIC: the daemon always passes the larger capacity now; the smaller one is kept for the queue's own tests).</summary>
     public const int BatchesPerCycleFallbackOff = 3;
 
     /// <summary>
@@ -94,7 +94,7 @@ internal static class LateBatch
 
     /// <summary>
     /// COH-FALLBACK step 4 (R14): the queue Program.cs gives each QSO service. The channel is created once, at start-up, but
-    /// <c>decoder.coherentFallbackEnabled</c> can change at run time, so the channel is built for the larger capacity
+    /// the effective capacity was once switched at run time by <c>decoder.coherentFallbackEnabled</c> (REMOVE-CLASSIC: the daemon now always answers true), so the channel is built for the larger capacity
     /// (<see cref="QsoChannelCapacityFallbackOn"/>) and the WRITER enforces the effective one: before each write it drops the oldest
     /// batches until fewer than the effective capacity are queued. With the flag OFF that is exactly a bounded DropOldest channel of
     /// <see cref="QsoChannelCapacity"/>: a write into a queue holding 8 drops the oldest and leaves 8, as before. Because the writer

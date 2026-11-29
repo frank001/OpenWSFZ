@@ -13,9 +13,7 @@ internal sealed record DecodePumpDependencies(
     Func<double?>                                                      CurrentDialFrequency,
     Func<double>                                                       FallbackDialFrequency,
     Func<double, string?>                                              DeriveBand,
-    Func<bool>                                                         SubtractionEnabled,
-    Func<float[], DateTime, string?, CancellationToken, Task<IReadOnlyList<DecodeResult>>> DecodeSingleBatch,
-    Func<float[], DateTime, string?, Func<IReadOnlyList<DecodeResult>, Task>, CancellationToken, Task<IReadOnlyList<DecodeResult>>> DecodeTwoStage,
+    Func<float[], DateTime, string?, Func<int, IReadOnlyList<DecodeResult>, Task>, CancellationToken, Task> DecodeStaged,
     Func<IReadOnlyList<DecodeResult>, IReadOnlyList<DecodeResult>>    ApplyNoiseSuppression,
     Func<IReadOnlyList<DecodeResult>, Task>                            PublishToPanel,
     Func<DateTime, double, IReadOnlyList<DecodeResult>, Task>          AppendAllTxt,
@@ -28,41 +26,6 @@ internal sealed record DecodePumpDependencies(
     ILogger                                                            Logger)
 {
     /// <summary>
-    /// decode-early-batch-panel (design.md D2, D5): optional. <c>null</c> (the default; every existing caller) means the
-    /// pump takes no decode gate, publishes batch 1 exactly as before and abandons nothing: the pre-change pump, call for
-    /// call. When present it supplies the decode gate (held around the ordinary decode, so an early decode and an ordinary
-    /// decode never run together), the matching of batch 1 against the early rows, and the R7 log line's final-wait figure.
-    /// </summary>
-    public EarlyDecodeCoordinator? Early { get; init; }
-
-    /// <summary>
-    /// third-pass-deep (#240): optional. <c>null</c> (the default; every existing caller) means the pump never runs the
-    /// third pass and is the pre-change pump, call for call. When present, <see cref="DecodingDeep"/> is read once per
-    /// window and, if it answers <c>true</c> while the residual pass is on, the window is decoded with this staged entry
-    /// instead of <see cref="DecodeTwoStage"/>: batch 1, batch 2 and batch 3 each reach the pump through the callback as
-    /// soon as they exist.
-    /// </summary>
-    public Func<float[], DateTime, string?, Func<int, IReadOnlyList<DecodeResult>, Task>, CancellationToken, Task>? DecodeStaged { get; init; }
-
-    /// <summary>third-pass-deep (#240): whether the decoding depth is Deep. Used only together with <see cref="DecodeStaged"/>.</summary>
-    public Func<bool>? DecodingDeep { get; init; }
-
-    /// <summary>
-    /// COH-FALLBACK step 4: optional. Whether <c>decoder.coherentFallbackEnabled</c> is on. Read once per window, together with
-    /// <see cref="DecodingDeep"/>: when it answers <c>true</c> the window is decoded with <see cref="DecodeStaged"/> even on the Normal
-    /// depth, because the fallback's own batch (batch 3 on Normal, 4 on Deep) can only leave through the staged callback.
-    /// <c>null</c> (the default) means never: the pump is the pre-change pump.
-    /// </summary>
-    public Func<bool>? CoherentFallbackOn { get; init; }
-
-    /// <summary>
-    /// DR-2 step 2d: optional. Whether <c>decoder.engine</c> is <c>lean</c>. Read once per window. When it answers <c>true</c> (and <see cref="DecodeStaged"/> is
-    /// present) the window is decoded with <see cref="DecodeStaged"/> whatever <c>SubtractionEnabled</c>, the depth and the fallback flag say: the lean engine
-    /// ignores those classic switches and delivers its three batches through the callback. <c>null</c> (the default) means never: the pump is the pre-change pump.
-    /// </summary>
-    public Func<bool>? LeanEngine { get; init; }
-
-    /// <summary>
     /// psk-reporter-upload (#262): optional. The PSK Reporter upload's own queue (every batch 1 to 4, after noise suppression, never
     /// early-decode preview rows). <c>null</c> (the default; every existing caller) means the pump writes nothing there and is the
     /// pre-change pump, call for call.
@@ -74,17 +37,13 @@ internal sealed record DecodePumpDependencies(
 /// The decode pump: reads completed PCM windows, decodes each, and publishes the result to every consumer.
 ///
 /// <para>
-/// Extracted from <c>Program.cs</c> for two-stage publish so it is testable; with the residual-pass flag OFF the
-/// behaviour is the inline loop's, statement for statement (one decode, one publish, in the same order).
+/// Extracted from <c>Program.cs</c> so it is testable (REMOVE-CLASSIC: every window goes through the staged decode entry).
 /// </para>
 ///
-/// <para><b>Two-stage publish (flag ON, design.md D9).</b> The residual pass used to run inside the decode call, so
-/// every decode, pass-0 included, reached the operator only after the whole pass (about 20.5 s after the cycle
-/// started, against the 17.36 s deadline to answer a station heard in that cycle). Now pass-0 is published as
-/// <b>batch 1</b> through <see cref="PublishFirstAsync"/> as soon as pass 0 returns, and the residual pass's new
-/// decodes follow as <b>batch 2</b> through <see cref="PublishSecondAsync"/>, or not at all if the pass is abandoned,
-/// fails or finds nothing new. The pump stays serial: it does not read the next window until batch 2 has been
-/// published or abandoned.</para>
+/// <para><b>Staged publish (design.md D9).</b> Round 0 is published as
+/// <b>batch 1</b> through <see cref="PublishFirstAsync"/> as soon as it returns, and the later rounds' new
+/// decodes follow as further batches through <see cref="PublishSecondAsync"/>, or not at all if there is nothing new. The pump stays serial: it does not
+/// read the next window until the cycle's last batch has been published or abandoned.</para>
 ///
 /// <para><b>Who receives batch 2 and 3 (P-4/P-5/P-6, amended by late-batches-in-qso).</b> The decode panel, ALL.TXT,
 /// decode-filter admission, external reporting and, now, the QSO answerer and caller, carrying <c>BatchNumber</c> 2, 3, 4, 5 or 6 (6: the XC-BUILD template stage's batch; 4: the
@@ -130,7 +89,6 @@ internal sealed class DecodePump
                         cycleStart,
                         windowDialFreq?.ToString("F3") ?? "unknown",
                         currentDialFreq?.ToString("F3") ?? "unknown");
-                    _d.Early?.Abandon(cycleStart);   // an early row of a discarded cycle must not stay marked "early"
                     continue;
                 }
 
@@ -143,57 +101,15 @@ internal sealed class DecodePump
                 // alongside dialFreq, using the same already-trustworthy (D-013) value.
                 var currentBand = _d.DeriveBand(dialFreq);
 
-                // decode-early-batch-panel D2: the decode gate, only when the early machinery is wired. An early decode
-                // that is still running when the window closes is waited for (at most one, about 0.6 s); the wait is
-                // measured and reported on the cycle's R7 line as finalWaitMs. With no coordinator (null) this takes no
-                // gate and the calls below are the pre-change ones, in the same order.
-                var early = _d.Early;
-                if (early is not null)
-                {
-                    var gateWait = System.Diagnostics.Stopwatch.StartNew();
-                    await early.Gate.WaitAsync(stoppingToken);
-                    early.NoteFinalDecodeStarted(cycleStart, gateWait.Elapsed.TotalMilliseconds);
-                }
-                try
-                {
-                    // The flag is read ONCE per window. OFF: the ordinary single decode and one publish, exactly as
-                    // before two-stage publish existed (P-9): this branch does not touch the two-batch machinery.
-                    // DR-2 step 2d: read ONCE per window; false or absent leaves every branch below exactly as it was.
-                    bool lean = _d.DecodeStaged is not null && _d.LeanEngine?.Invoke() == true;
-                    if (!lean && !_d.SubtractionEnabled())
-                    {
-                        var results = await _d.DecodeSingleBatch(pcmWindow, cycleStart, currentBand, stoppingToken);
-                        await PublishFirstAsync(results, pcmWindow, cycleStart, windowClosedUtc, dialFreq);
-                    }
-                    else if (_d.DecodeStaged is { } staged
-                             && (lean || _d.DecodingDeep?.Invoke() == true || _d.CoherentFallbackOn?.Invoke() == true))
-                    {
-                        // third-pass-deep: batch 1 as ever; batches 2 and 3 go to the same sinks (panel, ALL.TXT, filter
-                        // admission, external reporting and, since late-batches-in-qso, the answerer and caller as supplementary
-                        // batches; not the archive), each as soon as it exists.
-                        await staged(
-                            pcmWindow, cycleStart, currentBand,
-                            (batchNumber, batch) => batchNumber == 1
-                                ? PublishFirstAsync(batch, pcmWindow, cycleStart, windowClosedUtc, dialFreq)
-                                : batch.Count > 0 ? PublishSecondAsync(batch, cycleStart, dialFreq, batchNumber) : Task.CompletedTask,
-                            stoppingToken);
-                    }
-                    else
-                    {
-                        var second = await _d.DecodeTwoStage(
-                            pcmWindow, cycleStart, currentBand,
-                            batch1 => PublishFirstAsync(batch1, pcmWindow, cycleStart, windowClosedUtc, dialFreq),
-                            stoppingToken);
-
-                        // Nothing is published for batch 2 unless the pass completed with a new decode (P-2).
-                        if (second.Count > 0)
-                            await PublishSecondAsync(second, cycleStart, dialFreq);
-                    }
-                }
-                finally
-                {
-                    early?.Gate.Release();
-                }
+                // REMOVE-CLASSIC: every window takes the staged entry. Batch 1 is published as ever; the later batches (the lean engine's rounds, the
+                // cross-cycle stage and its extra round) go to the same sinks (panel, ALL.TXT, filter admission, external reporting and the answerer and
+                // caller as supplementary batches; not the archive), each as soon as it exists.
+                await _d.DecodeStaged(
+                    pcmWindow, cycleStart, currentBand,
+                    (batchNumber, batch) => batchNumber == 1
+                        ? PublishFirstAsync(batch, pcmWindow, cycleStart, windowClosedUtc, dialFreq)
+                        : batch.Count > 0 ? PublishSecondAsync(batch, cycleStart, dialFreq, batchNumber) : Task.CompletedTask,
+                    stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -202,7 +118,6 @@ internal sealed class DecodePump
             catch (Exception ex)
             {
                 _d.Logger.LogError(ex, "Decode error: {Message}", ex.Message);
-                _d.Early?.Abandon(cycleStart);   // no batch 1 will come for this cycle: resolve its early rows
             }
         }
     }
@@ -223,11 +138,7 @@ internal sealed class DecodePump
         // unfiltered `results`.
         var visibleResults = _d.ApplyNoiseSuppression(results);
 
-        // decode-early-batch-panel D5: with early rows for this cycle, ONE frame carries batch 1 and what became of each
-        // early row; with none (and always with no coordinator) this is exactly the ordinary PublishToPanel call.
-        _ = _d.Early is { } earlyCoordinator
-            ? earlyCoordinator.PublishBatch1Async(visibleResults, cycleStart, _d.PublishToPanel)
-            : _d.PublishToPanel(visibleResults); // fire-and-forget: do not await WebSocket delivery
+        _ = _d.PublishToPanel(visibleResults); // fire-and-forget: do not await WebSocket delivery
         await _d.AppendAllTxt(cycleStart, dialFreq, results); // unfiltered — ALL.TXT unaffected
 
         // cycle-audio-archive: non-blocking enqueue; the archive's own dedicated writer

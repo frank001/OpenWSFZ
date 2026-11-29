@@ -287,9 +287,7 @@ public sealed class PskReporterServiceTests
             CurrentDialFrequency:     () => currentDial,
             FallbackDialFrequency:    () => fallbackDial,
             DeriveBand:               _ => "20m",
-            SubtractionEnabled:       () => true,
-            DecodeSingleBatch:        (_, _, _, _) => Task.FromResult<IReadOnlyList<DecodeResult>>([]),
-            DecodeTwoStage:           (_, _, _, _, _) => Task.FromResult<IReadOnlyList<DecodeResult>>([]),
+            DecodeStaged:             (_, _, _, publishBatch, _) => staged(publishBatch),
             ApplyNoiseSuppression:    r => r,
             PublishToPanel:           _ => Task.CompletedTask,
             AppendAllTxt:             (_, _, _) => Task.CompletedTask,
@@ -301,9 +299,6 @@ public sealed class PskReporterServiceTests
             ExternalReportingChannel: unbounded.Writer,
             Logger:                   Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)
         {
-            DecodeStaged       = (_, _, _, publishBatch, _) => staged(publishBatch),
-            DecodingDeep       = () => true,
-            CoherentFallbackOn = () => true,
             PskReporterChannel = psk,
         });
     }

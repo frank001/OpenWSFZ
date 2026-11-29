@@ -30,6 +30,7 @@
     "lastPolledFrequencyMHz": null
   },
   "decoder": {
-    "engine": "lean"
+    "effort": "normal",
+    "threads": 0
   }
 }

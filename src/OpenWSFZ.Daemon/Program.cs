@@ -343,17 +343,16 @@ var allTxtWriter = new AllTxtWriter(configStore, loggerFactory.CreateLogger<AllT
 //   avoids the fallback-to-UtcNow bug (D-TX-UI-004).  The decode pump fan-outs to both channels;
 //   QsoControllerRouter activates the appropriate service via IsActive flags.
 // late-batches-in-qso (D1): up to 3 batches per cycle reach each QSO service, so the capacity is 8, not 2 (see LateBatch).
-// COH-FALLBACK step 4 (R14): with decoder.coherentFallbackEnabled ON a cycle can deliver a 4th batch, so the capacity in force is
-// 4 x 2 + 2 = 10 while the flag is ON and exactly the old 8 while it is OFF (the writer enforces it; see LateBatch.CreateQsoQueue).
-// `fallbackOn` is wired to the decoder's flag below, once the decoder exists. DropOldest and the single writer are unchanged.
-bool fallbackOn = false;
-var qsoAnswererChannel = LateBatch.CreateQsoQueue(() => Volatile.Read(ref fallbackOn));
-var qsoCallerChannel   = LateBatch.CreateQsoQueue(() => Volatile.Read(ref fallbackOn));
+// COH-FALLBACK step 4 (R14), REMOVE-CLASSIC: a cycle can deliver a 4th batch (the lean engine's XC round), so the capacity in force is 4 x 2 + 2 = 10, always.
+// It used to follow decoder.coherentFallbackEnabled, which is true under the lean engine with the default config; the setting is gone, so the answer is a constant
+// (see LateBatch.CreateQsoQueue). DropOldest and the single writer are unchanged.
+var qsoAnswererChannel = LateBatch.CreateQsoQueue(() => true);
+var qsoCallerChannel   = LateBatch.CreateQsoQueue(() => true);
 
 // Channel 3d (psk-reporter-upload, #262): decode pump → PskReporterService. ALL SIX batches of a cycle must reach it, so it gets the
 // sizing rule of the QSO queues (14 with the coherent fallback on, 8 off, DropOldest) and NOT the capacity-2 channel above, which
 // would drop batch 1 under the batches that follow it. Reuses QsoBatchQueue (Reader/Writer, trimming writer); separate instance.
-var pskReporterChannel = LateBatch.CreateQsoQueue(() => Volatile.Read(ref fallbackOn));
+var pskReporterChannel = LateBatch.CreateQsoQueue(() => true);   // R14, REMOVE-CLASSIC: a constant, as the two QSO queues above
 
 // Channel 3c: decode pump → ExternalReportingService (bounded, DropOldest — same rationale as
 // the two channels above). Dedicated rather than a DecodeEventBus subscription (design.md
@@ -373,19 +372,6 @@ var framerOutput = Channel.CreateBounded<(float[] Pcm, DateTime CycleStart, doub
     SingleReader = true,
 });
 
-// decode-early-batch-panel (#122 step 4, phase 4a, design.md D1, D2): the optional EARLY window channel (bounded 1,
-// DropOldest, single writer and reader: a dropped early window is a skipped early decode) and the coordinator that
-// owns the decode gate. Always wired (the flag is changeable at run time); with the flag OFF (the default) the framer
-// emits no early window, the early service never wakes, and the pump's gate is always free.
-var earlyOutput = Channel.CreateBounded<(float[] Pcm, DateTime CycleStart, double? DialFrequencyMHz)>(new BoundedChannelOptions(1)
-{
-    FullMode     = BoundedChannelFullMode.DropOldest,
-    SingleWriter = true,
-    SingleReader = true,
-});
-var earlyCoordinator = new EarlyDecodeCoordinator(
-    startupLogger, (results, resolves) => decodeEventBus.Publish(results, resolves));
-
 // one-pipeline-owner-266 (FR-097, FR-098): the ONE owner of the capture pipeline. It alone constructs the CycleFramer, holds the
 // framer slot, starts and stops capture, resets the monitors and holds the semaphore that serialises every start/stop path (config
 // save, capture retry, shutdown). Every caller asks it to ReconcileAsync; it converges on the configuration read inside the semaphore.
@@ -396,15 +382,7 @@ var pipeline = PipelineController.Create(
     loggerFactory,
     // dial frequency snapshot at window-open time
     dialFreqProvider: () => WebApp.ResolveEffectiveFrequency(catState, configStore.Current),
-    // decode-early-batch-panel D1: read once per window; ON by default (an absent key or a missing decoder section reads as
-    // true, FR-083); an explicit false means no early window is ever emitted.
-    earlyDecodeProvider: () =>
-    {
-        var dec = configStore.Current.Decoder ?? new DecoderConfig();
-        return (dec.EarlyDecodeEnabled, dec.EarlyDecodeCutSeconds);
-    },
     framerOutput.Writer,
-    earlyOutput.Writer,
     resetMonitors: () =>
     {
         audioMonitor.Reset();
@@ -571,8 +549,6 @@ var app = WebApp.Create(
     cycleArchiveDroppedCyclesProvider: () => cycleArchiveServiceRef?.DroppedCycles ?? 0,
     // capture-loss-instrument: process-lifetime loss counters (arecord overruns, capture-channel drops).
     captureLossProvider:  () => captureManager.GetLossSnapshot(),
-    // third-pass-deep (#240): the decoding depth in use and the third pass's counters (GET /api/v1/status, thirdPass).
-    thirdPassProvider:    () => ft8Decoder.GetThirdPassStatus(),
     configureServices:    services =>
     {
         // Register the auth policy selected above (daemon wins over WebApp.Create default).
@@ -840,28 +816,14 @@ app.Lifetime.ApplicationStarted.Register(() =>
         initialDecoder.KMinScorePass2,
         initialDecoder.OsdCorrThreshold,
         initialDecoder.OsdNhardMax);
-    // sub-feas-native-subtraction (design.md Decision 6): default false: unspecified/older
-    // config files load with the residual-decode pass off, matching pre-change behaviour.
-    ft8Decoder.SetSubtractionEnabled(initialDecoder.SubtractionEnabled);
-    // sub-feas-speed-redesign A4: 0 (the default, and what an older config loads as) = auto. One warning
-    // here if a hand-edited value is out of range; it is never logged per decode cycle.
-    ft8Decoder.SetSubtractionMaxThreads(initialDecoder.SubtractionMaxThreads);
-    // third-pass-deep (#240): Normal unless the config says Deep; read once per cycle.
-    ft8Decoder.SetDecodingDepth(initialDecoder.DecodingDepth);
-    // COH-FALLBACK Stage 2 (R10): true unless the config says false (default ON since 2026-10-22); read once per cycle.
-    ft8Decoder.SetCoherentFallbackEnabled(initialDecoder.CoherentFallbackEnabled);
-    ft8Decoder.SetCoherentFallbackMultiSet(initialDecoder.CoherentFallbackMultiSet);   // COH-MULTISET: default true (key absent = ON)
     ft8Decoder.SetCoherentFallbackAudio(initialDecoder.CoherentFallbackAudio);   // COH-FB-AUDIO: default Both (key absent = Both); read once per cycle
     ft8Decoder.SetCoherentFallbackResidualUngated(initialDecoder.CoherentFallbackResidualUngated);   // COH-GATE-G R-F4: default true (key absent = ON; explicit false = off); read once per cycle
-    ft8Decoder.SetLateSubtractionRound(initialDecoder.LateSubtractionRound);   // LATE-SUB L1': default true (key absent = ON; explicit false = off); read once per cycle
     ft8Decoder.SetCqApEnabled(initialDecoder.CqApEnabled);   // CQ-AP: default false (key absent = OFF); read once per cycle
     ft8Decoder.SetCoherentFallbackResidualCandidates(initialDecoder.CoherentFallbackResidualCandidates);   // COH-RES-CAND: default false (key absent = off); read once per cycle
     ft8Decoder.SetCrossCyclePrior(initialDecoder.CrossCyclePrior);   // XC-BUILD: default false (key absent = off); read once per cycle
     ft8Decoder.SetCrossCyclePriorShadow(initialDecoder.CrossCyclePriorShadow);   // XC-BUILD shadow null: default false; read once per cycle
-    ft8Decoder.SetEngine(initialDecoder.GetEngineKind());   // DR-2 step 2a: default lean (key absent or unknown = lean; only the word classic reads classic); read once per cycle
     ft8Decoder.SetLeanThreads(initialDecoder.ResolveThreads(Environment.ProcessorCount));   // the lean engine's workers: 0 = auto = min(logical processors, 16), else 1 to 16
-    ft8Decoder.SetEffort(initialDecoder.GetEffortKind());   // DR-2 step 2d: default normal (key absent or unknown = normal); lean engine only; read once per cycle
-    Volatile.Write(ref fallbackOn, initialDecoder.CoherentFallbackEnabled);   // R14: the QSO queues' capacity follows the flag
+    ft8Decoder.SetEffort(initialDecoder.GetEffortKind());   // DR-2 step 2d: default normal (key absent or unknown = normal); read once per cycle
 
     // fr020-webtestfactory-audio-capture-leak: resolve IConfigStore via DI (post-Build()),
     // not the raw pre-DI `configStore` local, so a WebApplicationFactory-hosted test host's
@@ -890,19 +852,15 @@ app.Lifetime.ApplicationStarted.Register(() =>
     var decodeFilterStore = app.Services.GetRequiredService<IDecodeFilterStore>();
     // cycle-audio-archive: resolved once here (not per-cycle), mirroring decodeFilterStore above.
     var cycleArchiveService = app.Services.GetRequiredService<CycleArchiveService>();
-    // sub-feas-speed-redesign two-stage publish (design.md D9): the pump body lives in DecodePump so it can be
-    // tested without the host. With the residual-pass flag OFF it is the previous inline loop, statement for
-    // statement (one decode, one publish, same order); flag ON publishes pass-0 as batch 1, then the residual
-    // pass's new decodes as batch 2 to the panel, ALL.TXT, filter admission and external reporting only.
+    // sub-feas-speed-redesign two-stage publish (design.md D9): the pump body lives in DecodePump so it can be tested without the host. REMOVE-CLASSIC: every window
+    // goes through the staged entry: round 0 is published as batch 1, the later batches follow through the same sinks as they exist.
     // NOTE: the decode is deliberately NOT passed the stopping token, exactly as before (shutdown waits for it).
     var decodePump = new DecodePump(new DecodePumpDependencies(
         CurrentDialFrequency:     () => (double?)WebApp.ResolveEffectiveFrequency(catState, configStore.Current),
         FallbackDialFrequency:    () => configStore.Current.DecodeLog?.DialFrequencyMHz ?? 0.0,
         DeriveBand:               BandTable.DeriveBand,
-        SubtractionEnabled:       () => ft8Decoder.SubtractionEnabled,
-        DecodeSingleBatch:        (pcm, cycleStart, band, _) => ft8Decoder.DecodeAsync(pcm, cycleStart, band),
-        DecodeTwoStage:           (pcm, cycleStart, band, publishFirst, _) =>
-                                      ft8Decoder.DecodeTwoStageAsync(pcm, cycleStart, band, publishFirst),
+        DecodeStaged:             (pcm, cycleStart, band, publishBatch, _) =>
+                                      ft8Decoder.DecodeStagedAsync(pcm, cycleStart, band, publishBatch),
         ApplyNoiseSuppression:    results => DecodeNoiseSuppressionFilter.Apply(
                                       results, configStore.Current.DecodeNoiseSuppression, callsignRegionStore),
         PublishToPanel:           results => decodeEventBus.Publish(results),
@@ -915,35 +873,12 @@ app.Lifetime.ApplicationStarted.Register(() =>
         ExternalReportingChannel: externalReportingChannel.Writer,
         Logger:                   startupLogger)
     {
-        Early = earlyCoordinator,
         PskReporterChannel = pskReporterChannel.Writer,
-        // third-pass-deep (#240): only used while decoder.decodingDepth is Deep (and the residual pass is on).
-        DecodeStaged = (pcm, cycleStart, band, publishBatch, _) =>
-                           ft8Decoder.DecodeStagedAsync(pcm, cycleStart, band, publishBatch),
-        DecodingDeep = () => ft8Decoder.DecodingDepth == DecodingDepth.Deep,
-        // COH-FALLBACK step 4: with the flag ON the staged entry carries the fallback's own batch on Normal too (batch 3).
-        CoherentFallbackOn = () => ft8Decoder.CoherentFallbackEnabled,
-        // DR-2 step 2d: with the lean engine the classic switches above are ignored and every cycle goes through the staged entry (three batches).
-        LeanEngine = () => ft8Decoder.Engine == DecoderEngine.Lean,
     });
     _ = Task.Run(() => decodePump.RunAsync(
         framerOutput.Reader.ReadAllAsync(stoppingToken),
         stoppingToken));
 
-    // decode-early-batch-panel: the early decode service reads ONLY the early channel (never framerOutput), takes the
-    // decode gate with Wait(0) (busy means skip) and publishes to the decode panel only.
-    var earlyService = new EarlyDecodeService(earlyCoordinator, new EarlyDecodeServiceDependencies(
-        CurrentDialFrequency:  () => (double?)WebApp.ResolveEffectiveFrequency(catState, configStore.Current),
-        FallbackDialFrequency: () => configStore.Current.DecodeLog?.DialFrequencyMHz ?? 0.0,
-        DeriveBand:            BandTable.DeriveBand,
-        DecodeEarly:           (pcm, cycleStart, band, ct) => ft8Decoder.DecodeEarlyAsync(pcm, cycleStart, band, ct),
-        ApplyNoiseSuppression: results => DecodeNoiseSuppressionFilter.Apply(
-                                   results, configStore.Current.DecodeNoiseSuppression, callsignRegionStore),
-        PublishEarlyToPanel:   rows => decodeEventBus.PublishEarly(rows),
-        Logger:                startupLogger));
-    _ = Task.Run(() => earlyService.RunAsync(
-        earlyOutput.Reader.ReadAllAsync(stoppingToken),
-        stoppingToken));
 });
 
 // Reconcile the pipeline when the device or DecodingEnabled changes via POST /api/v1/config. These two locals only decide WHETHER to
@@ -962,24 +897,14 @@ configStore.OnSaved += newConfig =>
     // picks them up.  Null decoder is treated as calibrated defaults.
     var dec = newConfig.Decoder ?? new DecoderConfig();
     ft8Decoder.SetDecodeParams(dec.KMinScorePass2, dec.OsdCorrThreshold, dec.OsdNhardMax);
-    // sub-feas-native-subtraction (design.md Decision 6): takes effect on the next decode
-    // cycle, no rebuild required (spec's own "Feature can be enabled without a rebuild" scenario).
-    ft8Decoder.SetSubtractionEnabled(dec.SubtractionEnabled);
-    ft8Decoder.SetSubtractionMaxThreads(dec.SubtractionMaxThreads);
-    ft8Decoder.SetDecodingDepth(dec.DecodingDepth);   // third-pass-deep (#240): next cycle
-    ft8Decoder.SetCoherentFallbackEnabled(dec.CoherentFallbackEnabled);   // COH-FALLBACK Stage 2 (R10): next cycle
-    ft8Decoder.SetCoherentFallbackMultiSet(dec.CoherentFallbackMultiSet);   // COH-MULTISET: next cycle
     ft8Decoder.SetCoherentFallbackAudio(dec.CoherentFallbackAudio);   // COH-FB-AUDIO: next cycle
     ft8Decoder.SetCoherentFallbackResidualUngated(dec.CoherentFallbackResidualUngated);   // COH-GATE-G R-F4: next cycle
-    ft8Decoder.SetLateSubtractionRound(dec.LateSubtractionRound);   // LATE-SUB L1': next cycle
     ft8Decoder.SetCqApEnabled(dec.CqApEnabled);   // CQ-AP: next cycle
     ft8Decoder.SetCoherentFallbackResidualCandidates(dec.CoherentFallbackResidualCandidates);   // COH-RES-CAND: next cycle
     ft8Decoder.SetCrossCyclePrior(dec.CrossCyclePrior);   // XC-BUILD: next cycle
     ft8Decoder.SetCrossCyclePriorShadow(dec.CrossCyclePriorShadow);   // XC-BUILD shadow null: next cycle
-    ft8Decoder.SetEngine(dec.GetEngineKind());   // DR-2 step 2a: next cycle
     ft8Decoder.SetLeanThreads(dec.ResolveThreads(Environment.ProcessorCount));   // DR-2 step 2a: next cycle
     ft8Decoder.SetEffort(dec.GetEffortKind());   // DR-2 step 2d: next cycle
-    Volatile.Write(ref fallbackOn, dec.CoherentFallbackEnabled);          // R14: the QSO queues' capacity follows the flag
     // Re-apply the Serilog pipeline only when logging-related settings actually
     // change, so that non-logging saves (e.g. Cat.LastPolledFrequencyMHz) do not
     // create a spurious new log file and reset the active sink.

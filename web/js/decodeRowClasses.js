@@ -1,11 +1,9 @@
 // @ts-check
 /**
- * Decode-row highlight classification, shared by the final-row path (`handleDecodes`) and the early-row path
- * (`handleEarlyDecodes`) in main.js so the two cannot drift (#219: early rows were built without these classes, so
- * the early-row colours never showed on a live page).
+ * Decode-row highlight classification for the decode panel (`handleDecodes` in main.js).
  *
- * DOM-free: it only decides WHICH highlights apply; the callers add the classes. Click handlers and the pointer
- * cursor stay with the final-row path (an early row is display-only, FR-083).
+ * DOM-free: it only decides WHICH highlights apply; the caller adds the classes. Click handlers and the pointer
+ * cursor stay with the row path in main.js.
  */
 
 /**

@@ -49,82 +49,6 @@ public sealed class SubfeasNativeSpeedTests
 
     // ── 8.1: the fit's output is bit-identical to the base build ─────────────────────────────────────
 
-    [Fact(DisplayName = "8.1: Fit_NoDeadline_OutputBitIdenticalToBase (fixture cycles + pseudo-random grid, golden from the base DLL)")]
-    public void Fit_NoDeadline_OutputBitIdenticalToBase()
-    {
-        Fresh(4);
-        var golden = Golden();
-        bool exact = GoldenApplies;
-        if (!exact)
-            _out.WriteLine("8.1: bit-identity to the base DLL's golden hashes is asserted on x64 (Windows/Linux) only; on " +
-                           $"{RuntimeInformation.OSDescription} {RuntimeInformation.ProcessArchitecture} each output is instead " +
-                           "computed twice in-process and the two results must be bit-equal (portable determinism).");
-
-        // The analytic signal of every fixture cycle.
-        foreach (string wav in new[] { "synth-qso-01.wav", "synth-qso-02.wav", "synth-qso-03.wav" })
-        {
-            float[] norm = Norm(Fixture(wav));
-            (float[] re, float[] im) = Ft8LibInterop.SubfeasComputeAnalytic(norm);
-            if (exact)
-                golden.Single(r => r.Kind == "analytic" && r.Label == wav).Hash.Should().Be(Hash(re, im), $"analytic of {wav}");
-            else
-            {
-                (float[] re2, float[] im2) = Ft8LibInterop.SubfeasComputeAnalytic(norm);
-                Hash(re2, im2).Should().Be(Hash(re, im), $"analytic of {wav}, computed twice");
-            }
-        }
-
-        // Every pass-0 signal of synth-qso-01, fitted through the same path SubtractionPass uses.
-        float[] norm1 = Norm(Fixture("synth-qso-01.wav"));
-        (float[] re1, float[] im1) = Ft8LibInterop.SubfeasComputeAnalytic(norm1);
-        var jobs = Pass0JobsAsRecorded(norm1);
-
-        // osd-sign-fix (#215): what the fix CHANGED. At switch 1 the pass-0 list on synth-qso-01 is exactly the answer key
-        // (the three real messages); the 2 extra rows the recorded list carries were the inverted OSD's chance-CRC accepts.
-        int savedSwitch = Ft8LibInterop.GetOsdSignFix();
-        Ft8LibInterop.SetOsdSignFix(1);
-        try
-        {
-            string[] decodedAtSwitch1 = Ft8LibInterop.DecodeAll(norm1).Select(r => r.Message.TrimEnd()).OrderBy(m => m, StringComparer.Ordinal).ToArray();
-            decodedAtSwitch1.Should().Equal(new[] { "CQ Q1ABC FN42", "Q1ABC Q9XYZ -10", "Q9XYZ Q1ABC R-08" }.OrderBy(m => m, StringComparer.Ordinal),
-                "at switch 1 the pass-0 list is exactly the answer key; the recorded list's 2 extra rows were chance-CRC accepts of the inverted OSD");
-        }
-        finally { Ft8LibInterop.SetOsdSignFix(savedSwitch); }
-        var fixtureRows = golden.Where(r => r.Kind == "fit" && r.Label == "synth-qso-01.wav").OrderBy(r => r.Idx).ToList();
-        if (exact) jobs.Count.Should().Be(fixtureRows.Count);
-        else jobs.Count.Should().BeGreaterThan(0, "the fixture cycle has pass-0 signals to fit");
-        for (int i = 0; i < jobs.Count; i++)
-        {
-            (int rc, float[] shat) = Ft8LibInterop.SubfeasFitSignal(re1, im1, jobs[i].Tones, jobs[i].Dt, jobs[i].Freq);
-            if (exact)
-            {
-                rc.ToString().Should().Be(fixtureRows[i].Rc, $"rc of fixture signal {i}");
-                Hash(shat).Should().Be(fixtureRows[i].Hash, $"out_shat of fixture signal {i}");
-            }
-            else
-                AssertSameFitTwice(re1, im1, jobs[i], rc, shat, $"fixture signal {i}");
-        }
-
-        // A spread of the grid: both rc 0 and rc -3 rows (signals near the buffer edges). The picks are chosen from the
-        // golden's rows (inputs only); which grid signals to fit does not depend on any platform-specific output.
-        var grid = GridJobs();
-        var picks = golden.Where(r => r.Kind == "grid" && r.Rc == "0").Take(5)
-            .Concat(golden.Where(r => r.Kind == "grid" && r.Rc == "-3").Take(4)).ToList();
-        picks.Select(p => p.Rc).Distinct().Should().BeEquivalentTo(["0", "-3"], "the sample must cover both outcomes");
-        foreach (var p in picks)
-        {
-            var j = grid[p.Idx];
-            (int rc, float[] shat) = Ft8LibInterop.SubfeasFitSignal(re1, im1, j.Tones, j.Dt, j.Freq);
-            if (exact)
-            {
-                rc.ToString().Should().Be(p.Rc, $"rc of grid signal {p.Idx}");
-                Hash(shat).Should().Be(p.Hash, $"out_shat of grid signal {p.Idx}");
-            }
-            else
-                AssertSameFitTwice(re1, im1, j, rc, shat, $"grid signal {p.Idx}");
-        }
-    }
-
     /// <summary>Portable determinism: fits the same signal again in-process; return code and output must be bit-equal.</summary>
     private static void AssertSameFitTwice(float[] re, float[] im, (byte[] Tones, float Dt, float Freq) job,
         int firstRc, float[] firstShat, string what)
@@ -483,28 +407,6 @@ public sealed class SubfeasNativeSpeedTests
     }
 
     // ── A5 end to end, real fits ─────────────────────────────────────────────────────────────────────
-
-    [Fact(DisplayName = "A5: with real native fits a short budget stops the pass inside the budget, as a deadline, not an exception")]
-    public async Task RealFits_ShortBudget_StopsInsideBudget_AsDeadline()
-    {
-        float[] norm = Norm(Fixture("synth-qso-01.wav"));
-        var interop = new Ft8NativeInteropAdapter();
-        var pass0 = interop.DecodeAll(norm);
-        pass0.Length.Should().BeGreaterThan(1);
-        var log = new LineLogger();
-        // 1 700 ms budget: fits are cancelled at 200 ms, long before a single fit (about 1.2 s) can finish.
-        var budget = TimeSpan.FromMilliseconds(1700);
-
-        var sw = Stopwatch.StartNew();
-        var result = await SubtractionPass.RunAsync(interop, norm, pass0, maxDegreeOfParallelism: 2, log, deadline: budget);
-        sw.Stop();
-
-        result.Should().BeEmpty();
-        sw.Elapsed.Should().BeLessThan(budget, "the wall-clock deadline is real now: in-flight native fits are stopped");
-        var line = log.Lines.Single(l => l.StartsWith("Sub-feas residual pass: residualDecodes=", StringComparison.Ordinal));
-        line.Should().Contain("deadlineAbandoned=True").And.Contain("containedException=False");
-        Pool().Leased.Should().Be(0);
-    }
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────────
 

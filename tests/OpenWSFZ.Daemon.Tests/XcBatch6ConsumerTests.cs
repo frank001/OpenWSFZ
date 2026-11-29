@@ -137,9 +137,7 @@ public sealed class XcBatch6ConsumerTests
             CurrentDialFrequency:     () => Dial,
             FallbackDialFrequency:    () => 0.0,
             DeriveBand:               _ => "20m",
-            SubtractionEnabled:       () => true,
-            DecodeSingleBatch:        (_, _, _, _) => Task.FromResult<IReadOnlyList<DecodeResult>>([]),
-            DecodeTwoStage:           (_, _, _, _, _) => Task.FromResult<IReadOnlyList<DecodeResult>>([]),
+            DecodeStaged:             (_, _, _, publish, _) => publish(6, rows),
             ApplyNoiseSuppression:    r => r,
             PublishToPanel:           r => { lock (panel) panel.AddRange(r); return Task.CompletedTask; },
             AppendAllTxt:             (_, _, r) => { lock (allTxt) allTxt.AddRange(r); return Task.CompletedTask; },
@@ -151,9 +149,6 @@ public sealed class XcBatch6ConsumerTests
             ExternalReportingChannel: external.Writer,
             Logger:                   Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)
         {
-            DecodeStaged       = (_, _, _, publish, _) => publish(6, rows),
-            DecodingDeep       = () => true,
-            CoherentFallbackOn = () => true,
             PskReporterChannel = psk.Writer,
         });
 

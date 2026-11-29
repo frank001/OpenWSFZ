@@ -118,28 +118,6 @@ public sealed class LeanEngineRoundsTests(ITestOutputHelper output) : IDisposabl
 
     // ── test 2: equivalence with classic's residual pass ─────────────────────────────────────────────────────────
 
-    [Fact(DisplayName = "FR-108: DR-2 2c test 2: round 1 finds the payload classic's residual pass finds on the same fixture")]
-    public async Task Round1_FindsTheSamePayloadAsClassicsResidualPass()
-    {
-        float[] pcm = Synth(WeakAmp);
-        byte[] start = SaveHashState();
-
-        // classic: the ordinary decode (OSD refused, CQ-AP off), then the residual pass on the same buffer
-        Ft8LibInterop.SetDecodeParams(10, 0.10f, -1);
-        Ft8LibInterop.SetCqApEnabled(false);
-        var pass0 = Ft8LibInterop.DecodeAll(pcm);
-        var residual = await SubtractionPass.RunAsync(new Ft8NativeInteropAdapter(), pcm, pass0, 2, null);
-        Ft8LibInterop.HashStateRestore(start);
-
-        var lean = Lean(pcm);
-        Ft8LibInterop.HashStateRestore(start);
-
-        residual.Should().NotBeEmpty("precondition: classic's residual pass finds the masked message on this fixture");
-        var classicPayloads = residual.Select(r => string.Concat(Payload77(r.Message.TrimEnd()).Select(b => b ? '1' : '0'))).ToHashSet();
-        var leanRound1 = lean.Results.Where((_, i) => lean.Rounds[i] == 1).Select(r => string.Concat(Payload77(r.Message.TrimEnd()).Select(b => b ? '1' : '0'))).ToHashSet();
-        leanRound1.Should().BeEquivalentTo(classicPayloads, "the same payload set, compared as payloads and never as rendered text");
-    }
-
     // ── test 3: the patch window ─────────────────────────────────────────────────────────────────────────────────
 
     [Fact(DisplayName = "FR-108: DR-2 2c test 3: the patch rule keeps a base frequency in [f - 50, f + 100] Hz of a signal subtracted in the round, and only those")]

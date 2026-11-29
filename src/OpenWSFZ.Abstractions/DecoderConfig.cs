@@ -38,26 +38,10 @@ public sealed record DecoderConfig
         int   osdNhardMax              = 24,
         bool  nhard40MigrationApplied  = false,
         bool  nhard24MigrationApplied  = false,
-        bool  subtractionEnabled       = true,
-        int   subtractionMaxThreads    = 0,
-        bool  subtractionOnMigrationApplied = false,
-        // decode-early-batch-panel (FR-083): in the constructor, with their defaults, for the same reason as the fields above. A
-        // property outside the [JsonConstructor] is set to the CLR default (false, 0) when its key is ABSENT, which would turn
-        // the ON-by-default early decode off (and its cut to 0) for every config file written before the key existed.
-        bool   earlyDecodeEnabled      = true,
-        double earlyDecodeCutSeconds   = DefaultEarlyDecodeCutSeconds,
-        // third-pass-deep (#240): in the constructor with its default, for the same reason as the fields above.
-        DecodingDepth decodingDepth    = DecodingDepth.Deep,
-        // COH-FALLBACK Stage 2 (R10): in the constructor with its default (true since 2026-10-22), for the same reason as the fields above.
-        bool coherentFallbackEnabled   = true,
-        // COH-MULTISET: in the constructor with its default (false), for the same reason as the fields above.
-        bool coherentFallbackMultiSet  = true,
         // COH-FB-AUDIO: in the constructor with its default (Both), for the same reason as the fields above.
         CoherentFallbackAudio coherentFallbackAudio = CoherentFallbackAudio.Both,
         // COH-GATE-G R-F4: in the constructor with its default (true since v0.69), for the same reason as the fields above.
         bool coherentFallbackResidualUngated = true,
-        // LATE-SUB L1': in the constructor with its default (true since v0.69), for the same reason as the fields above.
-        bool lateSubtractionRound = true,
         // CQ-AP: in the constructor with its default (false), for the same reason as the fields above.
         bool cqApEnabled = false,
         // COH-RES-CAND v2: in the constructor with its default (false), for the same reason as the fields above.
@@ -65,36 +49,22 @@ public sealed record DecoderConfig
         // XC-BUILD: in the constructor with their defaults (false), for the same reason as the fields above.
         bool crossCyclePrior = false,
         bool crossCyclePriorShadow = false,
-        // DR-2 step 2a / DR-3: in the constructor with their defaults ("lean", automatic threads), for the same reason as the fields above.
-        string? engine = DecoderEngineNames.Default,
+        // DR-2 step 2a: in the constructor with their defaults (automatic threads), for the same reason as the fields above.
         int threads = DefaultThreads,
         // DR-2 step 2d: in the constructor with its default ("normal"), for the same reason as the fields above.
-        string? effort = DecoderEffortNames.Normal,
-        // DR-3: the one-time classic -> lean migration marker; in the constructor with its default (false), for the same reason as the fields above.
-        bool leanEngineMigrationApplied = false)
+        string? effort = DecoderEffortNames.Normal)
     {
         KMinScorePass2          = kMinScorePass2;
         OsdCorrThreshold        = osdCorrThreshold;
         OsdNhardMax             = osdNhardMax;
         Nhard40MigrationApplied = nhard40MigrationApplied;
         Nhard24MigrationApplied = nhard24MigrationApplied;
-        SubtractionEnabled      = subtractionEnabled;
-        SubtractionMaxThreads   = subtractionMaxThreads;
-        SubtractionOnMigrationApplied = subtractionOnMigrationApplied;
-        EarlyDecodeEnabled      = earlyDecodeEnabled;
-        EarlyDecodeCutSeconds   = earlyDecodeCutSeconds;
-        DecodingDepth           = decodingDepth;
-        CoherentFallbackEnabled = coherentFallbackEnabled;
-        CoherentFallbackMultiSet = coherentFallbackMultiSet;
         CoherentFallbackAudio   = coherentFallbackAudio;
         CoherentFallbackResidualUngated = coherentFallbackResidualUngated;
-        LateSubtractionRound = lateSubtractionRound;
         CqApEnabled = cqApEnabled;
         CoherentFallbackResidualCandidates = coherentFallbackResidualCandidates;
         CrossCyclePrior = crossCyclePrior;
         CrossCyclePriorShadow = crossCyclePriorShadow;
-        Engine = engine ?? DecoderEngineNames.Default;
-        LeanEngineMigrationApplied = leanEngineMigrationApplied;
         Threads = threads;
         Effort = effort ?? DecoderEffortNames.Normal;
     }
@@ -195,112 +165,11 @@ public sealed record DecoderConfig
     public bool  Nhard24MigrationApplied { get; init; } = false;
 
     /// <summary>
-    /// sub-feas-native-subtraction (design.md Decision 6, shim 20260055): gates the
-    /// additive residual-decode pass (data-aided fit + time-varying-envelope subtraction,
-    /// <see cref="OpenWSFZ.Ft8.Subfeas.SubtractionPass"/>). Default <c>true</c> (ON by default since
-    /// v0.54; existing installs are migrated to ON once, see <see cref="SubtractionOnMigrationApplied"/>).
-    /// Set <c>false</c> to turn it off; with the flag off, decode output is byte-identical to
-    /// pre-change behaviour (spec's own "Flag OFF leaves decode output unchanged" scenario).
-    /// <para>
-    /// <b>History — the live-use readiness gate (spec's own ADDED requirement, tasks.md §8):</b>
-    /// at this field's introduction the flag SHALL NOT have been set <c>true</c> in any live or
-    /// production run until BOTH the measured decode-cycle runtime (flag enabled) and a
-    /// second-corpus decode-rate acceptance result had been taken and reported to the Captain;
-    /// the build could exist with the flag off, and only enabling it in a live run was gated.
-    /// <b>The gate was lifted by the Captain on 2026-09-28 for the scoped, flag-gated build, and
-    /// the default ON was decided by the Captain on 2026-10-02</b> (v0.54, FR-082): the flag is
-    /// now ON by default and existing installs are migrated once, see
-    /// <see cref="SubtractionOnMigrationApplied"/>.
-    /// </para>
-    /// </summary>
-    public bool  SubtractionEnabled { get; init; } = true;
-
-    /// <summary>
-    /// One-time migration marker for the default-ON change (v0.54): means "no subtraction-ON
-    /// migration is pending for this install". <c>JsonConfigStore.Load()</c> migrates a persisted
-    /// <c>subtractionEnabled: false</c> to <c>true</c> once and sets this to <c>true</c>; it also
-    /// sets it on any other decoder section it loads, and a decoder section created from nothing
-    /// carries it <c>true</c> (the #199 rule), so an operator's later deliberate OFF persists.
-    /// Default <c>false</c> so a legacy file without the key is migrated once.
-    /// <para><b>Server-owned</b> — a request body can neither set nor clear it.</para>
-    /// </summary>
-    public bool  SubtractionOnMigrationApplied { get; init; } = false;
-
-    /// <summary>
-    /// sub-feas-speed-redesign A4: the number of concurrent residual-pass fit workers, and the size of
-    /// the native workspace pool. <b>0 (the default) means auto</b>: <c>max(1, ProcessorCount - 2)</c>,
-    /// leaving two threads for capture, the web UI and any co-resident program. Any other value is
-    /// clamped to <c>[1, ProcessorCount]</c> (a negative value therefore becomes 1), with one warning
-    /// when the config is applied. Read once per decode cycle; takes effect on the next cycle.
-    /// Optional config-file key with no Settings-page control: because 0 means auto, a config reset
-    /// degrades this key to a sensible value rather than a wrong one. See <see cref="SubtractionThreads"/>.
-    /// </summary>
-    public int   SubtractionMaxThreads { get; init; } = 0;
-
-    /// <summary>The default for <see cref="EarlyDecodeCutSeconds"/>: the early decode runs 2.0 s before the window closes (at 13.0 s).</summary>
-    public const double DefaultEarlyDecodeCutSeconds = 2.0;
-
-    /// <summary>The smallest accepted <see cref="EarlyDecodeCutSeconds"/>.</summary>
-    public const double MinEarlyDecodeCutSeconds = 0.5;
-
-    /// <summary>The largest accepted <see cref="EarlyDecodeCutSeconds"/>.</summary>
-    public const double MaxEarlyDecodeCutSeconds = 3.0;
-
-    /// <summary>
-    /// decode-early-batch-panel (#122 step 4, phase 4a, FR-083): when <c>true</c> an <b>early decode</b> of the first part
-    /// of each window runs <see cref="EarlyDecodeCutSeconds"/> before the window closes (13.0 s at the default) and its
-    /// rows appear on the decode panel, marked <i>early</i> until the cycle's final decode confirms them. <b>Panel only</b>:
-    /// ALL.TXT, UDP, the QSO answerer and caller, the archive and decode-filter admission never see an early row.
-    /// Default <c>true</c> (ON by default, the Captain's decision of 2026-10-04; an absent key therefore reads as <c>true</c>,
-    /// as does a missing <c>decoder</c> section); set <c>false</c> to turn it off, and with it <c>false</c> nothing early exists.
-    /// Read once per window; takes effect on the next window.
-    /// </summary>
-    public bool   EarlyDecodeEnabled { get; init; } = true;
-
-    /// <summary>
-    /// decode-early-batch-panel: how many seconds before the end of the 15 s window the early decode runs. Default
-    /// <see cref="DefaultEarlyDecodeCutSeconds"/>; accepted <see cref="MinEarlyDecodeCutSeconds"/> to
-    /// <see cref="MaxEarlyDecodeCutSeconds"/>, clamped server-side like the other decoder values. Read once per window.
-    /// </summary>
-    public double EarlyDecodeCutSeconds { get; init; } = DefaultEarlyDecodeCutSeconds;
-
-    /// <summary>
-    /// third-pass-deep (#240, step 1): <see cref="Abstractions.DecodingDepth.Deep"/> (the default) adds one more incremental subtract-and-decode round after the
-    /// residual pass (published as batch 3, sharing the 13 s cycle budget); <see cref="Abstractions.DecodingDepth.Normal"/>,
-    /// the explicit opt-out, is the decoder as it was before the third pass existed. It has an effect only while
-    /// <see cref="SubtractionEnabled"/> is on. Config API / file only in step 1 (no Settings-page control). Read once per
-    /// window; takes effect on the next window. The value the decoder is actually using is served on
-    /// <c>GET /api/v1/status</c> as <c>thirdPass.decodingDepth</c>. An absent key reads as <c>Deep</c>; an explicit <c>"Normal"</c> stays Normal.
-    /// </summary>
-    public DecodingDepth DecodingDepth { get; init; } = DecodingDepth.Deep;
-
-    /// <summary>
-    /// COH-FALLBACK (A' step 3) Stage 2, R10: when <c>true</c> the coherent-extraction fallback runs on every candidate the ordinary
-    /// decode did not decode. Step 4: it starts only after the cycle's last ordinary batch has been handed off, runs in parallel over the
-    /// candidates, and its decodes are published as a batch of their own (batch 4 on <see cref="DecodingDepth.Deep"/>, batch 3 on Normal). <b>Default <c>true</c></b> (ON by default, the Captain's decision of 2026-10-22; an absent key therefore reads as <c>true</c>, as does a
-    /// missing <c>decoder</c> section); an explicit <c>false</c> stays <c>false</c>, and with it <c>false</c> the decoder is exactly as it was
-    /// before the fallback existed. It has an effect only while <see cref="SubtractionEnabled"/> is on. Settings page: the "Coherent fallback"
-    /// checkbox in the decoder section; the POST is an overlay, so a body without the key leaves it as it was. Read once per window; takes
-    /// effect on the next window. The threshold T1 is a constant, not a setting.
-    /// </summary>
-    public bool CoherentFallbackEnabled { get; init; } = true;
-
-    /// <summary>
-    /// COH-MULTISET: when <c>true</c> (and <see cref="CoherentFallbackEnabled"/> is on) the coherent fallback tries four further coherent
-    /// bit-metric sets (C1, J2, J3, N1, in that order, BP only) on a candidate where its V3 extraction gives no CRC-valid output; the first
-    /// CRC-valid output takes the ordinary path (known check, F1b gate). <b>Default <c>true</c></b>: ON when the key is absent; an explicit <c>false</c>
-    /// turns it off. It has no effect while <see cref="CoherentFallbackEnabled"/> is off. No Settings-page control; the POST is an overlay, so
-    /// a body without the key leaves it as it was. Read once per window; takes effect on the next window. Decodes it produces are a new era
-    /// ("MS ON"): never pool them with flag-off figures.
-    /// </summary>
-    public bool CoherentFallbackMultiSet { get; init; } = true;
-
-    /// <summary>
     /// COH-FB-AUDIO: which audio the coherent fallback reads: <see cref="Abstractions.CoherentFallbackAudio.Original"/> (the cycle's input audio, the
     /// fallback as it was), <see cref="Abstractions.CoherentFallbackAudio.Residual"/> (the cycle's last residual buffer, with the decoded signals
     /// subtracted; steps down to the original audio when none is available) or <see cref="Abstractions.CoherentFallbackAudio.Both"/> (both runs, merged
     /// by payload, the residual row kept where both found a payload). <b>Default <c>Both</c></b>: an absent key reads <c>Both</c> (as does a
-    /// missing <c>decoder</c> section); an explicit value stays. It has an effect only while <see cref="CoherentFallbackEnabled"/> is on. Config file and
+    /// missing <c>decoder</c> section); an explicit value stays. Config file and
     /// API only (no Settings-page control); the POST is an overlay, so a body without the key leaves it as it was. Serialised by name. Read once per
     /// window; takes effect on the next window. Decodes it produces are a new era ("FB-AUDIO"): never pool them with figures from another value.
     /// </summary>
@@ -316,18 +185,6 @@ public sealed record DecoderConfig
     /// ("RF4+L1' ON"): never pool its decodes with figures from the setting off.
     /// </summary>
     public bool CoherentFallbackResidualUngated { get; init; } = true;
-
-    /// <summary>
-    /// LATE-SUB L1': when <c>true</c>, on <see cref="DecodingDepth.Deep"/> with the coherent fallback on, one more subtract-and-decode round runs after
-    /// the fallback's batch: it subtracts the decodes published in batches 3 and 4 from the cycle's last residual buffer and decodes the result once with
-    /// the primary decoder; its new decodes are published as batch 5. <b>Default <c>true</c></b> (since v0.69, the Captain's decision of 2026-11-09): an absent
-    /// key reads <c>true</c> (as does a missing <c>decoder</c> section); an explicit <c>false</c> stays off and every code path is as it was before the setting
-    /// existed. Deep only (no effect on Normal), and it needs <see cref="CoherentFallbackEnabled"/> and a residual buffer. A batch 5 reaches the panel,
-    /// <c>ALL.TXT</c> and reporting but can arrive too late to affect that cycle's TX decision, as batch 4 can. Config file and API only (no Settings-page
-    /// control); the POST is an overlay, so a body without the key leaves it as it was. Read once per window; takes effect on the next window. Its default
-    /// turning on starts a new live era ("RF4+L1' ON"): never pool its decodes with figures from the setting off.
-    /// </summary>
-    public bool LateSubtractionRound { get; init; } = true;
 
     /// <summary>
     /// CQ-AP: when <c>true</c>, a candidate whose normal decode attempt failed (the QSO-context AP attempt included) gets ONE more attempt, a CQ a-priori
@@ -346,8 +203,7 @@ public sealed record DecoderConfig
     /// THAT buffer's own candidate snapshot, on whatever budget is left after today's two runs (which are unchanged). Its new-text rows (text not already
     /// published in the cycle) are kept only when their published integer frequency is at most 1097 Hz (the gate frozen from #272's data, Stage 0 record
     /// and Amendment 2 of the COH-RES-CAND v2 spec) and always pass F1b: R-F4's ungating never applies to them. <b>Default <c>false</c></b>: an absent key
-    /// reads <c>false</c> and every code path is as it was (no extra snapshot is taken, no third run). It acts only while <see cref="CoherentFallbackEnabled"/>
-    /// is on, on <see cref="DecodingDepth.Deep"/>, in <c>Both</c> mode; in <c>Original</c> and <c>Residual</c> modes it has no effect. Config file and API
+    /// reads <c>false</c> and every code path is as it was (no extra snapshot is taken, no third run). It acts only in <c>Both</c> mode; in <c>Original</c> and <c>Residual</c> modes it has no effect. Config file and API
     /// only (no Settings-page control); the POST is an overlay, so a body without the key leaves it as it was. Read once per window; takes effect on the
     /// next window. Turning it on starts a new live era: never pool its decodes with figures from the setting off.
     /// </summary>
@@ -370,46 +226,24 @@ public sealed record DecoderConfig
     /// </summary>
     public bool CrossCyclePriorShadow { get; init; }
 
-    /// <summary>
-    /// DR-2 step 2a (FR-108): which decoder engine runs each cycle, as the config-file string <c>"classic"</c> or <c>"lean"</c>. <b>Default <c>"lean"</c></b> since DR-3 (FR-109):
-    /// an absent key, a missing <c>decoder</c> section and any unrecognised value all read as <c>lean</c> (see <see cref="GetEngineKind"/>); a stored <c>classic</c> is
-    /// migrated to <c>lean</c> once (see <see cref="LeanEngineMigrationApplied"/>) and an explicit <c>classic</c> after that is respected. With
-    /// <c>classic</c> every native call, row, batch, counter, log line and provenance value is as it was before the setting existed. <c>"lean"</c> routes
-    /// the cycle through the single native call <c>ftz_decode_cycle</c> and does not enter the classic decoder. The string is kept as written, so an
-    /// unrelated save never rewrites it. The Settings page offers it; the POST is an overlay, so a body without the key leaves it
-    /// as it was. Read once per window; takes effect on the next window.
-    /// </summary>
-    public string Engine { get; init; } = DecoderEngineNames.Default;
-
-    /// <summary>
-    /// DR-3 one-time migration marker: means "no classic-to-lean engine migration is pending for this install". <c>JsonConfigStore.Load()</c> rewrites a
-    /// persisted <c>engine: "classic"</c> to <c>lean</c> once and sets this to <c>true</c>; it also sets it on any other decoder section it loads, and a
-    /// decoder section created from nothing carries it <c>true</c> (the #199 rule), so an operator's later deliberate <c>classic</c> persists.
-    /// Default <c>false</c> so a legacy file without the key is migrated once.
-    /// <para><b>Server-owned</b> - a request body can neither set nor clear it.</para>
-    /// </summary>
-    public bool LeanEngineMigrationApplied { get; init; } = false;
-
-    /// <summary><see cref="Engine"/> as the enum (a method, not a property: the config record's serialiser and its absent-key test enumerate properties): <c>classic</c> only for the word "classic"; everything else is <see cref="DecoderEngine.Lean"/>.</summary>
-    public DecoderEngine GetEngineKind() => DecoderEngineNames.Parse(Engine);
 
     /// <summary>
     /// DR-2 step 2a: the lean engine's worker count (<c>decoder.threads</c>): candidates are processed in parallel on a fixed pool created once. Valid
     /// range 1 to 16 explicit; <b>0 or an absent key is automatic</b> (the default): <c>min(logical processors, 16)</c>, resolved where it is applied (see <see cref="ResolveThreads(int)"/>).
-    /// A negative value is clamped to 1 and a value above 16 to 16 (it never turns into automatic). No effect with
-    /// <see cref="Engine"/> <c>classic</c>. The lean engine's output does not depend on it. Config file and API only; read once per window.
+    /// A negative value is clamped to 1 and a value above 16 to 16 (it never turns into automatic).
+    /// The lean engine's output does not depend on it. Config file and API only; read once per window.
     /// </summary>
     public int Threads { get; init; } = DefaultThreads;
 
     /// <summary>
     /// DR-2 step 2d (FR-108): how much the lean engine does per cycle, as the config-file string <c>"normal"</c> or <c>"fast"</c>. <b>Default <c>"normal"</c></b>: an absent
     /// key, a missing <c>decoder</c> section and any unrecognised value read as <c>normal</c> (see <see cref="GetEffortKind"/>). <c>"fast"</c> runs no tier B and one
-    /// subtract-and-retry round. No effect with <see cref="Engine"/> <c>classic</c>. The string is kept as written; config file and API only; the POST is an overlay;
+    /// subtract-and-retry round. The string is kept as written; config file and API only; the POST is an overlay;
     /// read once per window, effective on the next window.
     /// </summary>
     public string Effort { get; init; } = DecoderEffortNames.Normal;
 
-    /// <summary><see cref="Effort"/> as the enum (a method, not a property, for the same reason as <see cref="GetEngineKind"/>): <c>fast</c> only for the word "fast".</summary>
+    /// <summary><see cref="Effort"/> as the enum (a method, not a property: the config record's serialiser and its absent-key test enumerate properties): <c>fast</c> only for the word "fast".</summary>
     public DecoderEffort GetEffortKind() => DecoderEffortNames.Parse(Effort);
 
     /// <summary>
