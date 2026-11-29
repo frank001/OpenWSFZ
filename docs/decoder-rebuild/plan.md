@@ -62,7 +62,10 @@ The gain grows with crowding and is absent below about 25 decodes per cycle. On 
   - The remaining energy on T comes from signals nobody decoded.
   - A perfect fit of the listed neighbours is worth about +12 decodes over all bands.
 - **FINE-GRID lost some matched decodes** (44 / 101 / 148, largest on H20). They are being read in FG-LOSS (`spec-fg-loss.md`), offline, from data already on disk.
-- **After FG-LOSS the decoder work pauses** (Product Owner, 2026-11-29).
+- **FG-LOSS result (2026-11-29, `spec-fg-loss.md` §5a–§5b):** 90 % of the loss is "tried and failed". Tier B's decode is knife-edge in its start frequency: one lattice step (1.5625 Hz) flips it.
+  - Retrying the ±1-step frequency neighbours of a failed candidate rescues 29 of 46 round-0 cases, with 0 / 2,000 false on noise.
+  - Not a lever as written (FALSE_T 5 against a bar of 2, which was set wrong: E223), and the tested part is worth about 0.12 pp for about +11 % CPU. **Filed, not built.**
+- **⏸️ The decoder work is PAUSED** (Product Owner, 2026-11-29). If it resumes, start with tier B's start-frequency sensitivity.
 - **DR-4** (delete classic) and the CPU target are the plan's own unfinished items. Neither has been requested.
 - **The Product Owner's question of 2026-11-27, whether to pause the decoder work here,** stays open. The gap to WSJT-X is 9.7–13.1 pp on the strict count and 2.4–4.9 % counting our unconfirmed decodes.
 **Author:** Architect (AI-assisted), 2026-11-24T17:00Z

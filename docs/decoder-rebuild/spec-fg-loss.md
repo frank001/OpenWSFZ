@@ -65,6 +65,23 @@ QA's `fg-loss-result.md` §1–§6.
   - whether "also try the neighbouring lattice points on failure" would recover them. `xn`'s start is not necessarily a fine-grid lattice point.
 - **Status:** a candidate lever of up to 1.06 pp, untested as a change. A direct test (tier B from the 4 nearest `fgF` lattice points around `xn`'s position, the same 46, under 10 min) is offered to the Captain. The pause stands unless he chooses it.
 
+## 5b. Lattice-neighbour test and closing ruling (Captain's go, 2026-11-29)
+
+QA's `fg-loss-result.md` §7. Same 46 cases; the lattice is 1.5625 Hz × 0.04 s with its origin at 0 / 0.
+
+**What the test found**
+- **(A), around `xn`'s position:** 32 of 46 rescued. **(B), the 8 neighbours of `fgF`'s failed candidate:** 29 of 46 rescued, FALSE_T 5 targets, FALSE_N 0 of 2,000.
+- **Only the frequency neighbours (±1.5625 Hz) rescue anything.** The time shifts add nothing. The decode is knife-edge in tier B's start frequency: a start change of 0.005 Hz flips about 2 of 46.
+
+**Ruling**
+- **On the rule as written, this is not a lever:** FALSE_T is 5, against a bar of 2.
+- **Architect error E223 (HK-038):** that bar was not drawn from today's population. `xn`'s own start, which is known to decode these signals, already gives FALSE_T on 4 of 46. The bar is **not** re-read after the fact; the result is reported as it stands.
+- **The cost argument holds regardless of the bar:**
+  - **Round 0, the only round tested:** about 29 rescues, ≈ 0.12 pp of 24,910, for about +1.9 CPU-s per cycle (+11 %) with the frequency-only variant.
+  - **Rounds ≥ 1:** untested, because their residual audio is not on disk. Covering them costs about +38 % CPU, arithmetic only.
+  - **Lean is already at 18 CPU-s against a 6.31 target.**
+- **Filed, not built.** The decoder work pauses (Product Owner, 2026-11-29). If it resumes, the knife-edge start sensitivity of tier B (its ±2 Hz search does not find the decode from 1.56 Hz away) is the first thing to understand, before any neighbour retry is added.
+
 ## 6. Deliverable
 
 A note `qa/rr-study/results/2026-11-26-lc-base/fg-loss-result.md`, holding aggregates only, plus `fg_loss.json` and the script `qa/decoder-rebuild/fg_loss.py`. It rides in the sprint PR with K2-LLR-LAB.
