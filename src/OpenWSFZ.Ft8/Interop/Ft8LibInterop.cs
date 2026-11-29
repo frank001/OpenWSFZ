@@ -491,7 +491,7 @@ internal static class Ft8LibInterop
     /// <c>ft8_coherent_fallback_set_groups</c>) with the new structs <c>FT8CohSetOutcome</c> and <c>FT8CohSetsResult</c>; nothing in the
     /// decode path calls them, no existing export or struct changes.
     /// </remarks>
-    private const int ExpectedShimVersion = 20260086;
+    private const int ExpectedShimVersion = 20260087;
 
     /// <summary>
     /// The native shim's actual loaded ABI version, as read once by the startup ABI
@@ -1121,6 +1121,19 @@ internal static class Ft8LibInterop
     {
         EnsureInitialized();
         NativeSubfeasSetReferenceMode(on ? 1 : 0);
+    }
+
+    [DllImport("libft8.dll", EntryPoint = "ft8_subfeas_set_test_park", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void NativeSubfeasSetTestPark(int on);
+
+    /// <summary>
+    /// FIT-COST follow-up (shim 20260087, test seam): while on, a fit that has leased a workspace waits before its first step until this is turned off or its cancel flag is set,
+    /// so "a fit holds its lease" is a fact a test can wait for. Always turn it off again (try/finally).
+    /// </summary>
+    internal static void SubfeasSetTestPark(bool on)
+    {
+        EnsureInitialized();
+        NativeSubfeasSetTestPark(on ? 1 : 0);
     }
 
     [DllImport("libft8.dll", EntryPoint = "ftz_fit_needed", CallingConvention = CallingConvention.Cdecl)]

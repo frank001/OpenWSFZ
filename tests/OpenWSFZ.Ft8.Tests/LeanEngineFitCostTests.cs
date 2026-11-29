@@ -12,6 +12,8 @@ namespace OpenWSFZ.Ft8.Tests;
 /// DR-2 step 2e (FR-108), against the REAL native library: the exact speedups of the fit (D2: the fast path and the reference path give the same bytes), the fit-skip
 /// rule (D3), the residual accept rule (D4) and the two tidies (D5). Synthetic Q-prefix content only (NFR-021). No delay anywhere (TESTING_STRATEGY section 11).
 /// </summary>
+// Same collection as SubfeasNativeSpeedTests: the pool, the reference-mode flag and the park seam are process-global, and xunit runs collections in parallel.
+[Collection("subfeas-native-pool")]
 [Trait("Category", "RequiresNativeBinary")]
 public sealed class LeanEngineFitCostTests(ITestOutputHelper output) : IDisposable
 {

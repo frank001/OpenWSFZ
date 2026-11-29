@@ -1,4 +1,10 @@
-=== CURRENT: FIT-COST, the lean signal fit made cheaper (FT8_SHIM_VERSION 20260086) ===
+=== CURRENT: FIT-COST follow-up, a test park seam (FT8_SHIM_VERSION 20260087) ===
+
+Built 2026-11-29 on feat/fit-cost-tests (from qa/sprint-fit-cost 00dc40ff), local, not pushed. Win-x64 DLL and linux-x64 .so rebuilt here; the osx-arm64 .dylib is rebuilt by CI only (expected).
+SHA-256: libft8.dll e7579112035ab4eedd08f1ec28f0291ed03cb66c81e9cfa8abc68a8fcf7e61c5; libft8.so de1da7a0feb3c3f582cc9e4bb702de1661e60ec3d1a7daf4c0e13824379f11cb.
+What changed (native): one new test export, ft8_subfeas_set_test_park (rebuild_shim.bat /EXPORT, BUILD.md). While on, a fit that has leased a workspace waits, before its first step, until it is turned off or the fit's cancel flag is set. Off by default; with it off the only cost is one volatile read per fit. The fit itself is unchanged from 20260086. Why: the lease and cancel tests of SubfeasNativeSpeedTests raced a fit that is now ~30 ms (three failed on macOS).
+
+=== PREVIOUS: FIT-COST, the lean signal fit made cheaper (FT8_SHIM_VERSION 20260086) ===
 
 Built 2026-11-29 on feat/fit-cost (from qa/sprint-fit-cost 68c9a07d, main befff52d), local, not pushed. QA task dev-tasks/2026-11-29-fit-cost.md (spec docs/decoder-rebuild/spec-fit-cost.md). Win-x64 DLL (MSVC, rebuild_shim.bat) and linux-x64 .so (WSL gcc, build_linux.sh) rebuilt here; the osx-arm64 .dylib is rebuilt by CI's macos-latest leg only (not rebuilt here, expected).
 SHA-256: libft8.dll a7a4f2785867e747dee6d4d19b4c4b5cefdb699682fa1327ee5badaf9f2e74c1; libft8.so 7e7f4e586121088d464410d43f30f7cb7499deefb38ee9538080cd4d82dbe09b; libft8.dylib NOT rebuilt (the committed file still reports 20260085; CI rebuilds it).

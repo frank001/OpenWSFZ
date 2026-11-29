@@ -44,6 +44,9 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#  include <time.h>
+#endif
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -109,6 +112,12 @@ typedef struct { float r, i; } cf32;
  * in one process and compare them within tolerance; production never sets it. Default 0 (the FIT-COST fast path). */
 static volatile int g_ref_mode = 0;
 void ft8_subfeas_set_reference_mode(int on) { g_ref_mode = on ? 1 : 0; }
+
+/* FIT-COST follow-up (shim 20260087): a TEST seam for "a fit holds its workspace lease". While g_park is non-zero a fit that has taken its lease waits, before its first step,
+ * until g_park is cleared or its cancel flag is set (then it runs on and stops at its first check). That makes "the pool has a leased workspace" a fact a test can wait for,
+ * instead of a race against a fit that is only ~30 ms long. Never set in production; the cost with it off is one volatile read per fit. */
+static volatile int g_park = 0;
+void ft8_subfeas_set_test_park(int on) { g_park = on ? 1 : 0; }
 
 /* ========================================================================
  * Per-call workspace: every buffer this module's internals need, allocated
@@ -1392,6 +1401,14 @@ int ft8_subfeas_fit_signal_ex(
         /* Pool at its bound, or allocation failure: graceful, no partial state written (out_shat is
          * already zeroed) -- Decision 4's contract; the caller falls back to pass-0-only. */
         return -1;
+    }
+
+    while (g_park && !IS_CANCELLED(cancel_flag)) {      /* test seam: hold the lease (see g_park) */
+#ifdef _WIN32
+        Sleep(1);
+#else
+        { struct timespec ts; ts.tv_sec = 0; ts.tv_nsec = 1000000L; nanosleep(&ts, NULL); }
+#endif
     }
 
 #ifdef _MSC_VER

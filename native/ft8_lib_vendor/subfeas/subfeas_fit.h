@@ -166,6 +166,12 @@ int ft8_subfeas_fit_signal_ex(
  */
 void ft8_subfeas_set_reference_mode(int on);
 
+/*
+ * ft8_subfeas_set_test_park -- FIT-COST follow-up (shim 20260087), a test seam. 1: a fit that has leased a workspace waits, before its first step, until this is set back to 0 or its
+ * cancel flag is set. 0 (the default): no wait. Lets a test hold a fit "in flight" deterministically. Never set in production.
+ */
+void ft8_subfeas_set_test_park(int on);
+
 /* ---- Workspace pool (sub-feas-speed-redesign A3; see subfeas_fit.c and design.md D2) ---------- */
 
 #define SUBFEAS_POOL_MAX_BOUND      64  /* hard cap on the pool bound (array size) */
