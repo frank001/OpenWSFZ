@@ -57,8 +57,20 @@ The gain grows with crowding and is absent below about 25 decodes per cycle. On 
 
 ### 0.4 What is left
 
-- **K2 ("found, tried, failed")** is the bulk of what remains: 317 / 458 / 533 cases. Nothing tried so far has moved it; the candidate is found and tier B tries it at a precise position. No lever is in hand.
-- **FINE-GRID lost some matched decodes** (44 / 101 / 148, largest on H20). They have not been read. The data are on disk, so reading them needs no new run.
+- **K2 ("found, tried, failed")** is the bulk of what remains: 317 / 458 / 533 cases. **Closed by the Product Owner on 2026-11-29**, after K2-LLR-LAB (`spec-k2-llr-lab.md` §6c).
+  - Tier B's position and LLR shape were tested and are not the lever.
+  - The remaining energy on T comes from signals nobody decoded.
+  - A perfect fit of the listed neighbours is worth about +12 decodes over all bands.
+- **FINE-GRID lost some matched decodes** (44 / 101 / 148, largest on H20). They are being read in FG-LOSS (`spec-fg-loss.md`), offline, from data already on disk.
+- **FG-LOSS result (2026-11-29, `spec-fg-loss.md` §5a–§5b):** 90 % of the loss is "tried and failed". Tier B's decode is knife-edge in its start frequency: one lattice step (1.5625 Hz) flips it.
+  - Retrying the ±1-step frequency neighbours of a failed candidate rescues 29 of 46 round-0 cases, with 0 / 2,000 false on noise.
+  - Not a lever as written (FALSE_T 5 against a bar of 2, which was set wrong: E223), and the tested part is worth about 0.12 pp for about +11 % CPU. **Filed, not built.**
+- **⏸️ The decoder work is PAUSED** (Product Owner, 2026-11-29), **except TB-START** (`spec-tb-start.md`), which he opened the same day. TB-START is an offline measurement of tier B's start-frequency sensitivity.
+  - **Result:** near threshold, tier B's decode is a lottery over the grid phase (0.1 Hz period). A better estimator does not fix it.
+  - **This corrects FG-LOSS:** FINE-GRID's losses and gains are draws from the same lottery, not a defect.
+  - No lever.
+  - **The second-phase call was priced as well:** +0.197 pp for +5.8 % CPU, with false output at 0.55 × the rescues. Not built.
+  - **⏸️ Paused again.** See `spec-tb-start.md` §5a–§5c.
 - **DR-4** (delete classic) and the CPU target are the plan's own unfinished items. Neither has been requested.
 - **The Product Owner's question of 2026-11-27, whether to pause the decoder work here,** stays open. The gap to WSJT-X is 9.7–13.1 pp on the strict count and 2.4–4.9 % counting our unconfirmed decodes.
 **Author:** Architect (AI-assisted), 2026-11-24T17:00Z
