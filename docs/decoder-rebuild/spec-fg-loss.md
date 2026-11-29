@@ -49,6 +49,22 @@ A cycle abandoned for budget reasons would be its own class; FINE-GRID's arm F h
 | FL-2 | At least one class meets the reading rule (≥ 65 pooled) | 0.50 |
 | FL-3 | The churn reference is ≥ 25 % of H20's LOST count | 0.30 |
 
+## 5a. Ruling (Architect, 2026-11-29; the Captain decides)
+
+QA's `fg-loss-result.md` §1–§6.
+
+- **Losses:** L-TRIED is 264 of the 293 lost decodes (1.06 pp pooled), with churn 0. FL-1 MISS, FL-2 HIT, FL-3 MISS.
+- **Tier-B start test** (Architect-approved, 46 round-0 L-TRIED, original audio, same native code in both builds). Tier B rescued:
+  - **29 of 46** starting from `xn`'s position;
+  - **2 of 46** starting from `fgF`'s nearest candidate, a median 1.56 Hz away, which is inside tier B's own ±2 Hz search;
+  - the ±2 Hz / ±0.12 s window edge was hit in 1 of 46 runs and 0 of 46, so truncation at the edge is not the cause.
+- **On the rule's letter, neither branch is met.** (i) is 63 %, below 80 %, and (i) and (ii) are not close. The post-hoc subset of `xn`'s tier-B decodes (n 33) does meet branch 1 (82 % against 6 %), but it is post hoc and is **not** read as passing.
+- **What is shown:** with identical code and audio, the start position decides whether tier B decodes.
+- **Not shown:**
+  - the mechanism. The estimate does not land measurably closer to WSJT-X's position in the cases that decode.
+  - whether "also try the neighbouring lattice points on failure" would recover them. `xn`'s start is not necessarily a fine-grid lattice point.
+- **Status:** a candidate lever of up to 1.06 pp, untested as a change. A direct test (tier B from the 4 nearest `fgF` lattice points around `xn`'s position, the same 46, under 10 min) is offered to the Captain. The pause stands unless he chooses it.
+
 ## 6. Deliverable
 
 A note `qa/rr-study/results/2026-11-26-lc-base/fg-loss-result.md`, holding aggregates only, plus `fg_loss.json` and the script `qa/decoder-rebuild/fg_loss.py`. It rides in the sprint PR with K2-LLR-LAB.
