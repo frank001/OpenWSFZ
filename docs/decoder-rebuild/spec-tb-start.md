@@ -111,6 +111,34 @@ QA's `tb-start-result.md`. Checks C9, C10 and C11 PASS; E0's false-decode refere
 - **Recommendation: pause** (the Product Owner's standing direction), with the mechanism now understood and filed.
 - If he wants it priced, one offline run will do: the union of phases 0.00 and 0.05 on an unselected set of round-0 failed candidates matched to WSJT-X decodes, with NOISE FALSE_N and DEC loss, in about 10 minutes. Nothing else is proposed.
 
+## 5b. Pricing the second grid phase (Product Owner, 2026-11-29: "let qa try the second grid position")
+
+Offline, original audio, round 0 only, native `ft8_coherent_fallback_sets_at` as lean runs it. No src, no replay, about 10 minutes.
+
+**Predicate (what a build would do).** When tier B fails on a kept round-0 candidate at (f0, t0), call it once more at (f0 + 0.05 Hz, t0). The +0.05 Hz offset is half the grid period, so it is the phase furthest from the first call. If the first call decodes, nothing changes, so no existing decode can be lost.
+
+**Population (unselected).** Every kept round-0 candidate in `fgF` (all three slices) whose final round-0 outcome failed. A **target** is such a candidate within ±3.2 Hz and ±0.16 s of a WSJT-X decode that lean never published in that cycle (any round), with the nearer-decode attribution rule of K2-LLR-LAB. Every other failed candidate is a **non-target**.
+
+**Report:**
+1. **RESCUED:** targets whose second call gives WSJT-X's text. Also FALSE_T: a CRC-valid output with other text, against a WSJT-X decode or against a decode lean already published.
+2. **False on non-targets:** CRC-valid outputs of the second call on all non-target failed candidates. This is a direct count, so no NOISE projection is needed; NOISE 2,000 is reported beside it.
+3. **Projected gain:** RESCUED, de-duplicated per WSJT-X decode, in pp of each slice's WSJT-X decodes and pooled. It is round 0 only, a lower bound for the whole loop, and stated as such.
+4. **Cost:** second calls per cycle × the measured mean CPU-s per call, as CPU-s per cycle and as % of `fgF`'s CPU per cycle.
+5. **Sensitivity, flagged post hoc:** the same at +0.03 and +0.07 Hz. These are read only as "is 0.05 a fair choice", never as a choice made after the look.
+
+**Reading rule (frames, does not gate; the Captain decides):** a build spec follows only if all of these hold:
+- the pooled projected gain is **≥ 0.26 pp** (the same bar as K2-LLR-LAB §4 (i): the smallest change shipped so far);
+- false outputs (item 2, plus item 1's FALSE_T) are **≤ 0.1 × RESCUED** (K2-LLR-LAB §4 (ii)–(iii), precision ~90 %).
+
+The CPU cost is reported for his decision and is not part of the rule.
+
+**Predictions (ledger at the ruling):**
+
+| ID | Prediction | p | Class |
+|---|---|---|---|
+| TS-6 | Pooled projected gain ≥ 0.26 pp | 0.35 | H |
+| TS-7 | False outputs ≤ 0.1 × RESCUED | 0.55 | H |
+
 ## 6. Reported
 
 A note `qa/rr-study/results/2026-11-26-lc-base/tb-start-result.md` (aggregates only; checks C9–C11 and the false-decode reference first), `tb_start.json`, and the script `qa/decoder-rebuild/tb_start.py`. Also run cost per call for E2 and E3 against native. It rides in the sprint PR.
