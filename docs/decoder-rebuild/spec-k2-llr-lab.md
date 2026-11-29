@@ -244,6 +244,7 @@ QA's result note §8 and §8.9.
   - At ≥ −10 dB that is about +3 (L1) to +8 (sets) of 206. Over all bands it is about +12 on L1 (331 targets from 9 to about 21).
   - Both are well below the 65 rescues of the §4 reading rule (i). Fit quality is a real contributor, but not the lever.
 - **Recommendation: stop K2.** The remaining gap is energy that neither WSJT-X nor lean decoded. Only joint multi-signal demodulation could address it, and that is out of scope for a measurement arm.
+- **✅ Captain, 2026-11-29: "stop K2, do the fine-grid check, then pause".** K2 is closed. No fit-quality arm will be run.
 
 ## 7. Deliverable
 
