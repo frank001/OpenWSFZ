@@ -12,6 +12,8 @@ namespace OpenWSFZ.Ft8.Tests;
 /// DR-2 step 2e (FR-108), against the REAL native library: the exact speedups of the fit (D2: the fast path and the reference path give the same bytes), the fit-skip
 /// rule (D3), the residual accept rule (D4) and the two tidies (D5). Synthetic Q-prefix content only (NFR-021). No delay anywhere (TESTING_STRATEGY section 11).
 /// </summary>
+// Same collection as SubfeasNativeSpeedTests: the pool, the reference-mode flag and the park seam are process-global, and xunit runs collections in parallel.
+[Collection("subfeas-native-pool")]
 [Trait("Category", "RequiresNativeBinary")]
 public sealed class LeanEngineFitCostTests(ITestOutputHelper output) : IDisposable
 {
@@ -60,8 +62,10 @@ public sealed class LeanEngineFitCostTests(ITestOutputHelper output) : IDisposab
         return (pcm, tones, (float)(startSample / 12000.0 - 0.1 + ((seed % 7) - 3) * 0.004), (float)Math.Round(freqHz + ((seed % 5) - 2)));
     }
 
-    [Fact(DisplayName = "FR-108: DR-2 2e D2: the fast fit and the reference fit give byte-identical out_shat (and the same return code) on 38 signals: seeded noise at several SNRs, offsets, drifts and frequencies, and the step 2c fixture")]
-    public void FastFit_IsBitIdenticalToTheReferenceFit()
+    /// <summary>One grid step of each of the fit's own searches (subfeas_fit.h): the bars of check C1 (spec-fit-cost.md section 5).</summary>
+    private const double DtBarS = 0.001, DfBarHz = 12000.0 / 262144.0, FdotBarHzPerS = 0.005, ResidualBarDb = 0.1, GridSlack = 1e-9;
+
+    private static (float[] Pcm, byte[] Tones, float Dt, float FreqHz, string Label)[] FitCases()
     {
         var cases = new List<(float[] Pcm, byte[] Tones, float Dt, float FreqHz, string Label)>();
         for (int n = 0; n < 36; n++)
@@ -88,30 +92,60 @@ public sealed class LeanEngineFitCostTests(ITestOutputHelper output) : IDisposab
             cases.Add((fixture, tones, r.Dt, r.FreqHz, $"fixture {r.Message.TrimEnd()}"));
         }
         cases.Count.Should().BeGreaterThanOrEqualTo(30);
+        return [.. cases];
+    }
 
+    /// <summary>Sum of (pcm - shat)^2 over [from, from + 151 680).</summary>
+    private static double ResidualEnergy(float[] pcm, float[] shat, int from)
+    {
+        double e = 0.0;
+        for (int i = from; i < from + 151_680 && i < pcm.Length; i++) { double d = (double)pcm[i] - shat[i]; e += d * d; }
+        return e;
+    }
+
+    [Fact(DisplayName = "FR-108: FIT-COST C1: the FIT-COST fit and the reference fit (the D2 fit) agree on 38 signals: same return code; where both fit |dt| <= 1 ms, |df| <= 1 bin, |fdot| <= 1 step, and the residual energy over the span within 0.1 dB. C2 (the |k3 - k1| distribution) is reported")]
+    public void FitCost_Fit_AgreesWithTheReferenceFit_WithinTheGridSteps()
+    {
+        var cases = FitCases();
         Ft8LibInterop.SubfeasPoolConfigure(1);
-        int identical = 0, fitted = 0;
+        int fitted = 0;
+        double maxDt = 0, maxDf = 0, maxFdot = 0, maxDb = 0;
+        var k3MinusK1 = new List<int>();
+        var failures = new List<string>();
         var cpuRef = new System.Diagnostics.Stopwatch();
-        var cpuFast = new System.Diagnostics.Stopwatch();
+        var cpuNew = new System.Diagnostics.Stopwatch();
         foreach (var c in cases)
         {
             var (re, im) = Ft8LibInterop.SubfeasComputeAnalytic(c.Pcm);
             Ft8LibInterop.SubfeasSetReferenceMode(true);
             cpuRef.Start();
-            var reference = Ft8LibInterop.SubfeasFitSignal(re, im, c.Tones, c.Dt, c.FreqHz);
+            var reference = Ft8LibInterop.SubfeasFitSignalWithParams(re, im, c.Tones, c.Dt, c.FreqHz);
             cpuRef.Stop();
             Ft8LibInterop.SubfeasSetReferenceMode(false);
-            cpuFast.Start();
-            var fast = Ft8LibInterop.SubfeasFitSignal(re, im, c.Tones, c.Dt, c.FreqHz);
-            cpuFast.Stop();
+            cpuNew.Start();
+            var fresh = Ft8LibInterop.SubfeasFitSignalWithParams(re, im, c.Tones, c.Dt, c.FreqHz);
+            cpuNew.Stop();
 
-            fast.ReturnCode.Should().Be(reference.ReturnCode, c.Label);
-            MemoryMarshal.AsBytes(fast.Shat.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(reference.Shat.AsSpan())).Should().BeTrue($"shat is byte-identical: {c.Label}");
-            identical++;
-            if (reference.ReturnCode == 0) fitted++;
+            if (fresh.ReturnCode != reference.ReturnCode) { failures.Add($"{c.Label}: return code {fresh.ReturnCode}, reference {reference.ReturnCode}"); continue; }
+            if (reference.ReturnCode != 0) continue;
+            fitted++;
+            double dDt = Math.Abs(fresh.Params[0] - reference.Params[0]);
+            double dDf = Math.Abs(fresh.Params[1] - reference.Params[1]);
+            double dFd = Math.Abs(fresh.Params[2] - reference.Params[2]);
+            int from = (int)reference.Params[3];
+            double db = 10.0 * Math.Log10(ResidualEnergy(c.Pcm, fresh.Shat, from) / ResidualEnergy(c.Pcm, reference.Shat, from));
+            maxDt = Math.Max(maxDt, dDt); maxDf = Math.Max(maxDf, dDf); maxFdot = Math.Max(maxFdot, dFd); maxDb = Math.Max(maxDb, Math.Abs(db));
+            k3MinusK1.Add((int)Math.Round((reference.Params[0] * 12000.0 - reference.Params[4]) / 12.0));
+            if (dDt > DtBarS + GridSlack) failures.Add($"{c.Label}: |dt| {dDt * 1000:F3} ms > 1 ms");
+            if (dDf > DfBarHz + GridSlack) failures.Add($"{c.Label}: |df| {dDf:F4} Hz > 1 bin");
+            if (dFd > FdotBarHzPerS + GridSlack) failures.Add($"{c.Label}: |fdot| {dFd:F4} Hz/s > 1 step");
+            if (Math.Abs(db) > ResidualBarDb) failures.Add($"{c.Label}: residual energy {db:+0.000;-0.000} dB against the reference (bar 0.1 dB)");
         }
         fitted.Should().BeGreaterThanOrEqualTo(20, "most cases must actually fit, or the comparison is vacuous");
-        output.WriteLine($"{identical} of {cases.Count} byte-identical ({fitted} fitted, the rest answered no valid fit); reference {cpuRef.ElapsedMilliseconds / (double)cases.Count:F0} ms, fast {cpuFast.ElapsedMilliseconds / (double)cases.Count:F0} ms per fit (wall)");
+        output.WriteLine($"C1: {fitted} of {cases.Length} fitted; max |dt| {maxDt * 1000:F3} ms, max |df| {maxDf:F4} Hz, max |fdot| {maxFdot:F4} Hz/s, worst residual {maxDb:F4} dB");
+        output.WriteLine($"C2: |k3 - k1| on the reference path, counts by value: {string.Join(", ", k3MinusK1.Select(Math.Abs).GroupBy(v => v).OrderBy(g => g.Key).Select(g => $"{g.Key}: {g.Count()}"))}; cases >= 8: {k3MinusK1.Count(v => Math.Abs(v) >= 8)}");
+        output.WriteLine($"timing (wall, reported not asserted): reference {cpuRef.ElapsedMilliseconds / (double)cases.Length:F0} ms, FIT-COST {cpuNew.ElapsedMilliseconds / (double)cases.Length:F0} ms per fit");
+        failures.Should().BeEmpty("C1: every signal agrees within the bars (not loosened silently; a failure is reported to QA)");
     }
 
     // ── D3: the fit-skip rule ───────────────────────────────────────────────────────────────────────────────────
@@ -182,8 +216,8 @@ public sealed class LeanEngineFitCostTests(ITestOutputHelper output) : IDisposab
 
     // ── the rule off restores step 2d ───────────────────────────────────────────────────────────────────────────
 
-    /// <summary>SHA-256 over every result (frequency, dt bits, snr, text, tier, round) and the residual bytes: two runs are "byte for byte" the same iff the digests are.</summary>
-    internal static string Digest(LeanCycleOutcome o)
+    /// <summary>The published rows of a cycle as text: every result's frequency, dt bits, snr, text, tier and round.</summary>
+    private static string ResultRows(LeanCycleOutcome o)
     {
         var sb = new StringBuilder();
         for (int i = 0; i < o.Results.Length; i++)
@@ -192,6 +226,13 @@ public sealed class LeanEngineFitCostTests(ITestOutputHelper output) : IDisposab
             sb.Append(r.FreqHz).Append('|').Append(BitConverter.SingleToInt32Bits(r.Dt).ToString("X8")).Append('|').Append(r.Snr).Append('|').Append(r.Message.TrimEnd())
               .Append('|').Append(o.Tiers[i]).Append('|').Append(o.Rounds[i]).Append('\n');
         }
+        return sb.ToString();
+    }
+
+    /// <summary>SHA-256 over every result (frequency, dt bits, snr, text, tier, round) and the residual bytes: two runs are "byte for byte" the same iff the digests are.</summary>
+    internal static string Digest(LeanCycleOutcome o)
+    {
+        var sb = new StringBuilder(ResultRows(o));
         using var sha = SHA256.Create();
         sha.TransformBlock(Encoding.UTF8.GetBytes(sb.ToString()), 0, Encoding.UTF8.GetByteCount(sb.ToString()), null, 0);
         byte[] resid = o.Residual is null ? [] : MemoryMarshal.AsBytes(o.Residual.AsSpan()).ToArray();
@@ -200,12 +241,23 @@ public sealed class LeanEngineFitCostTests(ITestOutputHelper output) : IDisposab
     }
 
     /// <summary>
-    /// The digest of the step 2c fixture's lean cycle (results, tiers, rounds and residual bytes) as the step 2d build, commit 6c746029, produced it on Windows x64.
+    /// The digest of the step 2c fixture's lean cycle (results, tiers, rounds and residual bytes) as the FIT-COST build (shim 20260086) produces it on Windows x64.
     /// It is recorded on that platform only (a numeric golden holds only where it was recorded: libm differs on arm64 and Linux), so it is asserted there only.
+    /// FIT-COST RE-RECORDED it. OLD (the step 2d build, commit 6c746029, and the D2 build, shim 20260085): B66E5B0683BDBC56C0C7CEB45CD4B94271E2DC6E9FD98DF3598EC49B01CB5E3E.
+    /// The published rows are unchanged (asserted in process against the reference fit, below); the residual bytes differ in the last float bits, because the envelope
+    /// denominator and the smoothed tone track are computed differently (F3).
     /// </summary>
-    private const string Digest2dWindowsX64 = "B66E5B0683BDBC56C0C7CEB45CD4B94271E2DC6E9FD98DF3598EC49B01CB5E3E";
+    private const string Digest2dWindowsX64 = "A387B253C224620312B3735C217116E68220665FA9EE8D351C18F35BDD9CC11A";
 
-    [Fact(DisplayName = "FR-108: DR-2 2e D3: with the fit-skip rule off, the results, tiers, rounds and residual bytes of the step 2c fixture equal what step 2d produced (recorded on Windows x64; elsewhere only the in-process comparison with the reference fit is asserted)")]
+    /// <summary>Largest absolute difference between two residuals, in float PCM units.</summary>
+    private static double MaxAbsDiff(float[] a, float[] b)
+    {
+        double m = 0.0;
+        for (int i = 0; i < a.Length; i++) m = Math.Max(m, Math.Abs((double)a[i] - b[i]));
+        return m;
+    }
+
+    [Fact(DisplayName = "FR-108: DR-2 2e D3 / FIT-COST: with the fit-skip rule off, the step 2c fixture's published rows equal those of the reference (D2) fit and its residual differs by float rounding only (in process, everywhere); its digest equals the re-recorded one (Windows x64 only)")]
     public void RuleOff_RestoresStep2d_ByteForByte()
     {
         float[] pcm = LeanEngineRoundsTests.Synth(LeanEngineRoundsTests.WeakAmp);
@@ -213,16 +265,20 @@ public sealed class LeanEngineFitCostTests(ITestOutputHelper output) : IDisposab
         var fast = Ft8LibInterop.DecodeLeanCycle(pcm, new LeanCycleParams(2, Rounds: true, WantResidual: true, SkipFits: false));
         Ft8LibInterop.HashStateRestore(start);
 
-        // In process, everywhere: the whole cycle with the reference fit equals the whole cycle with the fast fit.
+        // In process, everywhere: the whole cycle with the reference fit (the D2 fit) against the whole cycle with the FIT-COST fit: the same published rows, and a residual
+        // that differs by float rounding only (the bar is stated below; the measured value is printed).
         Ft8LibInterop.SubfeasSetReferenceMode(true);
         var reference = Ft8LibInterop.DecodeLeanCycle(pcm, new LeanCycleParams(2, Rounds: true, WantResidual: true, SkipFits: false));
         Ft8LibInterop.HashStateRestore(start);
         Ft8LibInterop.SubfeasSetReferenceMode(false);
-        Digest(fast).Should().Be(Digest(reference), "the fast fit changes nothing the cycle publishes or returns");
+        ResultRows(fast).Should().Be(ResultRows(reference), "the FIT-COST fit changes nothing the cycle publishes on this fixture");
+        double maxDiff = MaxAbsDiff(fast.Residual!, reference.Residual!);
+        output.WriteLine($"residual: max |FIT-COST - reference| = {maxDiff:E3} (float PCM units)");
+        maxDiff.Should().BeLessThan(1e-4, "the residual differs by float rounding of the envelope only");
 
-        output.WriteLine($"digest of this build: {Digest(fast)}");
+        output.WriteLine($"digest of this build: {Digest(fast)}; the reference fit's digest: {Digest(reference)}");
         if (OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64)
-            Digest(fast).Should().Be(Digest2dWindowsX64, "the same bytes the step 2d build produced");
+            Digest(fast).Should().Be(Digest2dWindowsX64, "the digest recorded for the FIT-COST build");
     }
 
     // ── operator threads setting (D7): the cap is 16 ────────────────────────────────────────────────────────────

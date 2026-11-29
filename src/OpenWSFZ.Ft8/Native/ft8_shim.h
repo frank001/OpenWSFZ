@@ -890,6 +890,12 @@ extern "C" {
  *              (time_sub, freq_sub). THIN drops a candidate when an already kept, higher-scoring candidate lies within 6.25 Hz and 0.16 s, before the cap (ftz_find_candidates; the vendored
  *              ftx_find_candidates is untouched). FINE makes the search grid 4 x 4: time by the hop, frequency by zero-padding the 2-symbol window (monitor_config_t.window_len, 0 = nfft = unchanged).
  *              An invalid thin or osr value returns FTZ_ERR_PARAM. Every default is off; the classic decoder is bit-identical.
+ *   20260087 - FIT-COST follow-up: new test export ft8_subfeas_set_test_park (a fit that has leased a workspace waits, while it is on, until released or cancelled), so the lease and cancel
+ *              tests no longer race a ~30 ms fit. Off by default; the fit is otherwise unchanged.
+ *   20260086 - FIT-COST: the signal fit (subfeas_fit.c) is cheaper, and no longer bit-identical to the D2 fit. F1: the drift search (41 values) multiplies the decimated image of the product by a
+ *              chirp table instead of rebuilding and re-mixing the full-length template per drift value. F2: coarse-to-fine dt (step 1: 51 + 6 candidates, step 3: +-10 ms around step 1). F3: the
+ *              envelope denominator is a workspace table and the smoothed tone track is a closed form, so four of the six large FFTs are gone. ft8_subfeas_set_reference_mode(1) now selects the D2 fit
+ *              (shim 20260085) for comparison. New export ft8_subfeas_fit_signal_ex (fit parameters out, test seam). Search ranges, fit-skip rule, call sites and every default are unchanged.
  *   20260085 - REMOVE-CLASSIC (v1.3): the classic decoder's native entry points are removed: ft8_decode_all and its helpers (spectrogram
  *              suppression, GFSK synthesis), the per-pass / candidate / LLR / SNR-term / AP-kind / CQ-AP getters, ft8_set_ap_bits, ft8_set_cq_ap
  *              and the classic coherent-fallback API (ft8_coherent_fallback_*). Lean output is unchanged. Kept: the lean engine, the encoder,
@@ -901,7 +907,7 @@ extern "C" {
  *              probe outcomes FTZ_PO_QSO_OK 16 / FTZ_PO_QSO_FAIL 17; two test exports (ft8_qso_ap_pattern, ft8_qso_ap_probe_llrs). Flag off: every row, counter and probe row is as in 20260083.
  *              The classic decoder and every classic export are untouched.
 */
-#define FT8_SHIM_VERSION 20260085
+#define FT8_SHIM_VERSION 20260087
 
 /* One decoded FT8 message. sizeof(FT8Result) == 48. */
 typedef struct

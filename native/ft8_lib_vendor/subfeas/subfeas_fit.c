@@ -44,6 +44,9 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#  include <time.h>
+#endif
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -84,6 +87,17 @@ typedef char subfeas_check_decim_fits_small[(SUBFEAS_N_TX / FS_DECIM + 1 <= FS_S
 
 #define TRANSMISSION_S   (N_TX / FS)   /* 12.64, exact */
 
+/* FIT-COST F2 (coarse-to-fine time search). The correlation peak in dt is about a symbol (160 ms) wide, so a 4 ms grid cannot step over it. Step 1 evaluates every
+ * DT_COARSE_STEP-th candidate (51 of 201), then the candidates within DT_REFINE_HALF of the best coarse one; step 3 evaluates only DT_STEP3_HALF candidates
+ * either side of step 1's answer (21 of 201). */
+#define DT_COARSE_STEP   4
+#define DT_REFINE_HALF   3
+#define DT_STEP3_HALF    10
+#define DT_N_CAND        (2 * DT_N_STEPS + 1)
+
+/* FIT-COST F1: the decimated image of a product has CHIRP_N = N_TX / FS_DECIM + 1 = 2 371 entries (blocks 0 .. 2 369 plus the upper half of the last one). */
+#define CHIRP_N          (N_TX / FS_DECIM + 1)
+
 typedef struct { float r, i; } cf32;
 
 /* A5 (design.md D3): the cancellation flag is an int in memory owned by the managed caller. NULL means
@@ -92,11 +106,18 @@ typedef struct { float r, i; } cf32;
  * loop iteration (measured ~21 ms worst case, reports/phase-timing-base-2b39cf18.txt). */
 #define IS_CANCELLED(flag) ((flag) != NULL && *(const volatile int*)(flag) != 0)
 
-/* DR-2 step 2e (D2): the fit has a REFERENCE MODE that runs the code exactly as it was before the exact speedups below (the frequency-shift table recomputed per
- * use, the copy / mix / decimation as three passes, the plain step-3 loop). It exists only so a test can run both in one process and compare the output byte for
- * byte; production never sets it. Default 0 (the fast path). */
+/* FIT-COST: the fit has a REFERENCE MODE. Since FIT-COST (shim 20260086) it runs the fit exactly as the D2 build (shim 20260085, main befff52d) ran it: the full
+ * 201-candidate time scans of steps 1 and 3, the drift search that rebuilds the template and re-mixes the full length for each of the 41 drift values, the envelope
+ * and the smoothed tone track by large FFT convolutions. (The pre-D2 branches, which D2 proved byte-identical, are gone.) It exists only so a test can run both fits
+ * in one process and compare them within tolerance; production never sets it. Default 0 (the FIT-COST fast path). */
 static volatile int g_ref_mode = 0;
 void ft8_subfeas_set_reference_mode(int on) { g_ref_mode = on ? 1 : 0; }
+
+/* FIT-COST follow-up (shim 20260087): a TEST seam for "a fit holds its workspace lease". While g_park is non-zero a fit that has taken its lease waits, before its first step,
+ * until g_park is cleared or its cancel flag is set (then it runs on and stops at its first check). That makes "the pool has a leased workspace" a fact a test can wait for,
+ * instead of a race against a fit that is only ~30 ms long. Never set in production; the cost with it off is one volatile read per fit. */
+static volatile int g_park = 0;
+void ft8_subfeas_set_test_park(int on) { g_park = on ? 1 : 0; }
 
 /* ========================================================================
  * Per-call workspace: every buffer this module's internals need, allocated
@@ -137,6 +158,21 @@ typedef struct {
     /* D2 (step 2e): cos and sin of 2*pi*freq_hz*t for t = i / FS, i = 0 .. N_TX - 1, as apply_freq_shift computes them. freq_hz is the SAME for the ~43 uses of
      * one fit, so the table is built once per fit (fill_shift_table) instead of 43 times. */
     double *shift_c, *shift_s;
+
+    /* FIT-COST (F1, F3): constants of the method, filled once by workspace_init_constants().
+     *   den_tab    N_TX floats: the Hann window's 'same'-mode sum over the in-range samples, i.e. what the second (den) convolution of lp_envelope computes for a
+     *              unit-modulus template (F3a);
+     *   pulse_cum  GAUSS_TAPS doubles: the cumulative sum of the Gaussian pulse (F3b);
+     *   chirp_z    CHIRP_N complex doubles (re, im interleaved): e^{-j phi_step(64 m)}, the drift chirp of ONE drift step at the decimated image's sample m (F1);
+     *   chirp_p    CHIRP_N complex doubles: the running power of chirp_z used by the drift search (scratch, rebuilt per fit). */
+    float *den_tab;
+    double *pulse_cum;
+    double *chirp_z, *chirp_p;
+
+    /* the last fit's parameters, for ft8_subfeas_fit_signal_ex (a test seam): dt_s, df_hz, fdot, start sample, step 1's dt answer in samples. step1_dt_samples is written by
+     * both fine_fit variants. Per-fit state in the leased workspace: nothing shared. */
+    double last_params[5];
+    int step1_dt_samples;
 } workspace_t;
 
 /* Returns 1 if every allocation in `ws` succeeded, 0 otherwise. On 0, the
@@ -185,13 +221,18 @@ static int workspace_alloc(workspace_t* ws)
     ws->win_spec        = (kiss_fft_cpx*)malloc(sizeof(kiss_fft_cpx) * N_FFT);
     ws->shift_c         = (double*)malloc(sizeof(double) * N_TX);
     ws->shift_s         = (double*)malloc(sizeof(double) * N_TX);
+    ws->den_tab         = (float*)malloc(sizeof(float) * N_TX);
+    ws->pulse_cum       = (double*)malloc(sizeof(double) * GAUSS_TAPS);
+    ws->chirp_z         = (double*)malloc(sizeof(double) * 2 * CHIRP_N);
+    ws->chirp_p         = (double*)malloc(sizeof(double) * 2 * CHIRP_N);
 
     if (!ws->work_fwd || !ws->work_inv || !ws->work_small || !ws->scratch_a ||
         !ws->scratch_full || !ws->scratch_search || !ws->tone_arr || !ws->smoothed ||
         !ws->r_unit || !ws->r_base || !ws->mixed || !ws->seg || !ws->r_base_final ||
         !ws->envelope || !ws->num || !ws->num_c || !ws->den_cf || !ws->den_c ||
         !ws->den || !ws->phase || !ws->pulse || !ws->pulse_cf || !ws->hann_d || !ws->win_cf ||
-        !ws->pulse_spec || !ws->win_spec || !ws->shift_c || !ws->shift_s) {
+        !ws->pulse_spec || !ws->win_spec || !ws->shift_c || !ws->shift_s ||
+        !ws->den_tab || !ws->pulse_cum || !ws->chirp_z || !ws->chirp_p) {
         return 0;
     }
 
@@ -217,6 +258,7 @@ static void workspace_free(workspace_t* ws)
     free(ws->pulse); free(ws->pulse_cf); free(ws->hann_d); free(ws->win_cf);
     free(ws->pulse_spec); free(ws->win_spec);
     free(ws->shift_c); free(ws->shift_s);
+    free(ws->den_tab); free(ws->pulse_cum); free(ws->chirp_z); free(ws->chirp_p);
 }
 
 /* ========================================================================
@@ -319,6 +361,43 @@ static void workspace_init_constants(workspace_t* ws)
         ws->win_cf[j].i = 0.0f;
     }
     spectrum_of(ws->fwd, N_FFT, ws->win_cf, ENV_W_SAMPLES, ws->win_spec);
+
+    /* FIT-COST F3b: the cumulative sum of the pulse, S[m] = sum_{j <= m} pulse[j], in double. */
+    {
+        double acc = 0.0;
+        for (j = 0; j < GAUSS_TAPS; j++) { acc += ws->pulse[j]; ws->pulse_cum[j] = acc; }
+    }
+
+    /* FIT-COST F3a: den_tab[i] = sum_j hann[j] * a[start + i - j], a = 1 on [0, N_TX) and 0 outside, start = (W - 1) / 2: the 'same'-mode convolution fft_convolve_same
+     * computes for a template of unit modulus (den = |r|^2 = 1). The j that land inside [0, N_TX) are lo = max(0, n - N_TX + 1) .. hi = min(W - 1, n) with n = start + i,
+     * so the value is a difference of prefix sums of the window, taken in double. */
+    {
+        static const int start = (ENV_W_SAMPLES - 1) / 2;
+        double* prefix = ws->phase;          /* N_TX doubles, free here (workspace_init_constants runs before any fit): P[k] = sum_{j < k} hann[j], k = 0 .. W */
+        int i;
+        prefix[0] = 0.0;
+        for (j = 0; j < ENV_W_SAMPLES; j++) prefix[j + 1] = prefix[j] + ws->hann_d[j];
+        for (i = 0; i < N_TX; i++) {
+            const int n = start + i;
+            const int hi = (n < ENV_W_SAMPLES - 1) ? n : ENV_W_SAMPLES - 1;
+            const int lo = (n - N_TX + 1 > 0) ? n - N_TX + 1 : 0;
+            ws->den_tab[i] = (float)(prefix[hi + 1] - prefix[lo]);
+        }
+    }
+
+    /* FIT-COST F1: the drift chirp of one drift step at the decimated image's sample m. The drift term of instantaneous_phase at sample i is
+     *   phi_d(i) = (2 pi / FS) * drift_hz * [ i (i + 1) / (2 FS T) - (i + 1) / 2 ],  drift_hz = fdot * T,
+     * so for one drift step (fdot = SUBFEAS_FDOT_STEP_HZ_S) it is phi_step(i); the product's decimated image is multiplied by e^{-j k phi_step(64 m)} for drift k steps. */
+    {
+        int m;
+        const double drift_step_hz = SUBFEAS_FDOT_STEP_HZ_S * TRANSMISSION_S;
+        for (m = 0; m < CHIRP_N; m++) {
+            const double i = (double)m * FS_DECIM;
+            const double ph = (2.0 * M_PI / FS) * drift_step_hz * (i * (i + 1.0) / (2.0 * FS * TRANSMISSION_S) - (i + 1.0) / 2.0);
+            ws->chirp_z[2 * m]     = cos(-ph);
+            ws->chirp_z[2 * m + 1] = sin(-ph);
+        }
+    }
 }
 
 /* ========================================================================
@@ -331,7 +410,7 @@ static void workspace_init_constants(workspace_t* ws)
  * when it added the drift term, per design.md D1), and instantaneous_phase() applies only the
  * drift-dependent part. Same arithmetic, same order, on the same values: bit-identical output.
  * ===================================================================== */
-static void compute_smoothed_track(workspace_t* ws, const uint8_t* tones)
+static void compute_smoothed_track_fft(workspace_t* ws, const uint8_t* tones)
 {
     int sym, s;
 
@@ -346,6 +425,41 @@ static void compute_smoothed_track(workspace_t* ws, const uint8_t* tones)
 
     fft_convolve_same(ws->fwd, ws->inv, N_FFT, ws->tone_arr, N_TX, ws->pulse_spec, GAUSS_TAPS,
                        ws->smoothed, ws->scratch_a, ws->scratch_full);
+}
+
+/* FIT-COST F3b: the same 'same'-mode convolution in closed form. tone_arr is constant over each symbol and zero outside, so
+ *   out[i] = sum_s tone_s * (S(n - s SPS) - S(n - (s + 1) SPS)),  n = (GAUSS_TAPS - 1) / 2 + i,
+ * with S the cumulative sum of the pulse (S(m < 0) = 0, S(m >= GAUSS_TAPS - 1) = the full sum). Only the symbols s in [n / SPS - 3, n / SPS] can contribute (the
+ * pulse is 3 symbols long), at most four per sample. Stored as float real parts, the precision the FFT version held it at. */
+static void compute_smoothed_track_closed(workspace_t* ws, const uint8_t* tones)
+{
+    const int start = (GAUSS_TAPS - 1) / 2;
+    const double total = ws->pulse_cum[GAUSS_TAPS - 1];
+    int i;
+    for (i = 0; i < N_TX; i++) {
+        const int n = start + i;
+        int s_hi = n / SUBFEAS_SPS;
+        int s_lo = s_hi - 3;
+        double acc = 0.0;
+        int s;
+        if (s_hi > SUBFEAS_NUM_SYMBOLS - 1) s_hi = SUBFEAS_NUM_SYMBOLS - 1;
+        if (s_lo < 0) s_lo = 0;
+        for (s = s_lo; s <= s_hi; s++) {
+            const int a = n - s * SUBFEAS_SPS;               /* >= 0 for s <= n / SPS */
+            const int b = a - SUBFEAS_SPS;                   /* may be negative */
+            const double sa = (a >= GAUSS_TAPS - 1) ? total : ws->pulse_cum[a];
+            const double sb = (b < 0) ? 0.0 : (b >= GAUSS_TAPS - 1) ? total : ws->pulse_cum[b];
+            acc += (double)tones[s] * (sa - sb);
+        }
+        ws->smoothed[i].r = (float)acc;
+        ws->smoothed[i].i = 0.0f;
+    }
+}
+
+static void compute_smoothed_track(workspace_t* ws, const uint8_t* tones)
+{
+    if (g_ref_mode) compute_smoothed_track_fft(ws, tones);
+    else            compute_smoothed_track_closed(ws, tones);
 }
 
 /* Unwrapped instantaneous phase (rad) at base_freq_hz + optional linear drift_hz (total excursion
@@ -449,15 +563,13 @@ static void argmax_in_index_order(
 
 static void freq_search_finish(workspace_t* ws, double f_range_hz, double* out_best_f, double* out_best_val);
 
-/* D2: freq_search of the product x * conj(r_base) without materialising it. The mixed sample is computed with the same float expression the mixing pass used
- * (mr*rr - mi*ri, mr*ri + mi*rr with ri = -r.i), then enters the same linear-interpolation decimation in the same order, so the decimated image, and every value after
- * it, is bit-identical to copy + mix + freq_search. len is N_TX (a multiple of FS_DECIM). */
-static void freq_search_fused(
-    workspace_t* ws, const float* xr, const float* xi, const cf32* rb,
-    double f_range_hz, double* out_best_f, double* out_best_val)
+/* D2: the decimated image of the product x * conj(r_base), without materialising the product. The mixed sample is computed with the same float expression the mixing
+ * pass used (mr*rr - mi*ri, mr*ri + mi*rr with ri = -r.i), then enters the same linear-interpolation decimation in the same order, so the image, and every value after it,
+ * is bit-identical to copy + mix + freq_search. len is N_TX (a multiple of FS_DECIM). `y` receives FS_SMALL_N entries: the image in [0, blocks] and zeros after. */
+static void decimate_product_fused(
+    const float* xr, const float* xi, const cf32* rb, kiss_fft_cpx* y)
 {
     int j, m, i;
-    kiss_fft_cpx* y = ws->scratch_search;
     const int blocks = (N_TX + FS_DECIM - 1) / FS_DECIM;
     float wa_t[FS_DECIM], wb_t[FS_DECIM];
     float prev_br = 0.0f, prev_bi = 0.0f;
@@ -483,6 +595,14 @@ static void freq_search_fused(
     y[blocks].r = prev_br;
     y[blocks].i = prev_bi;
     for (i = blocks + 1; i < FS_SMALL_N; i++) { y[i].r = 0.0f; y[i].i = 0.0f; }
+}
+
+/* D2: freq_search of the product x * conj(r_base) without materialising it (decimate_product_fused into the search scratch, then freq_search_finish). */
+static void freq_search_fused(
+    workspace_t* ws, const float* xr, const float* xi, const cf32* rb,
+    double f_range_hz, double* out_best_f, double* out_best_val)
+{
+    decimate_product_fused(xr, xi, rb, ws->scratch_search);
     freq_search_finish(ws, f_range_hz, out_best_f, out_best_val);
 }
 
@@ -509,6 +629,9 @@ static void freq_search_fused(
  * is the reference's: those with fabs((double)k * bin_hz) <= f_range_hz. The lands-between-bins question does not arise:
  * the result is always a bin centre, as before. Signature, cancel-flag handling (none inside: the callers check it) and
  * workspace ownership (scratch_search, the 4 096-point plan) as before. */
+#if defined(__GNUC__)
+__attribute__((unused))   /* FIT-COST: no production caller any more (the fit uses the fused form); freq_search_selftest.c drives it */
+#endif
 static void freq_search(
     workspace_t* ws,
     const cf32* mixed, int mixed_len, double f_range_hz,
@@ -581,8 +704,51 @@ static void freq_search_finish(workspace_t* ws, double f_range_hz, double* out_b
  * Returns 1 on success (out-params populated), 0 if every candidate ran off
  * the buffer edge (fitter.py returning None), -4 if cancel_flag was set (A5;
  * the flag is checked at the top of every candidate iteration of all three steps).
+ *
+ * Two implementations of the same method:
+ *   fine_fit_with_drift_ref  the D2 build's fit (shim 20260085), reference mode only: every candidate evaluated in full;
+ *   fine_fit_with_drift      FIT-COST (shim 20260086), production: F1 drift search on the decimated product, F2 coarse-to-fine dt.
  * ===================================================================== */
-static int fine_fit_with_drift(
+
+/* The buffer-edge validity rule of the dt search: a candidate whose segment runs off the PCM buffer is skipped. */
+static int dt_candidate_valid(int base_start, int k)
+{
+    const int start = base_start + k * DT_STEP_SAMPLES;
+    return start >= 0 && start + N_TX <= SUBFEAS_PCM_LEN;
+}
+
+/* Step 3's scoring of the valid candidates valid[0 .. nvalid), four at a time. Each candidate keeps its own two double accumulators summed in the same sample order as a plain
+ * loop, so every score is exactly what a one-candidate loop gives; the four independent chains hide the add latency. Returns -4 on cancel (checked once per group of four). */
+static int step3_scores(
+    const float* x_a_re, const float* x_a_im, const cf32* tmpl, int base_start,
+    const int* valid, int nvalid, double* score_of, const volatile int* cancel_flag)
+{
+    int q, i;
+    for (q = 0; q < nvalid; q += 4) {
+        const int g = (nvalid - q) < 4 ? (nvalid - q) : 4;
+        const float *pr[4], *pi_[4];
+        double sr[4] = { 0.0, 0.0, 0.0, 0.0 }, si[4] = { 0.0, 0.0, 0.0, 0.0 };
+        int u;
+        if (IS_CANCELLED(cancel_flag)) return -4;
+        for (u = 0; u < g; u++) {
+            int start = base_start + valid[q + u] * DT_STEP_SAMPLES;
+            pr[u] = x_a_re + start; pi_[u] = x_a_im + start;
+        }
+        for (i = 0; i < N_TX; i++) {
+            float rr = tmpl[i].r, ri = -tmpl[i].i; /* conj(r) */
+            for (u = 0; u < g; u++) {
+                float xr = pr[u][i], xi = pi_[u][i];
+                sr[u] += xr * rr - xi * ri;
+                si[u] += xr * ri + xi * rr;
+            }
+        }
+        for (u = 0; u < g; u++) score_of[q + u] = sqrt(sr[u] * sr[u] + si[u] * si[u]);
+    }
+    return 0;
+}
+
+/* Reference mode: the D2 build's fit, unchanged except that its pre-D2 branches are gone. */
+static int fine_fit_with_drift_ref(
     workspace_t* ws,
     const float* x_a_re, const float* x_a_im,
     const uint8_t* tones, double freq_hz, double nominal_t_s,
@@ -591,7 +757,7 @@ static int fine_fit_with_drift(
     const volatile int* cancel_flag)
 {
     int base_start = (int)(nominal_t_s * FS + (nominal_t_s >= 0 ? 0.5 : -0.5));
-    int k, i;
+    int k;
 
     double step1_best_val = -1.0;
     int step1_best_dt_samples = 0;
@@ -602,34 +768,15 @@ static int fine_fit_with_drift(
 
     /* ---- Step 1: (Δt, Δf) at ḟ=0 ---- */
     r_fit_drift(ws, 0.0, ws->r_unit);
-    if (!g_ref_mode) {
-        fill_shift_table(ws, freq_hz);                       /* D2: once for the ~43 uses of this fit */
-        apply_freq_shift_cached(ws, ws->r_unit, N_TX, ws->r_base);
-    } else {
-        apply_freq_shift(ws->r_unit, N_TX, freq_hz, ws->r_base);
-    }
+    fill_shift_table(ws, freq_hz);                           /* D2: once for the ~43 uses of this fit */
+    apply_freq_shift_cached(ws, ws->r_unit, N_TX, ws->r_base);
 
     for (k = -DT_N_STEPS; k <= DT_N_STEPS; k++) {
         int start = base_start + k * DT_STEP_SAMPLES;
         double f_hat, val;
         if (IS_CANCELLED(cancel_flag)) return -4;
         if (start < 0 || start + N_TX > SUBFEAS_PCM_LEN) continue;
-        if (!g_ref_mode) {
-            freq_search_fused(ws, x_a_re + start, x_a_im + start, ws->r_base, SUBFEAS_DF_RANGE_HZ, &f_hat, &val);   /* D2: copy + mix + decimate in one pass */
-        } else {
-        for (i = 0; i < N_TX; i++) {
-            ws->mixed[i].r = x_a_re[start + i];
-            ws->mixed[i].i = x_a_im[start + i];
-        }
-        /* mixed *= conj(r_base) */
-        for (i = 0; i < N_TX; i++) {
-            float mr = ws->mixed[i].r, mi = ws->mixed[i].i;
-            float rr = ws->r_base[i].r, ri = -ws->r_base[i].i;
-            ws->mixed[i].r = mr * rr - mi * ri;
-            ws->mixed[i].i = mr * ri + mi * rr;
-        }
-        freq_search(ws, ws->mixed, N_TX, SUBFEAS_DF_RANGE_HZ, &f_hat, &val);
-        }
+        freq_search_fused(ws, x_a_re + start, x_a_im + start, ws->r_base, SUBFEAS_DF_RANGE_HZ, &f_hat, &val);   /* D2: copy + mix + decimate in one pass */
         if (!have_step1 || val > step1_best_val) {
             have_step1 = 1;
             step1_best_val = val;
@@ -637,6 +784,7 @@ static int fine_fit_with_drift(
         }
     }
     if (!have_step1) return 0;
+    ws->step1_dt_samples = step1_best_dt_samples;
 
     /* ---- Step 2: ḟ search, Δt held at step 1's value, Δf re-fit each ḟ ---- */
     {
@@ -644,30 +792,13 @@ static int fine_fit_with_drift(
         double best_val2 = -1.0;
         double best_fdot = 0.0, best_df2 = 0.0;
         int kf;
-        if (g_ref_mode) {
-        for (i = 0; i < N_TX; i++) {
-            ws->seg[i].r = x_a_re[fixed_start + i];
-            ws->seg[i].i = x_a_im[fixed_start + i];
-        }
-        }
         for (kf = -FDOT_N_STEPS; kf <= FDOT_N_STEPS; kf++) {
             double fdot = kf * SUBFEAS_FDOT_STEP_HZ_S;
             double f_hat, val;
             if (IS_CANCELLED(cancel_flag)) return -4;
             r_fit_drift(ws, fdot, ws->r_unit);
-            if (!g_ref_mode) {
-                apply_freq_shift_cached(ws, ws->r_unit, N_TX, ws->r_base);
-                freq_search_fused(ws, x_a_re + fixed_start, x_a_im + fixed_start, ws->r_base, SUBFEAS_DF_RANGE_HZ, &f_hat, &val);
-            } else {
-            apply_freq_shift(ws->r_unit, N_TX, freq_hz, ws->r_base);
-            for (i = 0; i < N_TX; i++) {
-                float mr = ws->seg[i].r, mi = ws->seg[i].i;
-                float rr = ws->r_base[i].r, ri = -ws->r_base[i].i;
-                ws->mixed[i].r = mr * rr - mi * ri;
-                ws->mixed[i].i = mr * ri + mi * rr;
-            }
-            freq_search(ws, ws->mixed, N_TX, SUBFEAS_DF_RANGE_HZ, &f_hat, &val);
-            }
+            apply_freq_shift_cached(ws, ws->r_unit, N_TX, ws->r_base);
+            freq_search_fused(ws, x_a_re + fixed_start, x_a_im + fixed_start, ws->r_base, SUBFEAS_DF_RANGE_HZ, &f_hat, &val);
             if (val > best_val2) { best_val2 = val; best_fdot = fdot; best_df2 = f_hat; }
         }
         *out_fdot = best_fdot;
@@ -676,8 +807,7 @@ static int fine_fit_with_drift(
         /* Final template at (ḟ*, Δf*) -- used for step 3's direct-correlation
          * scoring AND returned as the fit's template for envelope/subtract. */
         r_fit_drift(ws, best_fdot, ws->r_unit);
-        if (!g_ref_mode) apply_freq_shift_cached(ws, ws->r_unit, N_TX, ws->r_base);
-        else             apply_freq_shift(ws->r_unit, N_TX, freq_hz, ws->r_base);
+        apply_freq_shift_cached(ws, ws->r_unit, N_TX, ws->r_base);
         apply_freq_shift(ws->r_base, N_TX, best_df2, out_r_base_final);
     }
 
@@ -685,56 +815,210 @@ static int fine_fit_with_drift(
     {
         double best_score = -1.0;
         int best_dt_samples = 0;
-        if (!g_ref_mode) {
-            /* D2: the scores of the valid candidates, four at a time. Each candidate keeps its own two double accumulators summed in the same sample order
-             * as the plain loop, so every score is bit-identical; the four independent chains hide the add latency. The argmax then scans k in order with the
-             * same strict comparison (the first maximum wins). */
-            double score_of[2 * DT_N_STEPS + 1];
-            int valid[2 * DT_N_STEPS + 1], nvalid = 0, q;
-            for (k = -DT_N_STEPS; k <= DT_N_STEPS; k++) {
-                int start = base_start + k * DT_STEP_SAMPLES;
-                if (start < 0 || start + N_TX > SUBFEAS_PCM_LEN) continue;
-                valid[nvalid++] = k;
-            }
-            for (q = 0; q < nvalid; q += 4) {
-                const int g = (nvalid - q) < 4 ? (nvalid - q) : 4;
-                const float *pr[4], *pi_[4];
-                double sr[4] = { 0.0, 0.0, 0.0, 0.0 }, si[4] = { 0.0, 0.0, 0.0, 0.0 };
-                int u;
-                if (IS_CANCELLED(cancel_flag)) return -4;
-                for (u = 0; u < g; u++) {
-                    int start = base_start + valid[q + u] * DT_STEP_SAMPLES;
-                    pr[u] = x_a_re + start; pi_[u] = x_a_im + start;
-                }
-                for (i = 0; i < N_TX; i++) {
-                    float rr = out_r_base_final[i].r, ri = -out_r_base_final[i].i; /* conj(r) */
-                    for (u = 0; u < g; u++) {
-                        float xr = pr[u][i], xi = pi_[u][i];
-                        sr[u] += xr * rr - xi * ri;
-                        si[u] += xr * ri + xi * rr;
-                    }
-                }
-                for (u = 0; u < g; u++) score_of[q + u] = sqrt(sr[u] * sr[u] + si[u] * si[u]);
-            }
-            for (q = 0; q < nvalid; q++) {
-                if (score_of[q] > best_score) { best_score = score_of[q]; best_dt_samples = valid[q] * DT_STEP_SAMPLES; }
-            }
-        } else
+        double score_of[DT_N_CAND];
+        int valid[DT_N_CAND] = { 0 }, nvalid = 0, q;
         for (k = -DT_N_STEPS; k <= DT_N_STEPS; k++) {
-            int start = base_start + k * DT_STEP_SAMPLES;
-            double sr = 0.0, si = 0.0, score;
-            if (IS_CANCELLED(cancel_flag)) return -4;
-            if (start < 0 || start + N_TX > SUBFEAS_PCM_LEN) continue;
-            for (i = 0; i < N_TX; i++) {
-                float xr = x_a_re[start + i], xi = x_a_im[start + i];
-                float rr = out_r_base_final[i].r, ri = -out_r_base_final[i].i; /* conj(r) */
-                sr += xr * rr - xi * ri;
-                si += xr * ri + xi * rr;
-            }
-            score = sqrt(sr * sr + si * si);
-            if (score > best_score) { best_score = score; best_dt_samples = k * DT_STEP_SAMPLES; }
+            if (!dt_candidate_valid(base_start, k)) continue;
+            valid[nvalid++] = k;
+        }
+        if (step3_scores(x_a_re, x_a_im, out_r_base_final, base_start, valid, nvalid, score_of, cancel_flag) == -4) return -4;
+        for (q = 0; q < nvalid; q++) {
+            if (score_of[q] > best_score) { best_score = score_of[q]; best_dt_samples = valid[q] * DT_STEP_SAMPLES; }
         }
         if (best_score < 0.0) return 0; /* every step-3 candidate also ran off the edge */
+        *out_start_sample = base_start + best_dt_samples;
+        *out_dt_s = (double)best_dt_samples / FS;
+    }
+
+    return 1;
+}
+
+/* FIT-COST F2, step 1: the dt candidate k (in [-DT_N_STEPS, +DT_N_STEPS]) with the largest frequency-search value, evaluated coarse to fine.
+ *   - the coarse grid k = -100, -96, ..., +100 (51 values), with the buffer-edge validity rule;
+ *   - then the not-yet-evaluated k within DT_REFINE_HALF of the best coarse one (6 more, clipped to the search range);
+ *   - the answer is the maximum over everything evaluated; on an exact tie the LOWEST k wins (the first strictly greater value wins while scanning k upwards, as before);
+ *   - if no coarse k is valid (the valid range is narrower than DT_COARSE_STEP candidates) every valid candidate is evaluated: today's full scan.
+ * eval(ctx, k) returns the value of candidate k and is only called for valid k, each at most once. Sets *out_found = 0 when no candidate is valid, *out_cancelled = 1 when
+ * the flag was seen (checked before every evaluation, as before). Separate from the fit so a self-test can drive it with exact ties. */
+typedef double (*dt_eval_fn)(void* ctx, int k);
+typedef int (*dt_valid_fn)(void* ctx, int k);
+
+static int dt_search_coarse_to_fine(
+    dt_valid_fn valid, dt_eval_fn eval, void* ctx, const volatile int* cancel_flag,
+    int* out_found, int* out_cancelled, int* out_n_eval)
+{
+    double val[DT_N_CAND];
+    unsigned char have[DT_N_CAND];
+    int k, kc = 0, have_c = 0, best_k = 0, have_best = 0, n_eval = 0;
+    double best_c = -1.0, best = -1.0;
+    int lo, hi;
+
+    memset(have, 0, sizeof(have));
+    *out_found = 0; *out_cancelled = 0;
+    if (out_n_eval) *out_n_eval = 0;
+
+    for (k = -DT_N_STEPS; k <= DT_N_STEPS; k += DT_COARSE_STEP) {
+        if (IS_CANCELLED(cancel_flag)) { *out_cancelled = 1; return 0; }
+        if (!valid(ctx, k)) continue;
+        val[k + DT_N_STEPS] = eval(ctx, k); have[k + DT_N_STEPS] = 1; n_eval++;
+        if (!have_c || val[k + DT_N_STEPS] > best_c) { have_c = 1; best_c = val[k + DT_N_STEPS]; kc = k; }
+    }
+    lo = have_c ? kc - DT_REFINE_HALF : -DT_N_STEPS;
+    hi = have_c ? kc + DT_REFINE_HALF :  DT_N_STEPS;
+    if (lo < -DT_N_STEPS) lo = -DT_N_STEPS;
+    if (hi >  DT_N_STEPS) hi =  DT_N_STEPS;
+    for (k = lo; k <= hi; k++) {
+        if (have[k + DT_N_STEPS]) continue;
+        if (IS_CANCELLED(cancel_flag)) { *out_cancelled = 1; return 0; }
+        if (!valid(ctx, k)) continue;
+        val[k + DT_N_STEPS] = eval(ctx, k); have[k + DT_N_STEPS] = 1; n_eval++;
+    }
+    for (k = -DT_N_STEPS; k <= DT_N_STEPS; k++) {
+        if (!have[k + DT_N_STEPS]) continue;
+        if (!have_best || val[k + DT_N_STEPS] > best) { have_best = 1; best = val[k + DT_N_STEPS]; best_k = k; }
+    }
+    *out_found = have_best;
+    if (out_n_eval) *out_n_eval = n_eval;
+    return best_k;
+}
+
+/* Step 1's candidate value: the pruned frequency search of x(start + .) * conj(r_base) at dt candidate k. */
+typedef struct {
+    workspace_t* ws; const float* xr; const float* xi; int base_start;
+} step1_ctx_t;
+
+static int step1_valid(void* vctx, int k)
+{
+    return dt_candidate_valid(((step1_ctx_t*)vctx)->base_start, k);
+}
+
+static double step1_eval(void* vctx, int k)
+{
+    step1_ctx_t* c = (step1_ctx_t*)vctx;
+    const int start = c->base_start + k * DT_STEP_SAMPLES;
+    double f_hat, val;
+    freq_search_fused(c->ws, c->xr + start, c->xi + start, c->ws->r_base, SUBFEAS_DF_RANGE_HZ, &f_hat, &val);
+    return val;
+}
+
+/* FIT-COST F1: the drift search without per-drift trig. `y0` holds the decimated image of x * conj(r_base(0)) at the held dt; the product at drift kf steps is that image
+ * times e^{-j kf phi_step(64 m)} (the chirp at the decimation kernel's centre sample). `p` holds z^kf (z = ws->chirp_z) for the drift value being searched. A drift value
+ * costs CHIRP_N complex multiplies and one small FFT; the search value and frequency of drift kf go to *out_val / *out_f. */
+static void drift_search_eval(
+    workspace_t* ws, const kiss_fft_cpx* y0, const double* p, double* out_f, double* out_val)
+{
+    kiss_fft_cpx* y = ws->scratch_search;
+    int m;
+    for (m = 0; m < CHIRP_N; m++) {
+        const double pr = p[2 * m], pi = p[2 * m + 1];
+        y[m].r = (float)((double)y0[m].r * pr - (double)y0[m].i * pi);
+        y[m].i = (float)((double)y0[m].r * pi + (double)y0[m].i * pr);
+    }
+    for (m = CHIRP_N; m < FS_SMALL_N; m++) { y[m].r = 0.0f; y[m].i = 0.0f; }
+    freq_search_finish(ws, SUBFEAS_DF_RANGE_HZ, out_f, out_val);
+}
+
+/* Fills ws->chirp_p with z^kf0 for kf0 < 0 ((conj z)^|kf0|, |z| = 1), by repeated complex multiplication in double. */
+static void drift_chirp_power_init(workspace_t* ws, int kf0)
+{
+    int m, n;
+    const int reps = kf0 < 0 ? -kf0 : kf0;
+    for (m = 0; m < CHIRP_N; m++) {
+        const double zr = ws->chirp_z[2 * m], zi = (kf0 < 0 ? -1.0 : 1.0) * ws->chirp_z[2 * m + 1];
+        double pr = 1.0, pi = 0.0;
+        for (n = 0; n < reps; n++) { const double t = pr * zr - pi * zi; pi = pr * zi + pi * zr; pr = t; }
+        ws->chirp_p[2 * m] = pr; ws->chirp_p[2 * m + 1] = pi;
+    }
+}
+
+/* ws->chirp_p *= z: the power for the next drift step. */
+static void drift_chirp_power_step(workspace_t* ws)
+{
+    int m;
+    for (m = 0; m < CHIRP_N; m++) {
+        const double zr = ws->chirp_z[2 * m], zi = ws->chirp_z[2 * m + 1];
+        const double pr = ws->chirp_p[2 * m], pi = ws->chirp_p[2 * m + 1];
+        ws->chirp_p[2 * m] = pr * zr - pi * zi;
+        ws->chirp_p[2 * m + 1] = pr * zi + pi * zr;
+    }
+}
+
+/* Production fit (FIT-COST). The same method and the same search ranges as the reference; see the F1/F2 notes above. */
+static int fine_fit_with_drift(
+    workspace_t* ws,
+    const float* x_a_re, const float* x_a_im,
+    const uint8_t* tones, double freq_hz, double nominal_t_s,
+    double* out_dt_s, double* out_df_hz, double* out_fdot,
+    int* out_start_sample, cf32* out_r_base_final /* N_TX long */,
+    const volatile int* cancel_flag)
+{
+    int base_start = (int)(nominal_t_s * FS + (nominal_t_s >= 0 ? 0.5 : -0.5));
+    int k1 = 0;
+
+    if (g_ref_mode)
+        return fine_fit_with_drift_ref(ws, x_a_re, x_a_im, tones, freq_hz, nominal_t_s, out_dt_s, out_df_hz, out_fdot, out_start_sample, out_r_base_final, cancel_flag);
+
+    /* A1: the tone-dependent smoothing, once for all templates below (FIT-COST F3b: closed form). */
+    compute_smoothed_track(ws, tones);
+
+    /* ---- Step 1: (Δt, Δf) at ḟ=0, coarse to fine in Δt (F2) ---- */
+    r_fit_drift(ws, 0.0, ws->r_unit);
+    fill_shift_table(ws, freq_hz);                           /* D2: once for the uses of this fit */
+    apply_freq_shift_cached(ws, ws->r_unit, N_TX, ws->r_base);
+    {
+        step1_ctx_t ctx;
+        int found, cancelled;
+        ctx.ws = ws; ctx.xr = x_a_re; ctx.xi = x_a_im; ctx.base_start = base_start;
+        k1 = dt_search_coarse_to_fine(step1_valid, step1_eval, &ctx, cancel_flag, &found, &cancelled, NULL);
+        if (cancelled) return -4;
+        if (!found) return 0;
+        ws->step1_dt_samples = k1 * DT_STEP_SAMPLES;
+    }
+
+    /* ---- Step 2: ḟ search, Δt held at step 1's value, Δf re-fit each ḟ (F1) ---- */
+    {
+        const int fixed_start = base_start + k1 * DT_STEP_SAMPLES;
+        kiss_fft_cpx* y0 = ws->scratch_a;                    /* the decimated image at ḟ = 0 (free here: the closed-form smoothing needs no FFT scratch) */
+        double best_val2 = -1.0;
+        double best_fdot = 0.0, best_df2 = 0.0;
+        int kf;
+        decimate_product_fused(x_a_re + fixed_start, x_a_im + fixed_start, ws->r_base, y0);   /* ws->r_base is still the ḟ = 0 template shifted by freq_hz */
+        drift_chirp_power_init(ws, -FDOT_N_STEPS);
+        for (kf = -FDOT_N_STEPS; kf <= FDOT_N_STEPS; kf++) {
+            double fdot = kf * SUBFEAS_FDOT_STEP_HZ_S;
+            double f_hat, val;
+            if (IS_CANCELLED(cancel_flag)) return -4;
+            if (kf > -FDOT_N_STEPS) drift_chirp_power_step(ws);
+            drift_search_eval(ws, y0, ws->chirp_p, &f_hat, &val);
+            if (val > best_val2) { best_val2 = val; best_fdot = fdot; best_df2 = f_hat; }
+        }
+        *out_fdot = best_fdot;
+        *out_df_hz = best_df2;
+
+        /* Final template at (ḟ*, Δf*), built once -- used for step 3's direct-correlation scoring AND returned as the fit's template for envelope/subtract. */
+        r_fit_drift(ws, best_fdot, ws->r_unit);
+        apply_freq_shift_cached(ws, ws->r_unit, N_TX, ws->r_base);
+        apply_freq_shift(ws->r_base, N_TX, best_df2, out_r_base_final);
+    }
+
+    /* ---- Step 3: Δt refined once more around step 1's answer (F2: +-DT_STEP3_HALF candidates), (ḟ, Δf) held, direct correlation ---- */
+    {
+        double best_score = -1.0;
+        int best_dt_samples = 0;
+        double score_of[DT_N_CAND];
+        int valid[DT_N_CAND] = { 0 }, nvalid = 0, q, k;
+        int lo = k1 - DT_STEP3_HALF, hi = k1 + DT_STEP3_HALF;
+        if (lo < -DT_N_STEPS) lo = -DT_N_STEPS;
+        if (hi >  DT_N_STEPS) hi =  DT_N_STEPS;
+        for (k = lo; k <= hi; k++) {
+            if (!dt_candidate_valid(base_start, k)) continue;
+            valid[nvalid++] = k;
+        }
+        if (step3_scores(x_a_re, x_a_im, out_r_base_final, base_start, valid, nvalid, score_of, cancel_flag) == -4) return -4;
+        for (q = 0; q < nvalid; q++) {
+            if (score_of[q] > best_score) { best_score = score_of[q]; best_dt_samples = valid[q] * DT_STEP_SAMPLES; }
+        }
+        if (best_score < 0.0) return 0;
         *out_start_sample = base_start + best_dt_samples;
         *out_dt_s = (double)best_dt_samples / FS;
     }
@@ -781,19 +1065,22 @@ static int lp_envelope(
     {
         /* The Hann window and its spectrum are workspace constants (A2): built once by
          * workspace_init_constants(), not per call. */
-        for (i = 0; i < N_TX; i++) { ws->den_cf[i].r = ws->den[i]; ws->den_cf[i].i = 0.0f; }
-
         if (IS_CANCELLED(cancel_flag)) return -4;
         fft_convolve_same(ws->fwd, ws->inv, N_FFT, ws->num, N_TX, ws->win_spec, w_samples,
                            ws->num_c, ws->scratch_a, ws->scratch_full);
-        if (IS_CANCELLED(cancel_flag)) return -4;
-        fft_convolve_same(ws->fwd, ws->inv, N_FFT, ws->den_cf, N_TX, ws->win_spec, w_samples,
-                           ws->den_c, ws->scratch_a, ws->scratch_full);
+        if (g_ref_mode) {
+            for (i = 0; i < N_TX; i++) { ws->den_cf[i].r = ws->den[i]; ws->den_cf[i].i = 0.0f; }
+            if (IS_CANCELLED(cancel_flag)) return -4;
+            fft_convolve_same(ws->fwd, ws->inv, N_FFT, ws->den_cf, N_TX, ws->win_spec, w_samples,
+                               ws->den_c, ws->scratch_a, ws->scratch_full);
+        }
+        /* else FIT-COST F3a: the template has unit modulus, so the den convolution is the window's 'same'-mode sum over the in-range samples: the workspace constant den_tab. */
 
         for (i = 0; i < N_TX; i++) {
-            if (ws->den_c[i].r > 1e-12f) {
-                out_c[i].r = ws->num_c[i].r / ws->den_c[i].r;
-                out_c[i].i = ws->num_c[i].i / ws->den_c[i].r;
+            const float d = g_ref_mode ? ws->den_c[i].r : ws->den_tab[i];
+            if (d > 1e-12f) {
+                out_c[i].r = ws->num_c[i].r / d;
+                out_c[i].i = ws->num_c[i].i / d;
             } else {
                 out_c[i].r = 0.0f;
                 out_c[i].i = 0.0f;
@@ -972,7 +1259,10 @@ static size_t workspace_bytes(void)
          + sizeof(double) * (size_t)N_TX                     /* phase */
          + (sizeof(double) + sizeof(cf32)) * (size_t)GAUSS_TAPS
          + (sizeof(double) + sizeof(cf32)) * (size_t)ENV_W_SAMPLES
-         + sizeof(double) * (size_t)N_TX * 2;                /* D2: the frequency-shift table */
+         + sizeof(double) * (size_t)N_TX * 2                 /* D2: the frequency-shift table */
+         + sizeof(float) * (size_t)N_TX                      /* FIT-COST: den_tab */
+         + sizeof(double) * (size_t)GAUSS_TAPS               /* FIT-COST: pulse_cum */
+         + sizeof(double) * 2 * (size_t)CHIRP_N * 2;         /* FIT-COST: chirp_z, chirp_p */
 }
 
 void ft8_subfeas_pool_get_stats(int* out /* SUBFEAS_POOL_STATS_LEN ints */)
@@ -1067,6 +1357,8 @@ static int fit_signal_body(
             &dt_s, &df_hz, &fdot, &start_sample, ws->r_base_final, cancel_flag);
     if (ok == -4) return -4;
     if (!ok) return -3;
+    ws->last_params[0] = dt_s; ws->last_params[1] = df_hz; ws->last_params[2] = fdot;
+    ws->last_params[3] = (double)start_sample; ws->last_params[4] = (double)ws->step1_dt_samples;
 
     if (lp_envelope(ws, x_a_re + start_sample, x_a_im + start_sample, ws->r_base_final, ws->envelope,
                     cancel_flag) == -4)
@@ -1081,11 +1373,12 @@ static int fit_signal_body(
     return 0;
 }
 
-int ft8_subfeas_fit_signal(
+int ft8_subfeas_fit_signal_ex(
     const float* x_a_re, const float* x_a_im,
     const uint8_t* tones,
     float decoded_dt_s, float decoded_freq_hz,
     float* out_shat,
+    double* out_params,
     const volatile int* cancel_flag)
 {
     int i;
@@ -1097,6 +1390,7 @@ int ft8_subfeas_fit_signal(
     for (i = 0; i < SUBFEAS_NUM_SYMBOLS; i++) if (tones[i] > 7) return -1;
 
     memset(out_shat, 0, sizeof(float) * SUBFEAS_PCM_LEN);
+    if (out_params) { out_params[0] = out_params[1] = out_params[2] = out_params[3] = out_params[4] = 0.0; }
 
     /* A5: already cancelled on entry -> return before leasing a workspace or doing any FFT-scale work.
      * out_shat is zeroed, as on every non-zero return. */
@@ -1109,10 +1403,19 @@ int ft8_subfeas_fit_signal(
         return -1;
     }
 
+    while (g_park && !IS_CANCELLED(cancel_flag)) {      /* test seam: hold the lease (see g_park) */
+#ifdef _WIN32
+        Sleep(1);
+#else
+        { struct timespec ts; ts.tv_sec = 0; ts.tv_nsec = 1000000L; nanosleep(&ts, NULL); }
+#endif
+    }
+
 #ifdef _MSC_VER
     __try {
 #endif
         rc = fit_signal_body(ws, x_a_re, x_a_im, tones, decoded_dt_s, decoded_freq_hz, out_shat, cancel_flag);
+        if (rc == 0 && out_params) memcpy(out_params, ws->last_params, sizeof(ws->last_params));
 #ifdef _MSC_VER
     }
     __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1124,6 +1427,16 @@ int ft8_subfeas_fit_signal(
 #endif
     pool_return(ws, poisoned);
     return rc;
+}
+
+int ft8_subfeas_fit_signal(
+    const float* x_a_re, const float* x_a_im,
+    const uint8_t* tones,
+    float decoded_dt_s, float decoded_freq_hz,
+    float* out_shat,
+    const volatile int* cancel_flag)
+{
+    return ft8_subfeas_fit_signal_ex(x_a_re, x_a_im, tones, decoded_dt_s, decoded_freq_hz, out_shat, NULL, cancel_flag);
 }
 
 /* ========================================================================

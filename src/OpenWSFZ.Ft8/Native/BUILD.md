@@ -180,6 +180,8 @@ link /DLL /OUT:libft8.dll ^
    /EXPORT:ft8_set_diagnostics_enabled ^
    /EXPORT:ft8_subfeas_compute_analytic ^
    /EXPORT:ft8_subfeas_fit_signal ^
+   /EXPORT:ft8_subfeas_fit_signal_ex ^
+   /EXPORT:ft8_subfeas_set_test_park ^
    /EXPORT:ft8_subfeas_pool_configure ^
    /EXPORT:ft8_subfeas_pool_shutdown ^
    /EXPORT:ft8_subfeas_pool_get_stats ^

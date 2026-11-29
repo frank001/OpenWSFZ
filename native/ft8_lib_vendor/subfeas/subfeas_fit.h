@@ -142,11 +142,35 @@ int ft8_subfeas_fit_signal(
 );
 
 /*
- * ft8_subfeas_set_reference_mode -- DR-2 step 2e (D2). 1 runs the fit exactly as it was before the exact speedups (frequency-shift table per use, copy / mix /
- * decimation in three passes, the plain step-3 loop); 0 (the default) runs the fast path. The two produce bit-identical out_shat; this switch exists only so a
- * test can compare them in one process. Not thread-safe against fits in flight: call it with none running.
+ * ft8_subfeas_fit_signal_ex -- FIT-COST (shim 20260086). ft8_subfeas_fit_signal, plus the fit's parameters for a test. out_params, when non-NULL, receives 5 doubles:
+ * [0] dt_s (the fitted offset from the nominal position, seconds), [1] df_hz (the fitted frequency offset), [2] fdot (Hz/s), [3] the fitted start sample,
+ * [4] step 1's dt answer in samples (the offset before step 3 refines it). They are zeroed
+ * on every non-zero return. Everything else is as ft8_subfeas_fit_signal, which calls this with out_params NULL. No production call site uses out_params.
+ */
+int ft8_subfeas_fit_signal_ex(
+    const float* x_a_re,
+    const float* x_a_im,
+    const uint8_t* tones,
+    float decoded_dt_s,
+    float decoded_freq_hz,
+    float* out_shat,
+    double* out_params,
+    const volatile int* cancel_flag
+);
+
+/*
+ * ft8_subfeas_set_reference_mode -- 1 runs the fit as the D2 build (shim 20260085) ran it: every dt candidate of steps 1 and 3 evaluated, the drift search rebuilding and
+ * re-mixing the template for each of the 41 drift values, the envelope and the smoothed tone track by large FFT convolutions. 0 (the default) runs the FIT-COST fast path
+ * (F1 drift search on the decimated product, F2 coarse-to-fine dt, F3 den table and closed-form smoothing). The two agree within the tolerances of
+ * LeanEngineFitCostTests (not bit for bit); this switch exists only so a test can compare them in one process. Not thread-safe against fits in flight: call it with none running.
  */
 void ft8_subfeas_set_reference_mode(int on);
+
+/*
+ * ft8_subfeas_set_test_park -- FIT-COST follow-up (shim 20260087), a test seam. 1: a fit that has leased a workspace waits, before its first step, until this is set back to 0 or its
+ * cancel flag is set. 0 (the default): no wait. Lets a test hold a fit "in flight" deterministically. Never set in production.
+ */
+void ft8_subfeas_set_test_park(int on);
 
 /* ---- Workspace pool (sub-feas-speed-redesign A3; see subfeas_fit.c and design.md D2) ---------- */
 

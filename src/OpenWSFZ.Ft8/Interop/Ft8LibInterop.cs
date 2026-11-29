@@ -491,7 +491,7 @@ internal static class Ft8LibInterop
     /// <c>ft8_coherent_fallback_set_groups</c>) with the new structs <c>FT8CohSetOutcome</c> and <c>FT8CohSetsResult</c>; nothing in the
     /// decode path calls them, no existing export or struct changes.
     /// </remarks>
-    private const int ExpectedShimVersion = 20260085;
+    private const int ExpectedShimVersion = 20260087;
 
     /// <summary>
     /// The native shim's actual loaded ABI version, as read once by the startup ABI
@@ -753,6 +753,18 @@ internal static class Ft8LibInterop
         float          decodedDtS,
         float          decodedFreqHz,
         [Out] float[]  outShat,
+        IntPtr         cancelFlag);
+
+    /// <summary>FIT-COST (shim 20260086): <c>ft8_subfeas_fit_signal</c> plus the fit's parameters (test seam). See <c>subfeas_fit.h</c>.</summary>
+    [DllImport("libft8.dll", EntryPoint = "ft8_subfeas_fit_signal_ex", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeSubfeasFitSignalEx(
+        [In] float[]   xARe,
+        [In] float[]   xAIm,
+        [In] byte[]    tones,
+        float          decodedDtS,
+        float          decodedFreqHz,
+        [Out] float[]  outShat,
+        [Out] double[] outParams,
         IntPtr         cancelFlag);
 
     /// <summary>
@@ -1109,6 +1121,19 @@ internal static class Ft8LibInterop
     {
         EnsureInitialized();
         NativeSubfeasSetReferenceMode(on ? 1 : 0);
+    }
+
+    [DllImport("libft8.dll", EntryPoint = "ft8_subfeas_set_test_park", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void NativeSubfeasSetTestPark(int on);
+
+    /// <summary>
+    /// FIT-COST follow-up (shim 20260087, test seam): while on, a fit that has leased a workspace waits before its first step until this is turned off or its cancel flag is set,
+    /// so "a fit holds its lease" is a fact a test can wait for. Always turn it off again (try/finally).
+    /// </summary>
+    internal static void SubfeasSetTestPark(bool on)
+    {
+        EnsureInitialized();
+        NativeSubfeasSetTestPark(on ? 1 : 0);
     }
 
     [DllImport("libft8.dll", EntryPoint = "ftz_fit_needed", CallingConvention = CallingConvention.Cdecl)]
@@ -1623,6 +1648,26 @@ internal static class Ft8LibInterop
                 $"ft8_subfeas_fit_signal returned {rc} — unexpected error from native shim.");
 
         return (rc, shat);
+    }
+
+    /// <summary>
+    /// FIT-COST (shim 20260086): as <see cref="SubfeasFitSignal"/>, plus the fit's parameters: <c>Params</c> = { dt_s, df_hz, fdot (Hz/s), start sample, step 1's dt answer in samples }; all zero on a
+    /// non-zero return code. A test seam: no production call site.
+    /// </summary>
+    internal static (int ReturnCode, float[] Shat, double[] Params) SubfeasFitSignalWithParams(
+        float[] xARe, float[] xAIm, byte[] tones, float decodedDtS, float decodedFreqHz)
+    {
+        EnsureInitialized();
+
+        var shat = new float[PcmSampleCount];
+        var prm = new double[5];
+        int rc = NativeSubfeasFitSignalEx(xARe, xAIm, tones, decodedDtS, decodedFreqHz, shat, prm, IntPtr.Zero);
+        if (rc == -2)
+            throw new NativeAccessViolationException();
+        if (rc != 0 && rc != SubfeasRcNoFit && rc != SubfeasRcCancelled)
+            throw new InvalidOperationException(
+                $"ft8_subfeas_fit_signal_ex returned {rc} — unexpected error from native shim.");
+        return (rc, shat, prm);
     }
 
     /// <summary><c>ft8_subfeas_fit_signal</c> return code: every fit candidate ran off the buffer edge.</summary>

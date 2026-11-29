@@ -19,17 +19,22 @@ public sealed class LeanEngineQsoApUnarmedGoldenTests(ITestOutputHelper output) 
 {
     private const int PcmSamples = 180_000;
 
-    /// <summary>Recorded on the base build (shim 20260083); keyed by input and CQ-AP setting.</summary>
+    /// <summary>
+    /// Recorded on the base build (shim 20260083); keyed by input and CQ-AP setting. FIT-COST (shim 20260086) RE-RECORDED these eight, because the fit is no longer bit-identical
+    /// to the D2 fit (the later rounds see a residual that differs in the last float bits, so dt bits, SNR and probe fields differ); the portable hashes below (text, tier, round)
+    /// did NOT move. The values before FIT-COST, in the order below: F8DDB38B..F128, 6EDBB89E..5ED4, 5E00AA5C..1DE1, C1039FC6..90B0, A04B5DC3..2176, B08EEEDE..9B65, C1BADE86..6A45, 8298375B..1C12
+    /// (full values in the commit message of FIT-COST).
+    /// </summary>
     private static readonly Dictionary<string, string> Expected = new()
     {
-        ["synth-qso-01 cq0"] = "F8DDB38B347AFFC9CC46594F5834339420DD5F0A7DFA892BB1E0E3022643F128",
-        ["synth-qso-01 cq1"] = "6EDBB89EDD3A274EE7738416510018CF22E28FA42CFC1A7E484EE62B28285ED4",
-        ["synth-qso-02 cq0"] = "5E00AA5CADF8971C1305E90344B019E112ECFF90E72540E902B431DFBD861DE1",
-        ["synth-qso-02 cq1"] = "C1039FC64101F91B13F8AD482008FBCC2B516E69930E81C067393678DFB590B0",
-        ["synth-qso-03 cq0"] = "A04B5DC39B8F2D7E6AEF39D13B60256482D4FC63AFF95B759F7C230C58162176",
-        ["synth-qso-03 cq1"] = "B08EEEDE2C28E675466B1EB9F8BE7479EEAB1993E9A9CA45B65914B236EC9B65",
-        ["mix cq0"]          = "C1BADE869EADF1E096FEF7C237C4F1E94596FCEFB3D4263C54695270F0556A45",
-        ["mix cq1"]          = "8298375BD44525DFEBCC2240F0D712522C79CC7E2950589390F931FA4E231C12",
+        ["synth-qso-01 cq0"] = "E0CFDD7884DA20D1EC80A7A4E77461122FEBBB4F625E4FA3DCDB36F59C404BA7",
+        ["synth-qso-01 cq1"] = "79F67AFBAF6CA3FCBEE8CC87F9030CD25B43176B3B3BFC1B18AA239F047FFBD9",
+        ["synth-qso-02 cq0"] = "EEA3D6B8683DC51158424557148B7B2C3FA49F6FA7DE215506C1CAA359B8A0A7",
+        ["synth-qso-02 cq1"] = "FC44A1FF05C8F7518144F9341774DCE6F1A3274CEF747A744C9DF3BB3C311594",
+        ["synth-qso-03 cq0"] = "CC50F3D17F692C338F32A66E5DC0B352B108A57FEB8DFBD51F281FB426EF174E",
+        ["synth-qso-03 cq1"] = "105202E2989985998C20070CA499FBDBDD4F9A193CA66B97C21A620F2C8E8C0D",
+        ["mix cq0"]          = "FE63FF2ACF610445A14A10DA3322578EAF9B4B5192EA286AE220AB219F5D548B",
+        ["mix cq1"]          = "CBB06FE5D2F0477A456FC1C706763C6E24637B749768773DAD964892BB0425BB",
     };
 
     /// <summary>

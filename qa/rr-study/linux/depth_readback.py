@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Validity row for a third-pass sweep (Architect, 2026-10-18): the decoding depth READ BACK from the live daemon (/api/v1/status, thirdPass.decodingDepth, via the 1 Hz
+"""REMOVE-CLASSIC (v1.3): this row applies to builds BEFORE v1.3 only; a later build has no decoding depth and no thirdPass block, so it reads VOID by construction.
+
+Validity row for a third-pass sweep (Architect, 2026-10-18): the decoding depth READ BACK from the live daemon (/api/v1/status, thirdPass.decodingDepth, via the 1 Hz
 status poll) must equal the depth in the sweep's config at the START and at the END of the sweep. ANY mismatch, or no read-back at all, VOIDS the sweep (not a warning).
 
     python3 depth_readback.py --config <rig config> --statuspoll <statuspoll.jsonl> --out <depth_readback.json>

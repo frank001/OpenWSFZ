@@ -32,7 +32,7 @@ def main() -> None:
                     s = json.loads(r.read().decode("utf-8"))
                 rec.update(overruns=s.get("captureOverrunCount"), drops=s.get("captureChannelDroppedChunks"),
                            restarts=s.get("watchdogRestartCount"))
-                tp = s.get("thirdPass")
+                tp = s.get("thirdPass")   # REMOVE-CLASSIC (v1.3): the block no longer exists; the depth and tp_* keys are then simply absent from the record (f2_station_count.py reports depth None)
                 if isinstance(tp, dict):
                     rec.update(depth=tp.get("decodingDepth"), tp_runs=tp.get("runs"), tp_skipped_no_new=tp.get("skippedNoNew"),
                                tp_skipped_abandoned=tp.get("skippedAbandoned"), tp_abandoned=tp.get("abandoned"),

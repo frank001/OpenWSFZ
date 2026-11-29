@@ -22,7 +22,7 @@ namespace OpenWSFZ.Ft8.Tests;
 /// <para>
 /// The golden hashes (<c>tests/Ft8.FitProbe/golden/e1-base-5a6a4dc0.csv</c>, embedded here as <c>e1-golden.csv</c>) were
 /// recorded from the BASE build (<c>2b39cf18</c>, shim 20260055, <c>libft8.dll</c> SHA-256 5a6a4dc0…e38c5) by the E1 probe.
-/// A fit that no longer reproduces them means Stage A is not exact. 🔒 NFR-021 / HK-037: hashes, return codes, counts
+/// (FIT-COST, shim 20260086: the fit is no longer bit-identical to the base build, so these hashes are no longer asserted; the CSV still names the signals, return codes and grid.) 🔒 NFR-021 / HK-037: hashes, return codes, counts
 /// and milliseconds only; synthetic Q-prefix fixtures.
 /// </para>
 /// </summary>
@@ -97,14 +97,12 @@ public sealed class SubfeasNativeSpeedTests
         (float[] re, float[] im, byte[] tones, float dt, float freq) = OneRealSignal();
         using var flag = new CancelFlag();
 
-        var started = new ManualResetEventSlim();
-        var task = Bg.Run(() =>
-        {
-            started.Set();
-            return Ft8LibInterop.SubfeasFitSignal(re, im, tones, dt, freq, flag.Pointer);
-        });
-        started.Wait();
-        WaitForLeased(1); // the fit holds its workspace lease, so it is inside the fit (about 1.2 s long), not before it
+        // FIT-COST: the fit is ~30 ms, too short to catch by polling, so the fit is PARKED holding its lease (test seam, shim 20260087); "the fit holds its lease" is then a fact.
+        // The cancel is raised while it holds the lease, and the fit must stop at its first check and return the lease. (That the checks inside each step are frequent enough is
+        // not what this asserts any more: the per-step check granularity is by construction, see subfeas_fit.c, and the native self-test covers the cancel of the coarse-to-fine search.)
+        using var park = new Park();
+        var task = Bg.Run(() => Ft8LibInterop.SubfeasFitSignal(re, im, tones, dt, freq, flag.Pointer));
+        WaitForLeased(1);
         var setAt = Stopwatch.StartNew();
         flag.Set();
         var (rc, shat) = task.Result;
@@ -135,10 +133,13 @@ public sealed class SubfeasNativeSpeedTests
         using var f1 = new CancelFlag();
         using var f2 = new CancelFlag();
         var flags = new[] { doomed, f1, f2 };
+        using var park = new Park();   // all three fits are parked holding their leases (shim 20260087 seam): "inside their fit" is a fact, not a race with a ~30 ms fit
         var tasks = ok.Select((p, i) => Bg.Run(() =>
             Ft8LibInterop.SubfeasFitSignal(re, im, grid[p.Idx].Tones, grid[p.Idx].Dt, grid[p.Idx].Freq, flags[i].Pointer))).ToArray();
-        WaitForLeased(3); // all three fits are inside their fit before one is cancelled
+        WaitForLeased(3);
         doomed.Set();
+        tasks[0].Join();   // the cancelled fit leaves its park and stops; the other two are still parked on their own workspaces
+        park.Release();
         foreach (var b in tasks) b.Join();
 
         tasks[0].Result.ReturnCode.Should().Be(-4);
@@ -222,6 +223,7 @@ public sealed class SubfeasNativeSpeedTests
 
         // (a) cancelled mid-fit
         using (var flag = new CancelFlag())
+        using (new Park())
         {
             var t = Bg.Run(() => Ft8LibInterop.SubfeasFitSignal(re, im, tones, dt, freq, flag.Pointer));
             WaitForLeased(1);
@@ -263,8 +265,9 @@ public sealed class SubfeasNativeSpeedTests
         // Beyond the bound: bound 1, two overlapping fits. One is refused (rc -1, which the interop raises), the other is fine.
         Fresh(1);
         using var hold = new CancelFlag();
+        using var park = new Park();   // the first fit is parked holding the pool's only workspace, until its flag is set
         var first = Bg.Run(() => Ft8LibInterop.SubfeasFitSignal(re, im, tones, dt, freq, hold.Pointer));
-        WaitForLeased(1); // the first fit holds the pool's only workspace
+        WaitForLeased(1);
         var refused = () => Ft8LibInterop.SubfeasFitSignal(re, im, tones, dt, freq);
         refused.Should().Throw<InvalidOperationException>("the pool is at its bound with none idle: refuse rather than allocate past it");
         Pool().Refusals.Should().Be(1);
@@ -322,7 +325,9 @@ public sealed class SubfeasNativeSpeedTests
         Fresh(1);
         (int rc, float[] shat) = Ft8LibInterop.SubfeasFitSignal(re, im, j.Tones, j.Dt, j.Freq);
         rc.Should().Be(0);
-        Hash(shat).Should().Be(GoldenApplies ? row.Hash : reference);
+        // FIT-COST (shim 20260086): the fit is no longer bit-identical to the base build, so the x64 golden (row.Hash, recorded on 2b39cf18) cannot be asserted here any more; this compares with the
+        // in-process single-thread reference taken above, as the rest of this class does. (Before FIT-COST: Hash(shat).Should().Be(GoldenApplies ? row.Hash : reference).)
+        Hash(shat).Should().Be(reference);
     }
 
     [Fact(DisplayName = "8.7: a shutdown while a fit holds a lease frees that workspace as it returns, never under the fit")]
@@ -331,6 +336,7 @@ public sealed class SubfeasNativeSpeedTests
         Fresh(1);
         (float[] re, float[] im, byte[] tones, float dt, float freq) = OneRealSignal();
         using var flag = new CancelFlag();
+        using var park = new Park();   // the fit is parked holding its lease
         var t = Bg.Run(() => Ft8LibInterop.SubfeasFitSignal(re, im, tones, dt, freq, flag.Pointer));
         WaitForLeased(1);
 
@@ -351,8 +357,17 @@ public sealed class SubfeasNativeSpeedTests
     /// <summary>A clean pool at the given bound: idle workspaces from earlier tests are freed first, counters reset.</summary>
     private static void Fresh(int bound)
     {
+        Ft8LibInterop.SubfeasSetTestPark(false);
         Ft8LibInterop.SubfeasPoolShutdown();
         Ft8LibInterop.SubfeasPoolConfigure(bound);
+    }
+
+    /// <summary>Turns the native park seam on for its lifetime (a fit that has leased a workspace waits until released or cancelled); always turned off again.</summary>
+    private sealed class Park : IDisposable
+    {
+        public Park() => Ft8LibInterop.SubfeasSetTestPark(true);
+        public void Release() => Ft8LibInterop.SubfeasSetTestPark(false);
+        public void Dispose() => Release();
     }
 
     /// <summary>Blocks until the pool reports at least <paramref name="count"/> leased workspaces (a fit is in flight), instead of sleeping a guessed time.</summary>
