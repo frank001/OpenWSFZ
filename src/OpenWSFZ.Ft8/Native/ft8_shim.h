@@ -890,6 +890,10 @@ extern "C" {
  *              (time_sub, freq_sub). THIN drops a candidate when an already kept, higher-scoring candidate lies within 6.25 Hz and 0.16 s, before the cap (ftz_find_candidates; the vendored
  *              ftx_find_candidates is untouched). FINE makes the search grid 4 x 4: time by the hop, frequency by zero-padding the 2-symbol window (monitor_config_t.window_len, 0 = nfft = unchanged).
  *              An invalid thin or osr value returns FTZ_ERR_PARAM. Every default is off; the classic decoder is bit-identical.
+ *   20260085 - REMOVE-CLASSIC (v1.3): the classic decoder's native entry points are removed: ft8_decode_all and its helpers (spectrogram
+ *              suppression, GFSK synthesis), the per-pass / candidate / LLR / SNR-term / AP-kind / CQ-AP getters, ft8_set_ap_bits, ft8_set_cq_ap
+ *              and the classic coherent-fallback API (ft8_coherent_fallback_*). Lean output is unchanged. Kept: the lean engine, the encoder,
+ *              the hash-table state and counters, the OSD gate settings and diagnostics tier A reads, the probe/test exports, refine, subfeas.
  *   20260084 - QSO-AP (lean only): ftz_params_t grows to version 8 (FTZ_FLAG_QSO_AP 256, ap_mycall[4], ap_hiscall[4]; a caller built against version 7 reads the flag as off) and ftz_stats_t to 672 bytes
  *              (n_qso_attempts, n_qso_decodes, n_qso_mismatch, qso_ap_wall_us, qso_ap_cpu_us; total_cpu_us includes it). With the flag, every lean round (0, 1 to 3 and ftz_xc_round) makes ONE EXTRA
  *              attempt per candidate that failed tier A and has no CRC-valid tier-B output, before CQ-AP: the CQ-AP core (normalise, then force at 1.01 x the largest other |LLR|, BP only) with payload
@@ -897,7 +901,7 @@ extern "C" {
  *              probe outcomes FTZ_PO_QSO_OK 16 / FTZ_PO_QSO_FAIL 17; two test exports (ft8_qso_ap_pattern, ft8_qso_ap_probe_llrs). Flag off: every row, counter and probe row is as in 20260083.
  *              The classic decoder and every classic export are untouched.
 */
-#define FT8_SHIM_VERSION 20260084
+#define FT8_SHIM_VERSION 20260085
 
 /* One decoded FT8 message. sizeof(FT8Result) == 48. */
 typedef struct
@@ -916,68 +920,9 @@ typedef struct
  */
 int ft8_lib_version_check(void);
 
-/*
- * ft8_decode_all — decode all FT8 signals from a 15-second PCM buffer.
- *
- * Parameters:
- *   pcm         — float32 samples, 12 kHz mono, normalised to [-1, 1]
- *   pcm_len     — must be 180 000 (15 s × 12 000 Hz)
- *   results     — caller-allocated array of FT8Result; receives the decoded messages
- *   max_results — size of the results array; at most this many messages are written
- *
- * Returns: number of unique messages written to results (0..max_results).
- *          Returns -1 if pcm_len != 180 000.
- *          Returns -2 if an access violation or other SEH fault occurs
- *          inside the decode pipeline (MSVC / Windows builds only).  The
- *          managed layer should treat -2 as a recoverable skip: log the
- *          event and return empty results for that cycle.  Non-MSVC builds
- *          (Linux / macOS) do not trap SEH faults and will SIGSEGV instead.
- */
-int ft8_decode_all(
-    const float* pcm,
-    int          pcm_len,
-    FT8Result*   results,
-    int          max_results
-);
 
-/*
- * ft8_get_last_pass_counts — return per-pass new-decode counts from the
- * most recent ft8_decode_all call on this thread.
- *
- * Parameters:
- *   out_counts — caller-allocated array; receives one int per pass executed
- *   capacity   — size of out_counts; must be ≥ K_MAX_PASSES for full data
- *
- * Returns: number of passes actually executed (≤ capacity).
- *          out_counts[i] = number of new (non-duplicate) decodes in pass i.
- *
- * Thread-safe: stored in thread-local storage; concurrent callers on
- * different threads do not interfere.
- */
-int ft8_get_last_pass_counts(int* out_counts, int capacity);
 
-/*
- * ft8_get_max_passes — return the number of decode passes executed per
- * ft8_decode_all call (compile-time constant K_MAX_PASSES).
- *
- * The managed loader verifies this matches its own MaxDecodePasses constant
- * at initialisation time, detecting K_MAX_PASSES / MaxDecodePasses drift
- * before any decode call is attempted.
- */
-int ft8_get_max_passes(void);
 
-/*
- * ft8_get_last_noise_floor_db — return the histogram-median waterfall noise
- * floor (dB) computed during the most recent ft8_decode_all call on this thread.
- *
- * Value is (median_uint8 * 0.5) − 120.0, matching the noise_floor_db used in
- * the SNR formula: SNR = signal_db − noise_floor_db − 26.5.
- *
- * Thread-safe: stored in thread-local storage; must be called on the same
- * thread that called ft8_decode_all (same constraint as ft8_get_last_pass_counts).
- * Returns 0.0f if ft8_decode_all has not yet been called on this thread.
- */
-float ft8_get_last_noise_floor_db(void);
 
 /*
  * ft8_get_hash_table_reject_count — return the process-lifetime count of Type 4
@@ -1032,73 +977,8 @@ int ft8_get_h12_by_code(int* displaying, int* ambiguous, int* divergent,
  */
 int ft8_get_h12_unresolved_by_code(int* counts, int capacity, int* out_of_range);
 
-/*
- * ft8_get_last_candidate_counts — return per-pass candidate counts from the
- * most recent ft8_decode_all call on this thread.
- *
- * out_counts[i] = number of candidates returned by ftx_find_candidates() in
- * pass i, BEFORE any LDPC decode attempt.  Compare with ft8_get_last_pass_counts
- * (which counts successful decodes) to distinguish candidate-generation failure
- * from LDPC convergence failure.
- *
- * Parameters and threading contract identical to ft8_get_last_pass_counts.
- */
-int ft8_get_last_candidate_counts(int* out_counts, int capacity);
 
-/*
- * ft8_get_last_llr_stats — return per-pass LLR statistics from the most recent
- * ft8_decode_all call on this thread (redesigned at shim 20260020).
- *
- * out_mean_abs[i]        — post-normalisation mean abs(LLR) across all
- *                          LDPC-failing candidates in pass i.  0.0f if none.
- * out_prenorm_variance[i]— pre-normalisation variance of the raw log174 array,
- *                          averaged across LDPC-failing candidates in pass i.
- *                          A small value (near 0) indicates near-zero bit confidence
- *                          and cannot be rescued by normalisation — the confirmed
- *                          root cause of D-001 equal-SNR co-channel failures.
- *                          0.0f if no candidates failed in that pass.
- * out_fail_count[i]      — count of LDPC-failing candidates in pass i.
- * capacity               — size of all three output arrays; ≥ K_MAX_PASSES.
- *
- * Returns: number of passes actually executed (≤ capacity).
- * Threading contract: identical to ft8_get_last_pass_counts.
- */
-int ft8_get_last_llr_stats(
-    float* out_mean_abs,
-    float* out_prenorm_variance,
-    int*   out_fail_count,
-    int    capacity);
 
-/*
- * ft8_get_last_snr_terms — return the two terms of the per-signal SNR
- * formula for every decode returned by the most recent ft8_decode_all call
- * on THIS thread (Amendment 2, corrected by Amendment 3, shim 20260045).
- *
- *   snr = signal_db - local_noise_db - 26.5f      (ft8_shim.c:1474)
- *
- * out_signal_db[i] / out_local_noise_db[i] correspond to results[i] from
- * that same call -- INDEX-ALIGNED, same order (AC-N3, the count contract:
- * this function's own return value must equal ft8_decode_all's own return
- * value for the same call).
- *
- * Either out pointer may be NULL to request only the other array. If BOTH
- * are NULL, the function writes nothing and returns the count it would
- * have written (Amendment 3 correction 4(c)).
- * Writes at most `capacity` entries; returns the number written.
- * Returns -1 if capacity < 0.
- *
- * Read-only diagnostic getter: no production call site anywhere calls this
- * function; it is reachable only from test code and QA harnesses, exactly
- * like ft8_get_last_pass_counts / ft8_get_last_candidate_counts /
- * ft8_get_last_llr_stats.
- *
- * Threading: same contract as ft8_get_last_pass_counts -- must be called
- * from the thread that called ft8_decode_all.
- */
-int ft8_get_last_snr_terms(
-    float* out_signal_db,
-    float* out_local_noise_db,
-    int    capacity);
 
 /*
  * ft8_set_diagnostics_enabled -- sub-feas-speed-redesign M2. Per-thread (thread-local) switch:
@@ -1109,57 +989,9 @@ int ft8_get_last_snr_terms(
  */
 void ft8_set_diagnostics_enabled(int enabled);
 
-/*
- * ft8_set_ap_bits — supply known AP bit constraints for the next decode cycle
- * (H6 directed AP decode, shim 20260020).
- *
- * Call before ft8_decode_all.  The AP bits are applied only during pass 0
- * (the primary pass); pass 1 (spectrogram-suppressed) always uses the
- * waterfall-derived LLRs unchanged.
- *
- * Parameters:
- *   mycall_bits      — 28-bit packed mycall (MSB first, one bit per bit position
- *                      in the FT8 77-bit payload).  log174[0..27] are overridden.
- *   num_mycall_bits  — number of valid bits in mycall_bits (0..28).
- *                      Pass 0 to disable AP constraints entirely (default state).
- *   hiscall_bits     — 28-bit packed hiscall.  log174[28..55] are overridden.
- *   num_hiscall_bits — number of valid bits in hiscall_bits (0..28).
- *
- * Bits are packed MSB-first in each byte: bit 0 is the MSB of mycall_bits[0],
- * bit 7 is the LSB of mycall_bits[0], bit 8 is the MSB of mycall_bits[1], etc.
- * This matches the pack_callsign() convention in ft8_lib/ft8/message.c.
- *
- * Thread-safe when called from the same thread that calls ft8_decode_all
- * (the C# caller serialises these calls — no mutex needed).
- */
-void ft8_set_ap_bits(
-    const uint8_t* mycall_bits,  int num_mycall_bits,
-    const uint8_t* hiscall_bits, int num_hiscall_bits);
 
-/*
- * ft8_set_cq_ap — cq-ap (shim 20260072): per-thread (thread-local) switch for the CQ a-priori attempt of the NEXT
- * ft8_decode_all calls on the CALLING thread. Non-zero = on; 0 = off (the default, and the decoder as it was). Set it on the
- * decoding thread right before every ft8_decode_all, exactly like ft8_set_ap_bits (the managed caller does), and reset it
- * afterwards where the thread is reused. With the flag ON, a candidate whose normal attempt (QSO-AP included) failed gets one
- * more attempt: payload bits 0-28 and 74-76 forced to the encoding of "CQ", BP only (OSD is never run on it), forced LLRs
- * written after normalisation at 1.01 x the largest |LLR| of the normalised non-forced entries.
- */
-void ft8_set_cq_ap(int enabled);
 
-/*
- * ft8_get_last_ap_kinds — apKind of every decode of the most recent ft8_decode_all on THIS thread (0 = none, 1 = cq),
- * index-aligned with results[] from that call (same count contract as ft8_get_last_snr_terms). Writes at most `capacity`
- * entries and returns the number written; out_kinds may be NULL (count only). Returns -1 if capacity < 0.
- * FT8Result itself is unchanged (48 bytes).
- */
-int ft8_get_last_ap_kinds(uint8_t* out_kinds, int capacity);
 
-/*
- * ft8_get_last_cq_ap_stats — the CQ-AP counters of the most recent ft8_decode_all on THIS thread (reset at its top):
- * attempts (candidates the CQ-AP path was tried on), decodes (CQ-AP decodes that reached results[]) and osd_entries (entries into
- * OSD from the CQ-AP path: 0 in production by construction). Any pointer may be NULL.
- */
-void ft8_get_last_cq_ap_stats(int* out_attempts, int* out_decodes, int* out_osd_entries);
 
 /*
  * ft8_cq_ap_pattern — TEST export. Fills out_force174 (174 bytes) with the CQ-AP forcing pattern: 0 = position not forced,
@@ -1644,14 +1476,6 @@ typedef struct
     uint8_t a91[12];        /* payload + CRC as ftx_ldpc_decode_llrs packs it (the first 10 bytes are the 77-bit payload) */
 } FT8CohFallbackResult;
 
-/* One anchor. flags: FT8_COH_FLAG_*. out_llr174 (may be NULL) receives the raw V3 LLRs iff C3 ran.
- * Returns 0; -1 bad arguments or pcm_len; -2 an access violation was contained (MSVC); -3 out of memory. */
-int ft8_coherent_fallback_at(
-    const float* pcm, int pcm_len,
-    double freq_hz, double time_offset_s,
-    int flags,
-    FT8CohFallbackResult* res,
-    float* out_llr174);
 
 /* sizeof == 96. Counts and times of one ft8_coherent_fallback_cycle call (the spec's R12' log line: eligible, attempted, crcOk,
  * f1bComputed, gated, published, abandoned, elapsedMs). */
@@ -1693,15 +1517,6 @@ typedef struct
     FT8CohFallbackResult r;
 } FT8CohFallbackRow;
 
-/* Applies the fallback to every eligible candidate of the LAST ft8_decode_all call on the calling thread (R2): the candidates
- * ftx_find_candidates returned in any pass that no pass decoded, each lattice position once. Pass the SAME pcm. Candidate
- * order is the decode's (pass 0 then pass 1, score order). Default order is output-first (see FT8_COH_FLAG_GATE_FIRST). rows (may be NULL) receives up to rows_cap rows. Returns the number
- * of rows written; -1 bad arguments; -2 contained access violation; -3 out of memory. With no ft8_decode_all call on this
- * thread (or one that failed) the list is empty: 0 rows, all counts 0. */
-int ft8_coherent_fallback_cycle(
-    const float* pcm, int pcm_len, int flags,
-    FT8CohFallbackCycleStats* stats,
-    FT8CohFallbackRow* rows, int rows_cap);
 
 /* ── COH-FALLBACK Stage 2 (shim 20260068): the product entry points ───────────────────────────────────────────────────────── */
 
@@ -1729,61 +1544,15 @@ typedef struct
                                   * 1 = C1, 2 = J2, 3 = J3, 4 = N1, -1 = the walk ran and found nothing. Meaningful for attempted rows. */
 } FT8CohFallbackOut;
 
-/* Bytes needed by ft8_coherent_fallback_snapshot. */
-int ft8_coherent_fallback_snapshot_size(void);
 
-/* Copies the candidate list and decoded payloads retained by the LAST ft8_decode_all call ON THE CALLING THREAD into buf (cap >= the
- * size). Returns the size, or -1. Call it on the thread that ran ft8_decode_all, with no other call in between. */
-int ft8_coherent_fallback_snapshot(void* buf, int cap);
 
 /* COH-MULTISET (20260071): the one defined bit of ft8_coherent_fallback_run's flags (and of ft8_coherent_fallback_ctx_set_flags): try C1, J2, J3, N1 where V3 fails. */
 #define FT8_COH_RUN_MULTISET  1
 
-/* The product cycle (see the version-20260068 history entry). flags: 0 or FT8_COH_RUN_MULTISET (any other bit is refused, -1). budget_ms < 0: no deadline; otherwise the
- * deadline is the call's start + budget_ms, checked before each eligible candidate. cancel (may be NULL): a candidate is not started
- * once *cancel != 0. stats: FT8CohFallbackCycleStats (n_published is left 0: publication is the caller's, R6''). out receives one row
- * per eligible candidate up to out_cap (size it to the snapshot's candidate count). Returns the number of rows written; -1 bad
- * arguments; -2 contained access violation; -3 out of memory. Thread-safe with respect to other fallback runs and to the decode (it
- * touches no shared state). */
-int ft8_coherent_fallback_run(
-    const float* pcm, int pcm_len, const void* snapshot, int snapshot_len, int flags, double budget_ms,
-    const volatile int32_t* cancel,
-    FT8CohFallbackCycleStats* stats, FT8CohFallbackOut* out, int out_cap);
 
-/* Decodes a 77-bit payload (10 bytes) to message text through the ordinary message decode, against the session hash table (which
- * a standard-message decode may add callsigns to, as any decode does). text_out needs at least 36 bytes. Returns 0, -1 bad arguments,
- * -2 the message did not decode, -3 contained access violation. NOT thread-safe against ft8_decode_all: the caller must hold the
- * decode gate and run no other decode at the same time. */
-int ft8_coherent_fallback_unpack(const uint8_t* payload, char* text_out, int cap);
 
-/* ── COH-FALLBACK step 4 (shim 20260069): the per-candidate exports for the parallel cycle ──────────────────────────────────── */
 
-/* Lists the eligible candidates of a snapshot (not decoded, each lattice position once), in candidate order: cand_index[e] is the
- * snapshot index of eligible candidate e, out[e] the row for it, pre-filled as ABANDONED exactly as ft8_coherent_fallback_run starts
- * it. cap must be >= the snapshot's candidate count (the same sizing rule as _run); cand_index and out hold cap entries. stats receives
- * n_candidates, n_decoded, n_dup_position, n_eligible and n_rows (the rest 0). Returns the number of eligible candidates; -1 bad
- * arguments. Writes no shared state. */
-int ft8_coherent_fallback_plan(
-    const void* snapshot, int snapshot_len, int32_t* cand_index,
-    FT8CohFallbackOut* out, int cap, FT8CohFallbackCycleStats* stats);
 
-/* One scratch context for ft8_coherent_fallback_process: one per worker thread, never shared between threads. NULL when out of memory. */
-void* ft8_coherent_fallback_ctx_new(void);
-void  ft8_coherent_fallback_ctx_free(void* ctx);
-
-/* COH-MULTISET Stage 2 (20260071): sets the per-context flags (FT8_COH_RUN_MULTISET or 0) that ft8_coherent_fallback_process reads. A NEW context is
- * OFF. The context is long-lived on the managed side while the flag changes at run time, so the caller sets it before each cycle's _process
- * calls. Returns 0, or -1 for a NULL context or an unknown bit. Existing signatures are unchanged. */
-int ft8_coherent_fallback_ctx_set_flags(void* ctx, int flags);
-
-/* Runs ONE eligible candidate (snapshot index cand_index, as ft8_coherent_fallback_plan gave it) into *out and ADDS its counts and
- * times to *acc (n_attempted, n_edge, n_crc_ok, n_crc_new, n_f1b_computed, n_gated, estimate_ms, f1b_ms, c3_bp_ms). It does not check a
- * deadline: the caller decides whether to start a candidate. Returns 0; -1 bad arguments (also a decoded candidate); -2 contained
- * access violation (the context must then be freed, not reused). Thread-safe: it touches only ctx, *out, *acc and reads the snapshot
- * and PCM. */
-int ft8_coherent_fallback_process(
-    void* ctx, const float* pcm, int pcm_len, const void* snapshot, int snapshot_len, int cand_index,
-    FT8CohFallbackOut* out, FT8CohFallbackCycleStats* acc);
 
 /* ── COH-MULTISET Stage 1 (shim 20260071): the diagnostic export of the four further coherent bit-metric sets ──────────────────── */
 
@@ -1816,16 +1585,7 @@ typedef struct
     FT8CohSetOutcome sets[4];   /* C1, J2, J3, N1: computed for EVERY call whatever the walk does */
 } FT8CohSetsResult;
 
-/* One anchor, candidate convention as ft8_coherent_fallback_at. out_raw (may be NULL) receives 5 x 174 doubles: V3, C1, J2, J3, N1,
- * the raw values before the float cast and BP's normalisation. flags: FT8_COH_SETS_IDENTITY_GRAY or 0. Returns 0; -1 bad arguments;
- * -2 a contained access violation; -3 out of memory. Thread-safe (own context). */
-int ft8_coherent_fallback_sets_at(
-    const float* pcm, int pcm_len, double freq_hz, double time_offset_s, int flags,
-    FT8CohSetsResult* res, double* out_raw);
 
-/* The grouping of J2 (group_size 2) or J3 (3): first_k[g] the first data symbol index (0..57), n_syms[g] its length. cap must be >= 30.
- * Returns the number of groups; -1 for bad arguments or another group size. */
-int ft8_coherent_fallback_set_groups(int group_size, int32_t* first_k, int32_t* n_syms, int cap);
 
 
 #ifdef __cplusplus

@@ -123,7 +123,6 @@ public sealed class LeanEngineXcRoundManagedTests
     private static Ft8Decoder Build(ScriptedLean io, bool xc = true, ILogger<Ft8Decoder>? log = null, DecoderEffort effort = DecoderEffort.Normal)
     {
         var d = new Ft8Decoder(new FakeClock(T0), log, interop: io);
-        d.SetEngine(DecoderEngine.Lean);
         d.SetCrossCyclePrior(xc);
         d.SetCrossCyclePriorThreshold(TestThreshold);
         d.SetEffort(effort);

@@ -28,7 +28,6 @@ public sealed class LeanEngineTierBTests(ITestOutputHelper output) : IDisposable
     public void Dispose()
     {
         Ft8LibInterop.SetDecodeParams(10, 0.10f, 60);
-        Ft8LibInterop.SetCqApEnabled(false);
         Ft8LibInterop.LeanShutdown();
     }
 
@@ -122,44 +121,6 @@ public sealed class LeanEngineTierBTests(ITestOutputHelper output) : IDisposable
 
     // ── test 1: tier-B equality with the classic fallback's first run ───────────────────────────────────────────
 
-    [Fact(DisplayName = "FR-108: DR-2 2b test 1: on the Stage 2 weak-signal fixture the lean engine publishes, as tier B, the payload the classic fallback's first run publishes after the primary pass (CQ-AP off)")]
-    public void TierB_PublishesWhatTheClassicFallbackPublishes_OnTheOriginalAudio()
-    {
-        int exercised = 0;
-        foreach (int seed in WeakSeeds)
-        {
-            float[] pcm = SynthesiseWeak(WeakMessage, 1500.0, 0.55, WeakNoiseSigma, seed);
-            byte[] start = SaveHashState();
-
-            // classic: the ordinary decode (OSD refused, CQ-AP off), then the fallback's run on the same snapshot, multi-set on, no deadline
-            Ft8LibInterop.SetDecodeParams(10, 0.10f, -1);
-            Ft8LibInterop.SetCqApEnabled(false);
-            var ordinary = Ft8LibInterop.DecodeAll(pcm);
-            var snapshot = Ft8LibInterop.CohFallbackSnapshot();
-            var run = Ft8LibInterop.CohFallbackRun(pcm, snapshot, budgetMs: -1, multiSet: true, CancellationToken.None);
-            var selected = CoherentFallbackSelector.Select(run.Rows);
-            var classicFallbackTexts = selected.Select(r => Ft8LibInterop.CohFallbackUnpack(r.Payload)).OfType<string>().ToHashSet(StringComparer.Ordinal);
-            Ft8LibInterop.HashStateRestore(start);
-
-            if (Has(ordinary, WeakMessage)) continue;   // the ordinary decode got it on this platform: nothing for the fallback to recover
-            exercised++;
-            classicFallbackTexts.Should().Contain(WeakMessage, $"seed {seed}: the classic fallback recovers the message the ordinary decode missed");
-
-            var lean = Lean(pcm, threads: 2);
-            Ft8LibInterop.HashStateRestore(start);
-
-            lean.Stats.Error.Should().Be(LeanCycleStats.Ok);
-            var tierBTexts = lean.Results.Where((_, i) => lean.Tiers[i] == LeanTier.B).Select(r => r.Message.TrimEnd()).ToHashSet(StringComparer.Ordinal);
-            output.WriteLine($"seed {seed}: classic fallback published {classicFallbackTexts.Count}, lean tier B published {tierBTexts.Count} (eligible {lean.Stats.TierBEligible}, crc {lean.Stats.TierBCrcValid}, gated {lean.Stats.TierBGated})");
-            tierBTexts.Should().Contain(WeakMessage, $"seed {seed}: the lean engine's tier B recovers the same message");
-            classicFallbackTexts.Should().BeSubsetOf(Texts(lean.Results), $"seed {seed}: everything the classic first run publishes, the lean engine publishes");
-            lean.Stats.TierBPublished.Should().Be(tierBTexts.Count);
-            lean.Stats.TierBPublished.Should().BeLessThanOrEqualTo(lean.Stats.TierBGated);
-            lean.Results.Where((r, i) => lean.Tiers[i] == LeanTier.B).Should().OnlyContain(r => r.Snr <= 0 && r.Snr >= -30);
-        }
-        exercised.Should().BeGreaterThan(0, "at least one seeded cycle must have been missed by the ordinary decode, or the test proves nothing");
-    }
-
     // ── test 2: the gate ─────────────────────────────────────────────────────────────────────────────────────────
 
     [Fact(DisplayName = "FR-108: DR-2 2b test 2: a payload tier A decoded is not published again by tier B, no text appears twice, and the stage counts are consistent (published <= gated <= F1b computed <= CRC-valid <= attempted <= eligible)")]
@@ -188,41 +149,6 @@ public sealed class LeanEngineTierBTests(ITestOutputHelper output) : IDisposable
             s.Results.Should().Be(lean.Results.Length);
             (lean.Results.Count(r => r.ApKind == ApKind.Cq)).Should().Be(0, "CQ-AP is off in this run");
         }
-    }
-
-    [Fact(DisplayName = "FR-108: DR-2 2b test 2: F1b gate - every row the classic fallback publishes the lean engine publishes, and any row it marks GatedOut (CRC-valid, new, F1b above T1) it does not, over a sweep of noise levels")]
-    public void TierB_DoesNotPublish_WhatTheClassicGateRefuses()
-    {
-        int gatedOutSeen = 0, crcValidSeen = 0;
-        foreach (double sigma in new[] { 3.5, 4.0, 4.5, 5.0 })
-        {
-            foreach (int seed in new[] { 1, 2, 3, 4, 5, 6 })
-            {
-                float[] pcm = SynthesiseWeak(WeakMessage, 1500.0, 0.55, sigma, seed);
-                byte[] start = SaveHashState();
-
-                Ft8LibInterop.SetDecodeParams(10, 0.10f, -1);
-                Ft8LibInterop.SetCqApEnabled(false);
-                Ft8LibInterop.DecodeAll(pcm);
-                var run = Ft8LibInterop.CohFallbackRun(pcm, Ft8LibInterop.CohFallbackSnapshot(), budgetMs: -1, multiSet: true, CancellationToken.None);
-                var refused = run.Rows.Where(r => r.State == CohFallbackState.GatedOut).Select(r => Ft8LibInterop.CohFallbackUnpack(r.Payload)).OfType<string>().ToHashSet(StringComparer.Ordinal);
-                var published = CoherentFallbackSelector.Select(run.Rows).Select(r => Ft8LibInterop.CohFallbackUnpack(r.Payload)).OfType<string>().ToHashSet(StringComparer.Ordinal);
-                Ft8LibInterop.HashStateRestore(start);
-
-                var lean = Lean(pcm, threads: 2);
-                Ft8LibInterop.HashStateRestore(start);
-
-                crcValidSeen += lean.Stats.TierBCrcValid;
-                gatedOutSeen += refused.Count;
-                foreach (string text in refused.Except(published))
-                    Has(lean.Results, text).Should().BeFalse($"sigma {sigma} seed {seed}: a row the classic gate refuses (F1b above T1) is not published by the lean engine");
-                lean.Stats.TierBF1b.Should().BeGreaterThanOrEqualTo(lean.Stats.TierBGated);
-            }
-        }
-        output.WriteLine($"sweep: classic GatedOut payloads seen {gatedOutSeen}, lean CRC-valid tier-B outputs {crcValidSeen}");
-        crcValidSeen.Should().BeGreaterThan(0, "the sweep must produce CRC-valid tier-B outputs, or the gate is not exercised");
-        // gatedOutSeen is 0 on every noise level and interferer layout tried (2.5 to 6.0 sigma, eight interferer layouts): the rejecting side of the F1b gate
-        // is the same single comparison as the classic one and could not be reached with synthetic audio; the report says so.
     }
 
     [Fact(DisplayName = "FR-108: DR-2 2b test 2: one payload found at two lattice positions is published ONCE, from the first row whose estimate is not on a window edge")]
@@ -302,40 +228,6 @@ public sealed class LeanEngineTierBTests(ITestOutputHelper output) : IDisposable
     }
 
     // ── the order difference of the task's section 3 ──────────────────────────────────────────────────────────────
-
-    [Fact(DisplayName = "FR-108: DR-2 2b section 3: the lean order (tier A, tier B, CQ-AP) against the classic order (CQ-AP before the fallback): on the drifting-CQ and weak-signal fixtures the lean engine loses nothing the classic path decodes, and the payloads agree")]
-    public void LeanOrder_LosesNothingTheClassicOrderDecodes()
-    {
-        int cycles = 0, classicOnly = 0, leanOnly = 0, same = 0;
-        var cases = new List<float[]>();
-        for (int seed = 1000; seed < 1030; seed++) { cases.Add(SynthesiseDrifting(-20, seed, 6.0)); cases.Add(SynthesiseDrifting(-18, seed, 8.0)); }
-        foreach (int seed in WeakSeeds) cases.Add(SynthesiseWeak(WeakMessage, 1500.0, 0.55, WeakNoiseSigma, seed));
-        foreach (float[] pcm in cases)
-        {
-            byte[] start = SaveHashState();
-            Ft8LibInterop.SetDecodeParams(10, 0.10f, -1);          // OSD refused: the lean engine has none
-            Ft8LibInterop.SetCqApEnabled(true);
-            var ordinary = Ft8LibInterop.DecodeAll(pcm);
-            int primary = Ft8LibInterop.GetLastPassCounts(2)[0];
-            var snapshot = Ft8LibInterop.CohFallbackSnapshot();
-            var run = Ft8LibInterop.CohFallbackRun(pcm, snapshot, budgetMs: -1, multiSet: true, CancellationToken.None);
-            var classic = ordinary.Take(primary).Select(r => r.Message.TrimEnd())
-                .Concat(CoherentFallbackSelector.Select(run.Rows).Select(r => Ft8LibInterop.CohFallbackUnpack(r.Payload)).OfType<string>())
-                .ToHashSet(StringComparer.Ordinal);
-            Ft8LibInterop.SetCqApEnabled(false);
-            Ft8LibInterop.HashStateRestore(start);
-
-            var lean = Texts(Lean(pcm, threads: 2, cqAp: true).Results);
-            Ft8LibInterop.HashStateRestore(start);
-
-            cycles++;
-            if (lean.SetEquals(classic)) same++;
-            classicOnly += classic.Except(lean).Count();
-            leanOnly += lean.Except(classic).Count();
-        }
-        output.WriteLine($"{cycles} cycles: identical text sets {same}; texts only the classic order decodes {classicOnly}; texts only the lean order decodes {leanOnly}");
-        classicOnly.Should().Be(0, "the lean order loses nothing the classic order decodes on these fixtures");
-    }
 
     // ── test 4: order and determinism ────────────────────────────────────────────────────────────────────────────
 

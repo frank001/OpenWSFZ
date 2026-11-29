@@ -13,42 +13,7 @@ namespace OpenWSFZ.Ft8.Interop;
 /// </summary>
 internal interface IFt8NativeInterop
 {
-    /// <summary>
-    /// Number of decode passes executed per <see cref="DecodeAll"/> call.
-    /// Mirrors the native <c>K_MAX_PASSES</c> compile-time constant.
-    /// </summary>
-    int MaxDecodePasses { get; }
 
-    /// <summary>
-    /// Decode all FT8 signals from a 180 000-sample PCM buffer.
-    /// </summary>
-    /// <param name="pcm">12 kHz mono float32 PCM, normalised to [-1, 1].</param>
-    /// <returns>Array of decoded results (may be empty; never null).</returns>
-    /// <exception cref="NativeAccessViolationException">
-    /// Thrown when the native shim reports an access violation (return code -2).
-    /// </exception>
-    Ft8NativeResult[] DecodeAll(float[] pcm);
-
-    /// <summary>
-    /// Return per-pass new-decode counts from the most recent
-    /// <see cref="DecodeAll"/> call on this thread.
-    /// MUST be called on the same thread as <see cref="DecodeAll"/>.
-    /// </summary>
-    int[] GetLastPassCounts(int maxPasses);
-
-    /// <summary>
-    /// Return per-pass candidate counts (raw <c>ftx_find_candidates</c> output)
-    /// from the most recent <see cref="DecodeAll"/> call on this thread.
-    /// MUST be called on the same thread as <see cref="DecodeAll"/>.
-    /// </summary>
-    int[] GetLastCandidateCounts(int maxPasses);
-
-    /// <summary>
-    /// Return the histogram-median waterfall noise floor (dB) from the most
-    /// recent <see cref="DecodeAll"/> call on this thread.
-    /// MUST be called on the same thread as <see cref="DecodeAll"/>.
-    /// </summary>
-    float GetLastNoiseFloorDb();
 
     /// <summary>
     /// Return the process-lifetime count of Type 4 callsign announcements discarded because
@@ -92,41 +57,6 @@ internal interface IFt8NativeInterop
     /// information; see the native getter's own doc comment. Process-global, read-only.
     /// </summary>
     int GetH12SuppressedCount();
-
-    /// <summary>
-    /// Return per-pass LLR statistics for LDPC-failing candidates from the most
-    /// recent <see cref="DecodeAll"/> call on this thread (redesigned at shim 20260020).
-    /// <para>
-    /// <c>MeanAbs[i]</c> — post-normalisation mean abs(LLR) for pass <c>i</c>.
-    /// <c>PrenormVariance[i]</c> — pre-normalisation variance of raw log174 for pass <c>i</c>;
-    /// confirms D-001 root cause when small.
-    /// <c>FailCount[i]</c> — LDPC-failing candidate count for pass <c>i</c>.
-    /// </para>
-    /// MUST be called on the same thread as <see cref="DecodeAll"/>.
-    /// </summary>
-    (float[] MeanAbs, float[] PrenormVariance, int[] FailCount) GetLastLlrStats(int maxPasses);
-
-    /// <summary>
-    /// Supply known AP bit constraints for the next decode cycle (H6 directed AP decode,
-    /// shim 20260020).  Pass empty arrays to disable.
-    /// MUST be called on the same thread as <see cref="DecodeAll"/> or before it.
-    /// </summary>
-    void SetApBits(byte[] mycallBits, byte[] hiscallBits);
-
-    /// <summary>
-    /// CQ-AP (shim 20260072): sets the per-thread CQ a-priori flag of the NEXT <see cref="DecodeAll"/> calls on the calling thread
-    /// (<c>ft8_set_cq_ap</c>; thread-local, like <see cref="SetApBits"/>, so it is set on the decoding thread right before every
-    /// <see cref="DecodeAll"/> and cleared where the thread is reused). Default interface member (a no-op) so the many test fakes of this
-    /// interface need no change; the real adapter overrides it. Each decode it produces carries <see cref="Ft8NativeResult.ApKind"/>.
-    /// </summary>
-    void SetCqApEnabled(bool enabled) { }
-
-    /// <summary>
-    /// CQ-AP: the counters of the most recent <see cref="DecodeAll"/> on this thread (<c>ft8_get_last_cq_ap_stats</c>): CQ-AP attempts made,
-    /// CQ-AP decodes that reached the results, and OSD entries from the CQ-AP path (0 in production by construction). All 0 with the flag off.
-    /// MUST be called on the same thread as <see cref="DecodeAll"/>. Default interface member (all zero) for the same reason as <see cref="SetCqApEnabled"/>.
-    /// </summary>
-    (int Attempts, int Decodes, int OsdEntries) GetLastCqApStats() => (0, 0, 0);
 
     /// <summary>
     /// Update the three runtime-configurable OSD gate parameters (decoder-settings-page,
@@ -173,20 +103,6 @@ internal interface IFt8NativeInterop
     /// <param name="freqHz">Candidate grid frequency (Hz) — tone 0's frequency, unrefined.</param>
     /// <param name="timeOffsetS">Candidate grid time offset (s) from cycle start, unrefined.</param>
     float[] CoherentLlrAt(float[] pcm, float freqHz, float timeOffsetS);
-
-    /// <summary>
-    /// Return the two terms of the per-signal SNR formula for every decode
-    /// returned by the most recent <see cref="DecodeAll"/> call on this thread
-    /// (Amendment 2, corrected by Amendment 3, shim 20260045).
-    /// <para>
-    /// <c>snr = signal_db - local_noise_db - 26.5f</c>. <c>SignalDb[i]</c> /
-    /// <c>LocalNoiseDb[i]</c> correspond to the <c>i</c>-th result from that
-    /// same <see cref="DecodeAll"/> call — INDEX-ALIGNED, same order.
-    /// </para>
-    /// MUST be called on the same thread as <see cref="DecodeAll"/>.
-    /// </summary>
-    /// <param name="maxDecoded">Maximum number of decodes to query (array capacity).</param>
-    (float[] SignalDb, float[] LocalNoiseDb) GetLastSnrTerms(int maxDecoded);
 
     /// <summary>
     /// Encodes an FT8 message string to exactly 79 tone indices. Mirrors
@@ -281,44 +197,6 @@ internal interface IFt8NativeInterop
     /// decode-early-batch-panel: puts an image written by <see cref="HashStateSave"/> back. Default: no-op.
     /// </summary>
     void HashStateRestore(byte[] buffer) { }
-
-    /// <summary>
-    /// COH-FALLBACK Stage 2 (shim 20260068): snapshots the candidate list and decoded payloads retained by the last
-    /// <see cref="DecodeAll"/> on THIS thread. MUST be called on the thread that ran <see cref="DecodeAll"/>. Default: <c>null</c>
-    /// (a fake does not model the fallback).
-    /// </summary>
-    byte[]? CohFallbackSnapshot() => null;
-
-    /// <summary>
-    /// COH-FALLBACK step 4 (shim 20260069): the native side of the parallel fallback cycle (plan + one context per worker + one candidate
-    /// at a time). Default: <c>null</c> (a fake does not model the fallback, or overrides <see cref="CohFallbackRun"/> itself).
-    /// </summary>
-    ICohFallbackBackend? CohFallbackBackend => null;
-
-    /// <summary>
-    /// COH-FALLBACK step 4 (R15): runs the fallback over a snapshot on up to <paramref name="workers"/> threads and returns the rows in
-    /// candidate order, whatever the scheduling. <paramref name="budgetMs"/> &lt; 0 = no deadline. Candidates not started by the deadline
-    /// (or after <paramref name="ct"/> is cancelled) are counted abandoned, never queued; they are always a suffix of candidate order.
-    /// Default: runs <see cref="CohFallbackBackend"/> through <see cref="CohFallbackParallelRunner"/>, or <c>null</c> when there is none.
-    /// </summary>
-    CohFallbackRunResult? CohFallbackRun(float[] pcm, byte[] snapshot, double budgetMs, int workers, CancellationToken ct)
-        => CohFallbackBackend is { } backend ? CohFallbackParallelRunner.Run(backend, pcm, snapshot, budgetMs, workers, ct) : null;
-
-    /// <summary>
-    /// COH-MULTISET: as <see cref="CohFallbackRun(float[], byte[], double, int, CancellationToken)"/>, with the once-per-cycle <c>decoder.coherentFallbackMultiSet</c>
-    /// value. With <paramref name="multiSet"/> false it is EXACTLY the call above (same method, same arguments: a fake that overrides it keeps
-    /// working and the flag-off path is unchanged); with it true the runner sets the bit on every worker context before its first candidate.
-    /// </summary>
-    CohFallbackRunResult? CohFallbackRun(float[] pcm, byte[] snapshot, double budgetMs, int workers, bool multiSet, CancellationToken ct)
-        => multiSet
-            ? (CohFallbackBackend is { } backend ? CohFallbackParallelRunner.Run(backend, pcm, snapshot, budgetMs, workers, ct, multiSet: true) : null)
-            : CohFallbackRun(pcm, snapshot, budgetMs, workers, ct);
-
-    /// <summary>
-    /// COH-FALLBACK Stage 2: the message text of a payload through the ordinary message decode (touches the session hash table: no other
-    /// native decode may run at the same time), or <c>null</c>. Default: <c>null</c>.
-    /// </summary>
-    string? CohFallbackUnpack(byte[] payload) => null;
 
     /// <summary>osd-sign-fix (#215, shim 20260060): sets the OSD sign switch. Default: no-op (a fake does not model it).</summary>
     void SetOsdSignFix(int enabled) { }

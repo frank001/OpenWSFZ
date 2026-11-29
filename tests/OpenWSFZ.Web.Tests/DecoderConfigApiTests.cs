@@ -416,92 +416,6 @@ public sealed class DecoderConfigApiTests : IClassFixture<WebTestFactory>
         store.Current.Decoder!.Nhard40MigrationApplied.Should().BeFalse("the stored value wins; the client value is ignored");
     }
 
-    [Theory(DisplayName = "FR-082: A5: a POST body carrying subtractionOnMigrationApplied (either value) cannot change the stored marker")]
-    [InlineData(true,  false)]
-    [InlineData(false, true)]
-    public async Task PostConfig_BodyCarriesSubtractionMarker_StoredMarkerKept(bool stored, bool sent)
-    {
-        var store = _factory.Services.GetRequiredService<IConfigStore>();
-        await store.SaveAsync(new AppConfig() with
-        {
-            Decoder = new DecoderConfig(kMinScorePass2: 10, osdCorrThreshold: 0.10f, osdNhardMax: 40,
-                nhard40MigrationApplied: true, subtractionEnabled: true, subtractionMaxThreads: 0,
-                subtractionOnMigrationApplied: stored),
-        });
-        var storedNow = store.Current.Decoder!.SubtractionOnMigrationApplied;
-
-        var client = _factory.CreateClient();
-        var body = "{\"decoder\":{\"kMinScorePass2\":10,\"osdCorrThreshold\":0.10,\"osdNhardMax\":40,"
-                 + "\"subtractionOnMigrationApplied\":" + (sent ? "true" : "false") + "}}";
-        var resp = await client.PostAsync("/api/v1/config", new StringContent(body, Encoding.UTF8, "application/json"));
-
-        resp.StatusCode.Should().Be(HttpStatusCode.OK);
-        var loaded = await resp.Content.ReadFromJsonAsync(AppJsonContext.Default.AppConfig);
-        loaded!.Decoder!.SubtractionOnMigrationApplied.Should().Be(storedNow,
-            "the marker is server-owned: the stored value wins whatever the client sends");
-    }
-
-    [Fact(DisplayName = "FR-082: A4 (web): a POST that creates the decoder section and sets subtractionEnabled false stores the marker true")]
-    public async Task PostConfig_CreatesDecoderSectionWithSubtractionOff_MarkerTrue()
-    {
-        var store = _factory.Services.GetRequiredService<IConfigStore>();
-        await store.SaveAsync(new AppConfig() with { Decoder = null });
-        store.Current.Decoder.Should().BeNull("precondition: no decoder section");
-
-        var client = _factory.CreateClient();
-        const string body = """{"decoder":{"kMinScorePass2":10,"osdCorrThreshold":0.10,"osdNhardMax":40,"subtractionEnabled":false}}""";
-        var resp = await client.PostAsync("/api/v1/config", new StringContent(body, Encoding.UTF8, "application/json"));
-
-        resp.StatusCode.Should().Be(HttpStatusCode.OK);
-        store.Current.Decoder!.SubtractionEnabled.Should().BeFalse();
-        store.Current.Decoder.SubtractionOnMigrationApplied.Should().BeTrue(
-            "no migration is pending for a section created from nothing; otherwise the next restart turns the OFF back ON");
-    }
-
-    [Theory(DisplayName = "FR-109: DR-3 migration (e): a POST body carrying leanEngineMigrationApplied (either value) cannot set or clear the stored marker")]
-    [InlineData(true,  false)]
-    [InlineData(false, true)]
-    public async Task PostConfig_BodyCarriesLeanEngineMarker_StoredMarkerKept(bool stored, bool sent)
-    {
-        var store = _factory.Services.GetRequiredService<IConfigStore>();
-        await store.SaveAsync(new AppConfig() with
-        {
-            Decoder = new DecoderConfig(kMinScorePass2: 10, osdCorrThreshold: 0.10f, osdNhardMax: 40,
-                nhard40MigrationApplied: true, subtractionOnMigrationApplied: true, leanEngineMigrationApplied: stored),
-        });
-        var storedNow = store.Current.Decoder!.LeanEngineMigrationApplied;
-        storedNow.Should().Be(stored, "precondition");
-
-        var client = _factory.CreateClient();
-        var body = "{\"decoder\":{\"leanEngineMigrationApplied\":" + (sent ? "true" : "false") + "}}";
-        var resp = await client.PostAsync("/api/v1/config", new StringContent(body, Encoding.UTF8, "application/json"));
-
-        resp.StatusCode.Should().Be(HttpStatusCode.OK);
-        var loaded = await resp.Content.ReadFromJsonAsync(AppJsonContext.Default.AppConfig);
-        loaded!.Decoder!.LeanEngineMigrationApplied.Should().Be(storedNow, "the marker is server-owned: the stored value wins whatever the client sends");
-        store.Current.Decoder!.LeanEngineMigrationApplied.Should().Be(storedNow);
-    }
-
-    [Fact(DisplayName = "FR-109: DR-3: a POST that creates the decoder section stores the marker true, and an engine 'classic' sent with it is kept (a deliberate choice)")]
-    public async Task PostConfig_CreatesDecoderSection_MarkerTrue_ClassicKept()
-    {
-        var store = _factory.Services.GetRequiredService<IConfigStore>();
-        await store.SaveAsync(new AppConfig() with { Decoder = null });
-
-        var client = _factory.CreateClient();
-        const string body = """{"decoder":{"kMinScorePass2":10,"osdCorrThreshold":0.10,"osdNhardMax":40,"engine":"classic"}}""";
-        var resp = await client.PostAsync("/api/v1/config", new StringContent(body, Encoding.UTF8, "application/json"));
-
-        resp.StatusCode.Should().Be(HttpStatusCode.OK);
-        store.Current.Decoder!.LeanEngineMigrationApplied.Should().BeTrue("no migration is pending for a section created from nothing");
-        store.Current.Decoder.Engine.Should().Be("classic");
-
-        // put the shared fixture back to the defaults for the tests that follow
-        await PostDecoder(client, "{\"engine\":\"lean\"}");
-    }
-
-    // ── Operator threads setting (FR-108): decoder.threads, engine, effort ─────────────────────────────────────
-
     private static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
 
     private static async Task<DecoderConfig> PostDecoder(HttpClient client, string decoderJson)
@@ -543,29 +457,75 @@ public sealed class DecoderConfigApiTests : IClassFixture<WebTestFactory>
         auto.ResolveThreads(4).Should().Be(4);
     }
 
-    [Fact(DisplayName = "FR-108: operator threads setting: engine, effort and threads round-trip through the API, and the POST is an overlay (a body without threads keeps the stored value)")]
-    public async Task PostConfig_EngineEffortThreads_RoundTrip_AndOverlayKeepsThreads()
+    [Fact(DisplayName = "FR-108: operator threads setting: effort and threads round-trip through the API, and the POST is an overlay (a body without threads keeps the stored value)")]
+    public async Task PostConfig_EffortThreads_RoundTrip_AndOverlayKeepsThreads()
     {
         var client = _factory.CreateClient();
-        var set = await PostDecoder(client, "{\"engine\":\"lean\",\"effort\":\"fast\",\"threads\":6}");
-        set.Engine.Should().Be("lean");
+        var set = await PostDecoder(client, "{\"effort\":\"fast\",\"threads\":6}");
         set.Effort.Should().Be("fast");
         set.Threads.Should().Be(6);
 
-        // a body that carries only another decoder key leaves all three as stored (HK-035)
-        var other = await PostDecoder(client, "{\"earlyDecodeCutSeconds\":2.5}");
-        other.Engine.Should().Be("lean");
+        // a body that carries only another decoder key leaves both as stored (HK-035)
+        var other = await PostDecoder(client, "{\"cqApEnabled\":true}");
         other.Effort.Should().Be("fast");
         other.Threads.Should().Be(6);
 
         // an unknown word is kept as written and reads as the default
-        var unknown = await PostDecoder(client, "{\"engine\":\"turbo\",\"effort\":\"warp\"}");
-        unknown.Engine.Should().Be("turbo");
-        unknown.GetEngineKind().Should().Be(DecoderEngine.Lean, "an unrecognised word reads as the default, lean");
+        var unknown = await PostDecoder(client, "{\"effort\":\"warp\"}");
         unknown.Effort.Should().Be("warp");
         unknown.GetEffortKind().Should().Be(DecoderEffort.Normal);
 
         // put the shared fixture back to the defaults for the tests that follow
-        await PostDecoder(client, "{\"engine\":\"lean\",\"effort\":\"normal\",\"threads\":0}");
+        await PostDecoder(client, "{\"effort\":\"normal\",\"threads\":0,\"cqApEnabled\":false}");
+    }
+
+    /// <summary>REMOVE-CLASSIC: every decoder key the change removed, as an older client (or an old config file) may still send it.</summary>
+    private static readonly string[] RemovedKeys =
+    [
+        "engine", "leanEngineMigrationApplied",
+        "subtractionEnabled", "subtractionOnMigrationApplied", "subtractionMaxThreads",
+        "decodingDepth",
+        "coherentFallbackEnabled", "coherentFallbackMultiSet",
+        "lateSubtractionRound",
+        "earlyDecodeEnabled", "earlyDecodeCutSeconds",
+    ];
+
+    [Fact(DisplayName = "FR-109: REMOVE-CLASSIC: a POST holding engine \"classic\" and every other removed key is ignored: the response and the stored file carry none of them, and the kept keys in the body are applied (HK-035, the POST is an overlay)")]
+    public async Task PostConfig_RemovedKeys_AreIgnoredAndNotStored()
+    {
+        var store = _factory.Services.GetRequiredService<IConfigStore>();
+        var client = _factory.CreateClient();
+
+        // the posted keys take sentinel-style values the old code would have validated or acted on
+        var removed = string.Join(",", RemovedKeys.Select(k => k switch
+        {
+            "engine" => "\"engine\":\"classic\"",
+            "decodingDepth" => "\"decodingDepth\":\"Normal\"",
+            "earlyDecodeCutSeconds" => "\"earlyDecodeCutSeconds\":99",
+            "subtractionMaxThreads" => "\"subtractionMaxThreads\":99",
+            _ => $"\"{k}\":false",
+        }));
+        var resp = await client.PostAsync("/api/v1/config", Json("{\"decoder\":{\"kMinScorePass2\":13," + removed + "}}"));
+        resp.StatusCode.Should().Be(HttpStatusCode.OK, "a removed key is ignored, never an error");
+
+        // the response body: the kept key applied, no removed key present
+        var responseJson = await resp.Content.ReadAsStringAsync();
+        using (var doc = JsonDocument.Parse(responseJson))
+        {
+            var decoder = doc.RootElement.GetProperty("decoder");
+            decoder.GetProperty("kMinScorePass2").GetInt32().Should().Be(13);
+            foreach (var key in RemovedKeys)
+                decoder.TryGetProperty(key, out _).Should().BeFalse($"the response must not carry '{key}'");
+        }
+
+        // the stored configuration: the kept key applied; serialising what is stored gives no removed key
+        store.Current.Decoder!.KMinScorePass2.Should().Be(13);
+        var storedJson = JsonSerializer.Serialize(store.Current.Decoder, AppJsonContext.Default.DecoderConfig);
+        using var stored = JsonDocument.Parse(storedJson);
+        foreach (var key in RemovedKeys)
+            stored.RootElement.TryGetProperty(key, out _).Should().BeFalse($"the store must not hold '{key}'");
+
+        // the shared fixture back to the default for the tests that follow
+        await PostDecoder(client, "{\"kMinScorePass2\":10}");
     }
 }

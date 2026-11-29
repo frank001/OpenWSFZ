@@ -121,7 +121,6 @@ public sealed class LeanEngineQsoApManagedTests
     private static Ft8Decoder Build(ScriptedLean io, ILogger<Ft8Decoder>? log = null)
     {
         var d = new Ft8Decoder(new FakeClock(T0), log, interop: io);
-        d.SetEngine(DecoderEngine.Lean);
         d.SetCrossCyclePrior(true);
         d.SetCrossCyclePriorThreshold(TestThreshold);
         return d;

@@ -25,7 +25,7 @@ public sealed class CoherentFallbackResidualUngatedConfigTests
     private static bool Effective(JsonConfigStore store) => (store.Current.Decoder ?? new DecoderConfig()).CoherentFallbackResidualUngated;
 
     // Both markers true so no migration rewrites the decoder section: the file under test is read as written.
-    private const string MarkersOnly = "\"nhard40MigrationApplied\":true,\"subtractionOnMigrationApplied\":true";
+    private const string MarkersOnly = "\"nhard40MigrationApplied\":true";
 
     [Fact(DisplayName = "FR-101: COH-GATE-G R-F4: the code default is true, an absent key reads true, an explicit false stays false, explicit values are read, the wire name is camelCase")]
     public void CodeDefault_IsTrue_AbsentKeyReadsTrue()
