@@ -17,7 +17,7 @@ namespace OpenWSFZ.Ft8.Tests;
 /// </para>
 /// </summary>
 [Trait("Category", "Integration")]
-public sealed class CqApNativeTests(ITestOutputHelper output)
+public sealed class CqApNativeTests
 {
     private const string CqMessage    = "CQ Q1ABC JO22";
     private const string NonCqMessage = "Q1ABC Q2DEF JO22";
@@ -69,35 +69,6 @@ public sealed class CqApNativeTests(ITestOutputHelper output)
         }
         return Ft8Decoder.NormalisePcm(pcm, PcmTargetRms);
     }
-
-    private static bool Has(Ft8NativeResult[] results, string message)
-        => results.Any(r => r.Message.TrimEnd() == message);
-
-    /// <summary>One native decode with the flag as given, restoring it to off afterwards. Same thread throughout.</summary>
-    private static (Ft8NativeResult[] Results, (int Attempts, int Decodes, int OsdEntries) Stats, byte[] Snapshot) Decode(float[] pcm, bool cqAp)
-    {
-        Ft8LibInterop.SetCqApEnabled(cqAp);
-        try
-        {
-            var results = Ft8LibInterop.DecodeAll(pcm);
-            var stats = Ft8LibInterop.GetLastCqApStats();
-            return (results, stats, Ft8LibInterop.CohFallbackSnapshot());
-        }
-        finally
-        {
-            Ft8LibInterop.SetCqApEnabled(false);
-        }
-    }
-
-    /// <summary>Resets the thread's native per-call counters (a decode of silence) so a following probe read starts from zero.</summary>
-    private static void ResetCounters()
-    {
-        Ft8LibInterop.SetCqApEnabled(false);
-        Ft8LibInterop.DecodeAll(new float[CycleSamples]);
-    }
-
-    private static string Describe(Ft8NativeResult[] r)
-        => string.Join(" | ", r.Select(x => $"{x.Message.TrimEnd()}@{x.FreqHz}/{x.Dt:F2}/{x.Snr}/{x.ApKind}"));
 
     // ── D1: the bits ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -193,194 +164,10 @@ public sealed class CqApNativeTests(ITestOutputHelper output)
 
     // ── D4: BP only, with a counter that can count ───────────────────────────────────────────────────────────────
 
-    [Fact(DisplayName = "FR-103: CQ-AP D4: across noise cycles in which the OSD would have been reachable (BP fails on every CQ-AP attempt) the CQ-AP OSD counter reads 0")]
-    public void OsdCounter_ReadsZero_OnTheProductionPath()
-    {
-        int attempts = 0;
-        for (int seed = 0; seed < 12; seed++)
-        {
-            var (_, stats, _) = Decode(Synthesise(null, -20, 7000 + seed), cqAp: true);
-            attempts += stats.Attempts;
-            stats.OsdEntries.Should().Be(0, $"seed {seed}: the CQ-AP attempt is belief propagation only");
-        }
-        attempts.Should().BeGreaterThan(100, "BP failed on a large number of CQ-AP attempts, so the OSD WAS reachable and was not taken");
-    }
-
-    [Fact(DisplayName = "FR-103: CQ-AP D4: the OSD counter can count - a test copy that does enter the OSD reads > 0, and the BP-only call leaves it at 0")]
-    public void OsdCounter_CanCount()
-    {
-        var rng = new Random(99);
-        var noiseLlr = new float[CodewordBits];
-        for (int i = 0; i < CodewordBits; i++) noiseLlr[i] = (float)((rng.NextDouble() * 2.0 - 1.0) * 3.0);
-
-        ResetCounters();
-        var bpOnly = Ft8LibInterop.CqApProbeLlrs(noiseLlr, maxIters: 20, allowOsd: false, flipSign: false);
-        bpOnly.Decoded.Should().BeFalse("noise does not decode");
-        bpOnly.LdpcErrors.Should().BeGreaterThan(0, "BP failed, which is where the OSD would be entered");
-        Ft8LibInterop.GetLastCqApStats().OsdEntries.Should().Be(0, "the BP-only call never enters the OSD");
-
-        Ft8LibInterop.CqApProbeLlrs(noiseLlr, maxIters: 20, allowOsd: true, flipSign: false);
-        Ft8LibInterop.GetLastCqApStats().OsdEntries.Should().BeGreaterThan(0, "the sensitivity hook that does enter the OSD is counted");
-        ResetCounters();
-    }
-
     // ── D3: extra, never instead; placement ──────────────────────────────────────────────────────────────────────
-
-    [Fact(DisplayName = "FR-103: CQ-AP D3: a candidate the normal attempt decodes is never counted as a CQ-AP attempt, and a decode the normal attempt makes is unchanged with the flag on")]
-    public void NeverInstead_NormalDecodesAreUnchanged_AndNotCountedAsAttempts()
-    {
-        foreach (string message in new[] { NonCqMessage, CqMessage })
-        {
-            var pcm = Synthesise(message, -8, 31, BaseHz);
-
-            var off = Decode(pcm, cqAp: false);
-            var on = Decode(pcm, cqAp: true);
-
-            Has(off.Results, message).Should().BeTrue($"a clean {message} decodes normally");
-            Describe(on.Results).Should().Be(Describe(off.Results), "with the flag on every decode the normal attempt makes is identical (text, frequency, dt, SNR) and untagged");
-            on.Results.Should().OnlyContain(r => r.ApKind == ApKind.None, "nothing here needed the CQ attempt");
-            on.Stats.Decodes.Should().Be(0);
-
-            // The candidate counts are thread-local to the most recent native call: read them straight after the ON call (nothing decoded in between).
-            on = Decode(pcm, cqAp: true);
-            int candidates = Ft8LibInterop.GetLastCandidateCounts(Ft8LibInterop.MaxDecodePasses).Sum();
-            on.Stats.Attempts.Should().BeLessThan(candidates, "at least the candidate the normal attempt decoded was not attempted again");
-            on.Stats.Attempts.Should().BeLessThanOrEqualTo(candidates - on.Results.Length, "every decode is a candidate the normal attempt succeeded on, and none of those is a CQ-AP attempt");
-        }
-    }
-
-    [Fact(DisplayName = "FR-103: CQ-AP D3: a CQ-AP decode is a decode for the coherent fallback (its candidate is no longer eligible) and is published once even when two candidates decode to it")]
-    public void Placement_CqApDecode_ClearsFallbackEligibility_AndGoesThroughDedup()
-    {
-        int exercised = 0, doubled = 0;
-        for (int seed = 2000; seed < 2060; seed++)
-        {
-            // Two weak copies of the same CQ at different frequencies: the same payload can be decoded twice in one call.
-            var pcm = Synthesise(CqMessage, -20, seed, 1000.0, 2000.0);
-            var off = Decode(pcm, cqAp: false);
-            var on = Decode(pcm, cqAp: true);
-
-            // The cross-pass dedup keys on the payload: the same message decoded from two candidates (two frequencies) is published once.
-            on.Results.Count(r => r.Message.TrimEnd() == CqMessage).Should().BeLessThanOrEqualTo(1, "the cross-pass dedup applies to a CQ-AP decode exactly as to any other");
-
-            int cq = on.Results.Count(r => r.ApKind == ApKind.Cq);
-            if (cq == 0) continue;
-            exercised++;
-
-            int eligibleOff = Ft8LibInterop.CohFallbackMakePlan(off.Snapshot).Rows.Count;
-            int eligibleOn = Ft8LibInterop.CohFallbackMakePlan(on.Snapshot).Rows.Count;
-            (eligibleOff - eligibleOn).Should().BeGreaterThanOrEqualTo(cq,
-                $"seed {seed}: each CQ-AP decode marks its candidate decoded before the continue branch, so the coherent fallback does not retry it");
-            if (eligibleOff - eligibleOn >= 2) doubled++;
-        }
-        exercised.Should().BeGreaterThan(0, "at least one seeded cycle must have been decoded by the CQ attempt, or the test proves nothing");
-        output.WriteLine($"cycles decoded by CQ-AP: {exercised}; of those, with two candidates cleared (the dedup path): {doubled}");
-    }
 
     // ── D2: OFF is today's decoder ───────────────────────────────────────────────────────────────────────────────
 
-    [Fact(DisplayName = "FR-103: CQ-AP D2: with the flag off nothing is counted, every decode is untagged, and a thread that ran with the flag on is back to the old behaviour once it is set off")]
-    public void FlagOff_CountsNothing_TagsNothing()
-    {
-        var pcm = Synthesise(CqMessage, -20, 1003, BaseHz);
-
-        var on = Decode(pcm, cqAp: true);
-        on.Stats.Attempts.Should().BeGreaterThan(0);
-
-        var off = Decode(pcm, cqAp: false);
-        off.Stats.Should().Be((0, 0, 0), "flag off: no attempt, no decode, no OSD entry");
-        off.Results.Should().NotContain(r => r.ApKind != ApKind.None);
-
-        // The default, on a fresh decode with no setter call at all, is off.
-        Ft8LibInterop.DecodeAll(pcm).Should().NotContain(r => r.ApKind != ApKind.None);
-        Ft8LibInterop.GetLastCqApStats().Should().Be((0, 0, 0));
-    }
-
-    [Fact(DisplayName = "FR-103: CQ-AP D2: QSO-AP active: the flag changes nothing about a decode the QSO-AP attempt makes, and the QSO-AP path itself is not the CQ path")]
-    public void QsoAp_IsUnchanged_ByTheFlag()
-    {
-        byte[] mycall = Ft8CallsignPacker.Pack28("Q1ABC");
-        byte[] hiscall = Ft8CallsignPacker.Pack28("Q2DEF");
-        var pcm = Synthesise(NonCqMessage, -8, 77, BaseHz);
-
-        Ft8LibInterop.SetApBits(mycall, hiscall);
-        try
-        {
-            var off = Decode(pcm, cqAp: false);
-            var on = Decode(pcm, cqAp: true);
-            Has(off.Results, NonCqMessage).Should().BeTrue();
-            Describe(on.Results).Should().Be(Describe(off.Results), "QSO-AP active, flag on: the QSO-AP decode is identical");
-            on.Results.Should().OnlyContain(r => r.ApKind == ApKind.None);
-        }
-        finally
-        {
-            Ft8LibInterop.SetApBits([], []);
-        }
-    }
-
     // ── D10: synthetic audio ─────────────────────────────────────────────────────────────────────────────────────
 
-    [Fact(DisplayName = "FR-103: CQ-AP D10(a): near threshold, ON decodes more of a weak 'CQ Q1ABC JO22' than OFF, every extra one tagged cq (SNR chosen from a short sweep, -20 dB in 2500 Hz)")]
-    public void WeakCq_ON_DecodesMoreThanOFF_AndTagsThem()
-    {
-        const int cycles = 60;
-        int off = 0, on = 0, cqTagged = 0, offMissedOnGot = 0;
-        for (int seed = 1000; seed < 1000 + cycles; seed++)
-        {
-            var pcm = Synthesise(CqMessage, -20, seed, BaseHz);
-            var r0 = Decode(pcm, cqAp: false);
-            var r1 = Decode(pcm, cqAp: true);
-            bool offGot = Has(r0.Results, CqMessage), onGot = Has(r1.Results, CqMessage);
-            if (offGot) off++;
-            if (onGot) on++;
-            if (!offGot && onGot)
-            {
-                offMissedOnGot++;
-                r1.Results.Single(r => r.Message.TrimEnd() == CqMessage).ApKind.Should().Be(ApKind.Cq, $"seed {seed}: a decode the normal attempt missed is the CQ attempt's");
-            }
-            foreach (var r in r1.Results.Where(x => x.ApKind == ApKind.Cq))
-            {
-                cqTagged++;
-                r.Message.TrimEnd().Should().StartWith("CQ ", "a CQ-AP decode is a CQ");
-            }
-            if (offGot) onGot.Should().BeTrue($"seed {seed}: the CQ attempt only adds, a decode OFF makes ON makes too");
-        }
-        output.WriteLine($"-20 dB, {cycles} cycles: OFF {off}  ON {on}  tagged {cqTagged}  OFF-missed-ON-got {offMissedOnGot}");
-        offMissedOnGot.Should().BeGreaterThan(0, "at least one cycle OFF fails and ON decodes");
-        on.Should().BeGreaterThan(off, "ON decodes more than OFF");
-    }
-
-    [Fact(DisplayName = "FR-103: CQ-AP D10(b): a non-CQ 'Q1ABC Q2DEF JO22' is never decoded with apKind cq (flag on, from just decodable to well below threshold)")]
-    public void NonCq_IsNeverTaggedCq()
-    {
-        int decodedNormally = 0, cqTagged = 0;
-        foreach (double snr in new[] { -18.0, -20.0, -22.0, -24.0 })
-        {
-            for (int seed = 3000; seed < 3020; seed++)
-            {
-                var (results, _, _) = Decode(Synthesise(NonCqMessage, snr, seed, BaseHz), cqAp: true);
-                cqTagged += results.Count(r => r.ApKind == ApKind.Cq);
-                if (Has(results, NonCqMessage)) decodedNormally++;
-            }
-        }
-        output.WriteLine($"non-CQ: decoded normally in {decodedNormally} of 80 cycles; cq-tagged {cqTagged}");
-        cqTagged.Should().Be(0, "with the CQ bits forced, a message that is not a CQ cannot come out of the CQ attempt");
-        decodedNormally.Should().BeGreaterThan(0, "the fixture is decodable by the normal attempt in some cycles, so this is not a vacuous check");
-    }
-
-    [Fact(DisplayName = "FR-103: CQ-AP D10(c): noise-only audio gives 0 cq decodes over 240 cycles with the flag on (and the attempt really ran)")]
-    public void NoiseOnly_GivesNoCqDecodes()
-    {
-        const int cycles = 240;
-        int cqTagged = 0, attempts = 0;
-        for (int seed = 0; seed < cycles; seed++)
-        {
-            var (results, stats, _) = Decode(Synthesise(null, -20, 5000 + seed), cqAp: true);
-            cqTagged += results.Count(r => r.ApKind == ApKind.Cq);
-            attempts += stats.Attempts;
-        }
-        output.WriteLine($"noise only, {cycles} cycles: attempts {attempts}, cq decodes {cqTagged}");
-        attempts.Should().BeGreaterThan(cycles, "the CQ attempt was exercised on many failed candidates");
-        cqTagged.Should().Be(0);
-    }
 }

@@ -68,11 +68,6 @@ public static class WebApp
     /// initial WebSocket <c>status</c> event (callers pass <c>() =&gt; captureManager.GetLossSnapshot()</c>).
     /// Defaults to <c>null</c> → both reported as 0.
     /// </param>
-    /// <param name="thirdPassProvider">
-    /// Live provider for the decoding depth in use and the third pass's counters (third-pass-deep, #240), surfaced as
-    /// <see cref="DaemonStatus.ThirdPass"/> on <c>GET /api/v1/status</c> (callers pass <c>() =&gt; ft8Decoder.GetThirdPassStatus()</c>).
-    /// Defaults to <c>null</c> → the field is omitted (null).
-    /// </param>
     /// <param name="appScope">
     /// App-instance scope GUID to tag every WebSocket connection accepted through this
     /// instance's <c>/api/v1/ws</c> endpoint (N6). Pass this when a bus that broadcasts
@@ -123,8 +118,7 @@ public static class WebApp
         Func<int>?                                           hashTableRejectCountProvider = null,
         Func<long>?                                          cycleArchiveDroppedCyclesProvider = null,
         Guid?                                                appScope                    = null,
-        Func<CaptureLossSnapshot>?                           captureLossProvider         = null,
-        Func<ThirdPassStatus>?                               thirdPassProvider           = null)
+        Func<CaptureLossSnapshot>?                           captureLossProvider         = null)
     {
         // S1: unique scope ID for this WebApp instance, used to tag every WebSocket
         // connection accepted through this app's /api/v1/ws endpoint.  AbortAll(scope)
@@ -374,7 +368,6 @@ public static class WebApp
                 CycleArchiveDroppedCycles: cycleArchiveDroppedCyclesProvider?.Invoke() ?? 0,
                 CaptureOverrunCount: captureLoss.OverrunCount,
                 CaptureChannelDroppedChunks: captureLoss.ChannelDroppedChunks,
-                ThirdPass:           thirdPassProvider?.Invoke(),
                 DataFlowing:         captureHealthSnapshot.DataFlowing,
                 LastChunkAgeMs:      dataFlowMonitor?.LastChunkAgeMs,
                 WatchdogRestartCount: captureHealthMonitor?.WatchdogRestartCount ?? 0,
@@ -545,10 +538,6 @@ public static class WebApp
                         Nhard40MigrationApplied = store.Current.Decoder?.Nhard40MigrationApplied ?? true,
                         // OSD-FIX R4 (2026-10-09): same rule for the 40 -> 24 marker; server-owned.
                         Nhard24MigrationApplied = store.Current.Decoder?.Nhard24MigrationApplied ?? true,
-                        // Same rule for the subtraction default-ON marker (v0.54): server-owned.
-                        SubtractionOnMigrationApplied = store.Current.Decoder?.SubtractionOnMigrationApplied ?? true,
-                        // DR-3: same rule for the classic -> lean engine marker; server-owned.
-                        LeanEngineMigrationApplied = store.Current.Decoder?.LeanEngineMigrationApplied ?? true,
                     },
                 };
             }
@@ -588,20 +577,6 @@ public static class WebApp
                     sanitisedDecoder = sanitisedDecoder with { OsdNhardMax = clamped };
                 }
 
-                // sub-feas-speed-redesign A4: subtractionMaxThreads 0 = auto; any other value is clamped to
-                // [1, ProcessorCount] with a warning, like the other decoder values here.
-                {
-                    int effective = SubtractionThreads.Resolve(
-                        decoderIn.SubtractionMaxThreads, Environment.ProcessorCount, out bool threadsClamped);
-                    if (threadsClamped)
-                    {
-                        configApiLogger.LogWarning(
-                            "Decoder: subtractionMaxThreads {Original} out of range [1, {Max}] — clamped to {Clamped}.",
-                            decoderIn.SubtractionMaxThreads, Math.Max(1, Environment.ProcessorCount), effective);
-                        sanitisedDecoder = sanitisedDecoder with { SubtractionMaxThreads = effective };
-                    }
-                }
-
                 // Operator threads setting: decoder.threads (the lean engine's worker count): 0 is automatic and is kept; any other value outside [1, 16]
                 // is clamped with a warning, like the values above (a negative value becomes 1, never automatic). The clamped value is stored.
                 if (decoderIn.Threads != DecoderConfig.AutoThreads
@@ -612,23 +587,6 @@ public static class WebApp
                         "Decoder: threads {Original} out of range [{Min}, {Max}] — clamped to {Clamped}.",
                         decoderIn.Threads, DecoderConfig.MinThreads, DecoderConfig.MaxThreads, clamped);
                     sanitisedDecoder = sanitisedDecoder with { Threads = clamped };
-                }
-
-                // decode-early-batch-panel (FR-083): earlyDecodeCutSeconds is clamped to [0.5, 3.0] like the other
-                // decoder values (a non-finite value becomes the default).
-                if (double.IsNaN(decoderIn.EarlyDecodeCutSeconds) || double.IsInfinity(decoderIn.EarlyDecodeCutSeconds)
-                    || decoderIn.EarlyDecodeCutSeconds < DecoderConfig.MinEarlyDecodeCutSeconds
-                    || decoderIn.EarlyDecodeCutSeconds > DecoderConfig.MaxEarlyDecodeCutSeconds)
-                {
-                    double clamped = double.IsFinite(decoderIn.EarlyDecodeCutSeconds)
-                        ? Math.Clamp(decoderIn.EarlyDecodeCutSeconds,
-                            DecoderConfig.MinEarlyDecodeCutSeconds, DecoderConfig.MaxEarlyDecodeCutSeconds)
-                        : DecoderConfig.DefaultEarlyDecodeCutSeconds;
-                    configApiLogger.LogWarning(
-                        "Decoder: earlyDecodeCutSeconds {Original} out of range [{Min}, {Max}] — clamped to {Clamped}.",
-                        decoderIn.EarlyDecodeCutSeconds, DecoderConfig.MinEarlyDecodeCutSeconds,
-                        DecoderConfig.MaxEarlyDecodeCutSeconds, clamped);
-                    sanitisedDecoder = sanitisedDecoder with { EarlyDecodeCutSeconds = clamped };
                 }
 
                 if (!ReferenceEquals(sanitisedDecoder, decoderIn))

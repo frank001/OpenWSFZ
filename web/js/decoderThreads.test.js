@@ -1,7 +1,7 @@
 /**
  * Operator threads setting (FR-108): the Settings page's controls for decoder.threads (1 to 16 explicit; 0 or absent = automatic = min(logical processors, 16)),
- * decoder.engine (classic | lean) and decoder.effort (normal | fast). The pure helpers (decoderThreads.js) are imported; settings.js touches the DOM at import,
- * so, like coherentFallbackDefault.test.js, it is read as text for the wiring checks (payload, pre-fill, dirty snapshot, reset).
+ * and decoder.effort (normal | fast). The pure helpers (decoderThreads.js) are imported; settings.js touches the DOM at import,
+ * so it is read as text for the wiring checks (payload, pre-fill, dirty snapshot, reset).
  *
  * Run with: node --test web/js/decoderThreads.test.js  (or: node --test web/js/*.test.js)
  */
@@ -11,17 +11,16 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
-  decoderEngineShown, decoderEffortShown, decoderThreadsPayload,
+  decoderEffortShown, decoderThreadsPayload,
   decoderThreadsLoaded, decoderThreadsAutoHint, decoderChoicePayload, autoThreadsValue,
-  DEFAULT_ENGINE, DEFAULT_EFFORT, AUTO_THREADS, FALLBACK_SHOWN_THREADS, MIN_THREADS, MAX_THREADS,
+  DEFAULT_EFFORT, AUTO_THREADS, FALLBACK_SHOWN_THREADS, MIN_THREADS, MAX_THREADS,
 } from './decoderThreads.js';
 
 const here     = dirname(fileURLToPath(import.meta.url));
 const settings = readFileSync(join(here, 'settings.js'), 'utf8');
 const html     = readFileSync(join(here, '..', 'settings.html'), 'utf8');
 
-test('the defaults are the code defaults: lean, normal, automatic threads (0), range 1 to 16, fallback display 2', () => {
-  assert.equal(DEFAULT_ENGINE, 'lean');
+test('the defaults are the code defaults: normal effort, automatic threads (0), range 1 to 16, fallback display 2', () => {
   assert.equal(DEFAULT_EFFORT, 'normal');
   assert.equal(AUTO_THREADS, 0);
   assert.equal(FALLBACK_SHOWN_THREADS, 2);
@@ -30,21 +29,12 @@ test('the defaults are the code defaults: lean, normal, automatic threads (0), r
 });
 
 test('an absent key shows the defaults; a stored value is shown as stored', () => {
-  assert.equal(decoderEngineShown(undefined), 'lean', 'DR-3: lean is the default');
-  assert.equal(decoderEngineShown(null), 'lean');
-  assert.equal(decoderEngineShown('lean'), 'lean');
-  assert.equal(decoderEngineShown('classic'), 'classic');
   assert.equal(decoderEffortShown(undefined), 'normal');
   assert.equal(decoderEffortShown('fast'), 'fast');
   assert.equal(decoderEffortShown('normal'), 'normal');
 });
 
 test('an unknown stored word shows the default (the daemon reads it as the default too); case and white space are ignored as the daemon ignores them', () => {
-  assert.equal(decoderEngineShown('turbo'), 'lean');
-  assert.equal(decoderEngineShown(''), 'lean');
-  assert.equal(decoderEngineShown(' LEAN '), 'lean');
-  assert.equal(decoderEngineShown(' Classic '), 'classic');
-  assert.equal(decoderEngineShown('classical'), 'lean');
   assert.equal(decoderEffortShown('warp'), 'normal');
   assert.equal(decoderEffortShown(' Fast '), 'fast');
   assert.equal(decoderEffortShown(42), 'normal');
@@ -92,37 +82,37 @@ test('the Automatic hint names the logical processors, the thread count and the 
   assert.equal(decoderThreadsAutoHint(64), 'Automatic: this PC has 64 logical processors, so 16 threads (maximum 16).');
 });
 
-test('engine and effort: a changed select posts its choice; an unchanged one posts the stored word, or nothing when none was stored', () => {
-  assert.equal(decoderChoicePayload('classic', 'lean', null), 'classic', 'a changed select posts its choice');
-  assert.equal(decoderChoicePayload('lean', 'lean', null), undefined, 'never stored: an untouched save posts no engine');
-  assert.equal(decoderChoicePayload('classic', 'classic', 'classic'), 'classic', 'stored: sent back as stored');
-  assert.equal(decoderChoicePayload('lean', 'lean', 'Bogus'), 'Bogus', 'an unknown stored word is kept');
-  assert.equal(JSON.stringify({ engine: undefined, effort: undefined, threads: 0 }), '{"threads":0}', 'undefined is dropped from the body');
+test('effort: a changed select posts its choice; an unchanged one posts the stored word, or nothing when none was stored', () => {
+  assert.equal(decoderChoicePayload('fast', 'normal', null), 'fast', 'a changed select posts its choice');
+  assert.equal(decoderChoicePayload('normal', 'normal', null), undefined, 'never stored: an untouched save posts no effort');
+  assert.equal(decoderChoicePayload('fast', 'fast', 'fast'), 'fast', 'stored: sent back as stored');
+  assert.equal(decoderChoicePayload('normal', 'normal', 'Bogus'), 'Bogus', 'an unknown stored word is kept');
+  assert.equal(JSON.stringify({ effort: undefined, threads: 0 }), '{"threads":0}', 'undefined is dropped from the body');
 });
 
-test('the three controls exist in the Advanced Decoder Settings block, with the 1 to 16 range on the number input', () => {
+test('the two controls exist in the Advanced Decoder Settings block, with the 1 to 16 range on the number input', () => {
   const block = html.slice(html.indexOf('id="advanced-decoder-settings"'));
-  assert.match(block, /<select id="decoder-engine"/);
+  assert.doesNotMatch(html, /id="decoder-engine"/, 'REMOVE-CLASSIC: there is no engine select');
+  assert.doesNotMatch(html, /id="decoder-early-/, 'REMOVE-CLASSIC: no early-decode controls');
+  assert.doesNotMatch(html, /id="decoder-coherent-fallback"/, 'REMOVE-CLASSIC: no coherent-fallback checkbox');
   assert.match(block, /<select id="decoder-effort"/);
   assert.match(block, /<input[^>]*id="decoder-threads"[^>]*min="1"[^>]*max="16"[^>]*step="1"/s);
   assert.match(block, /id="decoder-threads-auto"/, 'the Automatic hint');
   assert.ok(block.indexOf('id="decoder-threads"') < block.indexOf('id="decoder-reset"'), 'they sit above the reset button');
 });
 
-test('the payload carries engine, effort and threads, and so does the dirty-state snapshot', () => {
+test('the payload carries effort and threads, and so does the dirty-state snapshot', () => {
   assert.match(settings, /threads:\s*decoderThreadsPayload\(decoderThreads\.value, _decoderThreadsAuto\)/, 'the save payload');
-  assert.match(settings, /engine:\s*decoderChoicePayload\(decoderEngine\.value, _decoderEngineShown, _decoderEngineLoadedRaw\)/, 'the save payload: engine');
+  assert.doesNotMatch(settings, /decoderEngine|engine:/, 'REMOVE-CLASSIC: settings.js posts and snapshots no engine');
   assert.match(settings, /effort:\s*decoderChoicePayload\(decoderEffort\.value, _decoderEffortShown, _decoderEffortLoadedRaw\)/, 'the save payload: effort');
   assert.match(settings, /threads:\s*\(_decoderThreadsAuto \? 'auto:' : 'set:'\) \+ decoderThreads\.value,/, 'the snapshot: threads (a change of mode alone makes the page dirty)');
-  assert.match(settings, /engine:\s+decoderEngine\.value,/, 'the snapshot: engine');
   assert.match(settings, /effort:\s+decoderEffort\.value,/, 'the snapshot: effort');
 });
 
-test('the pre-fill resolves the stored value (never replacing it with a default via ||) and the engine and effort words', () => {
+test('the pre-fill resolves the stored value (never replacing it with a default via ||) and the effort word', () => {
   assert.match(settings, /decoderThreadsLoaded\(dec\.threads, _hostProcessorCount\)/);
   assert.match(settings, /decoderThreads\.value\s*=\s*String\(threadsLoaded\.value\)/);
   assert.doesNotMatch(settings, /dec\.threads\s*\|\|/);
-  assert.match(settings, /decoderEngineShown\(_decoderEngineLoadedRaw\)/);
   assert.match(settings, /decoderEffortShown\(_decoderEffortLoadedRaw\)/);
 });
 
@@ -131,10 +121,9 @@ test('touched vs loaded: only an input event on the field clears the automatic f
   assert.match(settings, /_decoderThreadsAuto = threadsLoaded\.auto;/);
 });
 
-test('"Reset to defaults" restores lean, normal and automatic threads (not 2)', () => {
+test('"Reset to defaults" restores normal effort and automatic threads (not 2)', () => {
   const reset = settings.slice(settings.indexOf("decoderReset.addEventListener('click'"));
   const body = reset.slice(0, reset.indexOf('});'));
-  assert.match(body, /decoderEngine\.value\s*=\s*'lean'/);
   assert.match(body, /decoderEffort\.value\s*=\s*'normal'/);
   assert.match(body, /_decoderThreadsAuto = true;/);
   assert.doesNotMatch(body, /decoderThreads\.value\s*=\s*'2'/);
@@ -148,7 +137,7 @@ test('the host processor count comes from the daemon status (not the browser) an
   assert.match(html, /id="decoder-threads-host"/);
 });
 
-test('the help text says what more threads do, gives the measurement once with its limits, the memory cost, automatic, lean-only, the maximum and the default', () => {
+test('the help text says what more threads do, gives the measurement once with its limits, the memory cost, automatic, the maximum and the default', () => {
   const at = html.indexOf('id="decoder-threads"');
   const hint = html.slice(at, at + 2800);
   assert.match(hint, /sooner/i);
@@ -163,20 +152,13 @@ test('the help text says what more threads do, gives the measurement once with i
   assert.match(hint, /32 MB/);
   assert.match(hint, /0\.5 GB/);
   assert.match(hint, /Automatic uses every logical processor up to 16\. Lower it if this PC also runs other programs\./);
-  assert.match(hint, /only when the lean engine is selected/i);
   assert.match(hint, /maximum is 16/i);
   assert.match(hint, /Default:\s*automatic/);
   assert.equal((html.match(/16-processor test PC/g) ?? []).length, 1, 'the measurement is given once');
 });
 
-test('the engine and effort help say what they are, that lean is the default, and that effort applies to lean only', () => {
-  const eng = html.slice(html.indexOf('id="decoder-engine"'), html.indexOf('id="decoder-effort"'));
-  assert.match(eng, /classic/);
-  assert.match(eng, /lean/);
-  assert.doesNotMatch(eng, /off by default/i, 'DR-3: lean is no longer off by default');
-  assert.match(eng, /Default:\s*lean/);
+test('the effort help says what it is and what the default is', () => {
   const eff = html.slice(html.indexOf('id="decoder-effort"'), html.indexOf('id="decoder-threads"'));
-  assert.match(eff, /only when the lean engine is selected/i);
   assert.match(eff, /fast/);
   assert.match(eff, /Default:\s*normal/);
 });

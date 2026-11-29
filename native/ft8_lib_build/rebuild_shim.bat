@@ -176,14 +176,7 @@ echo === Linking libft8.dll ===
 link /DLL ^
   /OUT:"%FT8_ROOT%\native\ft8_lib_build\libft8.dll" ^
   /EXPORT:ft8_lib_version_check ^
-  /EXPORT:ft8_decode_all ^
-  /EXPORT:ft8_get_last_pass_counts ^
-  /EXPORT:ft8_get_max_passes ^
-  /EXPORT:ft8_get_last_noise_floor_db ^
   /EXPORT:ft8_encode_message ^
-  /EXPORT:ft8_get_last_candidate_counts ^
-  /EXPORT:ft8_get_last_llr_stats ^
-  /EXPORT:ft8_set_ap_bits ^
   /EXPORT:ft8_set_diagnostics_enabled ^
   /EXPORT:ft8_set_decode_params ^
   /EXPORT:ft8_set_osd_sign_fix ^
@@ -194,7 +187,6 @@ link /DLL ^
   /EXPORT:ft8_extract_llrs_at ^
   /EXPORT:ft8_coherent_llr_at ^
   /EXPORT:ft8_ldpc_decode_llrs ^
-  /EXPORT:ft8_get_last_snr_terms ^
   /EXPORT:ft8_get_h12_displaying_count ^
   /EXPORT:ft8_get_h12_ambiguous_count ^
   /EXPORT:ft8_get_h12_divergent_count ^
@@ -208,23 +200,7 @@ link /DLL ^
   /EXPORT:ft8_subfeas_pool_get_stats ^
   /EXPORT:ft8_hash_state_size ^
   /EXPORT:ft8_hash_state_save ^
-  /EXPORT:ft8_coherent_fallback_at ^
-  /EXPORT:ft8_coherent_fallback_cycle ^
-  /EXPORT:ft8_coherent_fallback_snapshot_size ^
-  /EXPORT:ft8_coherent_fallback_snapshot ^
-  /EXPORT:ft8_coherent_fallback_run ^
-  /EXPORT:ft8_coherent_fallback_unpack ^
-  /EXPORT:ft8_coherent_fallback_plan ^
-  /EXPORT:ft8_coherent_fallback_ctx_new ^
-  /EXPORT:ft8_coherent_fallback_ctx_free ^
-  /EXPORT:ft8_coherent_fallback_ctx_set_flags ^
-  /EXPORT:ft8_coherent_fallback_process ^
-  /EXPORT:ft8_coherent_fallback_sets_at ^
-  /EXPORT:ft8_coherent_fallback_set_groups ^
   /EXPORT:ft8_hash_state_restore ^
-  /EXPORT:ft8_set_cq_ap ^
-  /EXPORT:ft8_get_last_ap_kinds ^
-  /EXPORT:ft8_get_last_cq_ap_stats ^
   /EXPORT:ft8_cq_ap_pattern ^
   /EXPORT:ft8_cq_ap_probe_llrs ^
   /EXPORT:ft8_qso_ap_pattern ^

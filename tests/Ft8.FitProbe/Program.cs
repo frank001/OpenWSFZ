@@ -91,7 +91,7 @@ internal static class Probe
             firstNorm ??= norm;
             string label = Path.GetFileName(wav);
 
-            Ft8NativeResult[] pass0 = interop.DecodeAll(norm);
+            Ft8NativeResult[] pass0 = interop.DecodeLeanCycle(norm, new LeanCycleParams(1, false, null, 0)).Results;
             string outcome = OutcomeHash(pass0);
 
             (float[] re, float[] im) = interop.SubfeasComputeAnalytic(norm);
@@ -170,7 +170,7 @@ internal static class Probe
             float[] norm = Ft8Decoder.NormalisePcm(ReadWav(wav), TargetRms);
 
             var sw = Stopwatch.StartNew();
-            Ft8NativeResult[] pass0 = interop.DecodeAll(norm);
+            Ft8NativeResult[] pass0 = interop.DecodeLeanCycle(norm, new LeanCycleParams(1, false, null, 0)).Results;
             long p0ms = sw.ElapsedMilliseconds;
 
             sw.Restart();
@@ -201,7 +201,7 @@ internal static class Probe
             float[] residual = (float[])norm.Clone();
             foreach (float[] s in shats) for (int k = 0; k < PcmLen; k++) residual[k] -= s[k];
             sw.Restart();
-            Ft8NativeResult[] res = interop.DecodeAll(residual);
+            Ft8NativeResult[] res = interop.DecodeLeanCycle(residual, new LeanCycleParams(1, false, null, 0)).Results;
             long resMs = sw.ElapsedMilliseconds;
 
             Console.WriteLine(

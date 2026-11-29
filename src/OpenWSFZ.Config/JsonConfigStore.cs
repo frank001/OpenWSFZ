@@ -82,10 +82,8 @@ public sealed class JsonConfigStore : IConfigStore
             {
                 Decoder = createdDecoder with
                 {
-                    Nhard40MigrationApplied       = true,
-                    Nhard24MigrationApplied       = true,
-                    SubtractionOnMigrationApplied = true,
-                    LeanEngineMigrationApplied    = true,
+                    Nhard40MigrationApplied = true,
+                    Nhard24MigrationApplied = true,
                 },
             };
 
@@ -146,6 +144,59 @@ public sealed class JsonConfigStore : IConfigStore
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// REMOVE-CLASSIC: the <c>decoder</c> keys the classic decoder owned and that no longer exist, as they were spelled in the config file. A key found in a stored
+    /// file is ignored, named once in the start-up log and not written again by the next save.
+    /// </summary>
+    internal static readonly IReadOnlyList<string> RemovedDecoderKeys =
+    [
+        "engine", "leanEngineMigrationApplied",
+        "subtractionEnabled", "subtractionOnMigrationApplied", "subtractionMaxThreads",
+        "decodingDepth",
+        "coherentFallbackEnabled", "coherentFallbackMultiSet",
+        "lateSubtractionRound",
+        "earlyDecodeEnabled", "earlyDecodeCutSeconds",
+    ];
+
+    /// <summary>
+    /// REMOVE-CLASSIC: the removed keys present in the <c>decoder</c> section of <paramref name="json"/>, in the order of <see cref="RemovedDecoderKeys"/>
+    /// (key names only: a value is never read). An unreadable document, a file without a <c>decoder</c> object and a decoder section without such a key give an empty list.
+    /// </summary>
+    internal static IReadOnlyList<string> FindRemovedDecoderKeys(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object
+                || !doc.RootElement.TryGetProperty("decoder", out var decoder)
+                || decoder.ValueKind != JsonValueKind.Object)
+                return [];
+
+            var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var property in decoder.EnumerateObject())
+                present.Add(property.Name);
+            return RemovedDecoderKeys.Where(present.Contains).ToList();
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>REMOVE-CLASSIC: the one start-up line that names the removed keys found (names only, never values).</summary>
+    internal static string FormatRemovedDecoderKeysLine(IReadOnlyList<string> keys)
+        => $"[OpenWSFZ] decoder: ignoring removed settings {string.Join(", ", keys)} " +
+           $"(the classic decoder was removed in v{RemovedInVersion}); they are dropped on the next save.";
+
+    private static string RemovedInVersion
+    {
+        get
+        {
+            var v = typeof(JsonConfigStore).Assembly.GetName().Version;
+            return v is null ? "?" : $"{v.Major}.{v.Minor}";
+        }
+    }
+
     private static AppConfig Load(string path)
     {
         if (!File.Exists(path))
@@ -159,6 +210,12 @@ public sealed class JsonConfigStore : IConfigStore
             var json   = File.ReadAllText(path);
             var config = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.AppConfig)
                 ?? new AppConfig();
+
+            // REMOVE-CLASSIC: the decoder section of a file written by an older build may hold settings that no longer exist. They are ignored (the
+            // deserialiser skips unknown keys), logged ONCE by name (never by value) and dropped on the next save, which serialises the record without them.
+            var removedDecoderKeys = FindRemovedDecoderKeys(json);
+            if (removedDecoderKeys.Count > 0)
+                Console.Error.WriteLine(FormatRemovedDecoderKeysLine(removedDecoderKeys));
 
             // Migrate legacy audioDeviceName → audioDeviceId (p7 field rename).
             if (config.AudioDeviceId is null)
@@ -263,7 +320,7 @@ public sealed class JsonConfigStore : IConfigStore
                     config = config with { Tx = tx };
             }
 
-            // One write for all the one-time migrations below (nhard 40 and subtraction-ON): each
+            // One write for all the one-time migrations below (the nhard 40 and 24 migrations): each
             // sets its "no migration pending" marker (#199) and the file is written back at most once.
             var migrationDirty = false;
 
@@ -330,49 +387,6 @@ public sealed class JsonConfigStore : IConfigStore
                 {
                     Decoder = config.Decoder with { Nhard24MigrationApplied = true },
                 };
-                migrationDirty = true;
-            }
-
-            // Subtraction default-ON migration (SUB-FEAS, v0.54): a persisted
-            // subtractionEnabled false becomes true once. The marker is set whenever a decoder
-            // section is loaded with it false, migrated or not (the #199 rule), so an operator's
-            // later deliberate OFF persists and the config is migrated at most once in its life.
-            if (config.Decoder is { SubtractionOnMigrationApplied: false })
-            {
-                var wasOff = !config.Decoder.SubtractionEnabled;
-                config = config with
-                {
-                    Decoder = config.Decoder with
-                    {
-                        SubtractionEnabled            = true,
-                        SubtractionOnMigrationApplied = true,
-                    },
-                };
-                if (wasOff)
-                    Console.Error.WriteLine(
-                        "[OpenWSFZ] decoder.subtractionEnabled: migrated persisted false -> true " +
-                        "(SUB-FEAS is ON by default since v0.54). Set decoder.subtractionEnabled " +
-                        "to false (Settings or config.json) to turn it off; the choice then persists.");
-                migrationDirty = true;
-            }
-
-            // DR-3 (FR-109): a persisted engine "classic" becomes "lean" once. The marker is set whenever a decoder section is loaded with it false,
-            // migrated or not (the #199 rule), so an operator's later deliberate "classic" persists and the config is migrated at most once in its life.
-            if (config.Decoder is { LeanEngineMigrationApplied: false })
-            {
-                var wasClassic = DecoderEngineNames.IsClassicWord(config.Decoder.Engine);
-                config = config with
-                {
-                    Decoder = config.Decoder with
-                    {
-                        Engine                     = wasClassic ? DecoderEngineNames.Lean : config.Decoder.Engine,
-                        LeanEngineMigrationApplied = true,
-                    },
-                };
-                if (wasClassic)
-                    Console.Error.WriteLine(
-                        "[OpenWSFZ] decoder.engine: migrated persisted classic -> lean (the lean engine is the default since v1.1). " +
-                        "Set decoder.engine to classic (Settings or config.json) to go back; the choice then persists.");
                 migrationDirty = true;
             }
 
@@ -455,7 +469,7 @@ public sealed class JsonConfigStore : IConfigStore
                 Tx                = new TxConfig(),
                 RemoteAccess      = new RemoteAccessConfig(),
                 // Marker true: a fresh install has no legacy 60 to migrate (#199).
-                Decoder           = new DecoderConfig() with { Nhard40MigrationApplied = true, Nhard24MigrationApplied = true, SubtractionOnMigrationApplied = true, LeanEngineMigrationApplied = true },
+                Decoder           = new DecoderConfig() with { Nhard40MigrationApplied = true, Nhard24MigrationApplied = true },
                 ExternalReporting = new ExternalReportingConfig(),
             },
             ConfigJsonContext.Default.AppConfig);

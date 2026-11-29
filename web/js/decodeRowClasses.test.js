@@ -1,7 +1,6 @@
 /**
- * #219: the highlight classification shared by the final-row and early-row paths (decodeRowClasses.js), and its
- * wiring in main.js (pinned as text: main.js touches the DOM at import). The live behaviour is
- * tests/web-ui/early-row-shade.playwright.mjs.
+ * #219: the highlight classification of the decode panel's rows (decodeRowClasses.js), and its
+ * wiring in main.js (pinned as text: main.js touches the DOM at import).
  *
  * Run with: node --test web/js/decodeRowClasses.test.js
  */
@@ -62,18 +61,10 @@ function functionBody(name) {
   return source.slice(start, next);
 }
 
-test('handleEarlyDecodes and handleDecodes both classify through the shared helper', () => {
-  for (const fn of ['handleEarlyDecodes', 'handleDecodes']) {
-    const body = functionBody(fn);
-    assert.match(body, /classifyDecodeRow\(\s*r\.message,\s*decodeRowContext\(\)\s*\)/, fn);
-    assert.match(body, /applyDecodeRowClasses\(/, fn);
-  }
-});
-
-test('handleEarlyDecodes stays display-only: no listener, no pointer cursor', () => {
-  const body = functionBody('handleEarlyDecodes');
-  assert.doesNotMatch(body, /addEventListener/);
-  assert.doesNotMatch(body, /style\.cursor/);
+test('handleDecodes classifies through the shared helper', () => {
+  const body = functionBody('handleDecodes');
+  assert.match(body, /classifyDecodeRow\(\s*r\.message,\s*decodeRowContext\(\)\s*\)/);
+  assert.match(body, /applyDecodeRowClasses\(/);
 });
 
 test('main.js no longer carries its own copy of the classification', () => {

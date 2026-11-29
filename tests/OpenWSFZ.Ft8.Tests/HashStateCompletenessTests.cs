@@ -32,7 +32,7 @@ namespace OpenWSFZ.Ft8.Tests;
 /// can only over-approximate reachability, never under-approximate it by missing a direct call; a write through a pointer to a
 /// variable is not seen. A2b and A2 are the other half.</para>
 /// </summary>
-public sealed class HashStateCompletenessTests(ITestOutputHelper output)
+public sealed class HashStateCompletenessTests
 {
     // ── Locating the sources ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -383,72 +383,6 @@ public sealed class HashStateCompletenessTests(ITestOutputHelper output)
         compiled.Except(onDisk.Append(ShimRel)).Should().BeEmpty("every compiled source must exist");
     }
 
-    [Fact(DisplayName = "FR-083: 2.4a every mutable variable in every native source compiled into libft8 is in the saved image, reset per call (FILE:LINE) or not written on the pass-0 path (FILE:LINE), and the manifest names nothing that no longer exists")]
-    public void EveryNativeVariable_IsClassified_WithEvidence()
-    {
-        var scan = RunScan();
-        var problems = new List<string>(scan.Problems);
-        foreach (var f in scan.Files) problems.AddRange(f.Problems);
-
-        var listed = scan.Entries.Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
-        foreach (var (name, v) in scan.Found.OrderBy(kv => kv.Key, StringComparer.Ordinal))
-            if (!listed.Contains(name))
-                problems.Add($"{scan.FileOfVariable[name]}:{v.Line}: mutable variable '{name}' is not classified. If the pass-0 decode can write it, add it to the saved image (HSM-IMAGE); if it is reset per call, add HSM-RESET with FILE:LINE; if the pass-0 path never writes it, add HSM-NOWRITE with FILE:LINE");
-        foreach (var e in scan.Entries)
-            if (!scan.Found.ContainsKey(e.Name))
-                problems.Add($"the manifest classifies '{e.Name}' but no such mutable variable exists in the compiled sources");
-
-        // Evidence.
-        var fileByBase = scan.Files.GroupBy(f => Path.GetFileName(f.Label)).ToDictionary(g => g.Key, g => g.ToList());
-        var reachable = Reachable(scan.Files, Pass0Roots);
-        var reachableBodies = scan.Files.SelectMany(f => f.Functions).Where(fn => reachable.Contains(fn.Name)).ToList();
-
-        var table = new StringBuilder();
-        table.AppendLine("variable | declared at | class | evidence");
-        foreach (var e in scan.Entries.OrderBy(x => x.Kind).ThenBy(x => x.Name, StringComparer.Ordinal))
-        {
-            string declared = scan.Found.TryGetValue(e.Name, out var dv) ? $"{scan.FileOfVariable[e.Name]}:{dv.Line}" : "(missing)";
-            string evidence = "";
-            if (e.Kind != "IMAGE" && e.File is not null)
-            {
-                if (!fileByBase.TryGetValue(e.File, out var cands) || cands.Count != 1)
-                {
-                    problems.Add($"{e.Kind} {e.Name}: evidence file '{e.File}' is not exactly one compiled source");
-                    continue;
-                }
-                var cf = cands[0];
-                evidence = $"{cf.Label}:{e.Line}";
-                if (e.Line < 1 || e.Line > cf.RawLines.Length)
-                {
-                    problems.Add($"{e.Kind} {e.Name}: evidence {evidence} is outside the file");
-                    continue;
-                }
-                if (!Regex.IsMatch(cf.RawLines[e.Line - 1], $@"\b{Regex.Escape(e.Name)}\b"))
-                    problems.Add($"{e.Kind} {e.Name}: evidence line {evidence} does not mention the variable: '{cf.RawLines[e.Line - 1].Trim()}'");
-
-                if (e.Kind == "RESET")
-                {
-                    var owner = cf.Functions.FirstOrDefault(fn => fn.StartLine <= e.Line && e.Line <= fn.EndLine);
-                    if (owner is null || !reachable.Contains(owner.Name))
-                        problems.Add($"RESET {e.Name}: evidence {evidence} is not inside a function on the pass-0 path (found: {owner?.Name ?? "none"})");
-                }
-                else // NOWRITE
-                {
-                    foreach (var fn in reachableBodies)
-                        if (Writes(fn.Body, e.Name))
-                            problems.Add($"NOWRITE {e.Name}: pass-0-path function '{fn.Name}' assigns it, so it is NOT 'not written on the pass-0 path'. A state-leak candidate: STOP and tell QA (a native change with a new shim number)");
-                }
-            }
-            table.AppendLine($"{e.Name} | {declared} | {e.Kind} | {evidence}");
-        }
-        output.WriteLine(table.ToString());
-        output.WriteLine($"compiled sources scanned ({scan.Compiled.Count}): {string.Join(", ", scan.Compiled)}");
-        output.WriteLine($"functions reachable from the pass-0 roots: {reachable.Count}");
-
-        problems.Should().BeEmpty();
-        scan.Entries.Count(e => e.Kind == "IMAGE").Should().BeGreaterThan(0);
-    }
-
     [Fact(DisplayName = "FR-083: 2.4b the bodies of ft8_hash_state_save and ft8_hash_state_restore both mention every HSM-IMAGE variable")]
     public void SaveAndRestore_MentionEveryImageVariable()
     {
@@ -462,18 +396,6 @@ public sealed class HashStateCompletenessTests(ITestOutputHelper output)
 
         image.Where(n => !Regex.IsMatch(save,    $@"\b{n}\b")).Should().BeEmpty("the save must copy every variable of the image");
         image.Where(n => !Regex.IsMatch(restore, $@"\b{n}\b")).Should().BeEmpty("the restore must write back every variable of the image");
-    }
-
-    [Fact(DisplayName = "FR-083: 2.4f the call graph is real: it reaches the ft8 core and the callbacks, and does not reach the residual pass")]
-    public void CallGraph_ReachesTheCore_AndNotTheResidualPass()
-    {
-        var scan = RunScan();
-        var reachable = Reachable(scan.Files, Pass0Roots);
-
-        reachable.Should().Contain(["ft8_decode_all", "ftx_find_candidates", "ftx_message_decode", "cb_lookup_hash", "cb_save_hash", "hash_table_add"],
-            "the graph follows ordinary calls and the s_hash_if callback table");
-        reachable.Should().NotContain(["ft8_subfeas_fit_signal", "ft8_subfeas_pool_configure", "ft8_set_diagnostics_enabled"],
-            "the residual pass and the diagnostics switch are not on the pass-0 path");
     }
 
     // ── The scanner itself, on synthetic text (it must flag what it should and ignore the rest) ─────────────────────

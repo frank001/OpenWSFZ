@@ -19,7 +19,7 @@ versions, not features of the current release.
 ## Status
 
 > **Pre-release — source only.** No binaries are distributed yet.
-> The current release is **v1.2**. v1.0 marks the project's first milestone:
+> The current release is **v1.3**. v1.0 marks the project's first milestone:
 > the software completes confirmed two-way contacts end-to-end over RF
 > (RX + CAT rig control + TX on-air), and has done so routinely on the
 > author's station since mid-2026. v1.0 scope: FT8 receive and transmit,
@@ -157,12 +157,13 @@ the correction in issue [#215](https://github.com/frank001/OpenWSFZ/issues/215).
   migrated to 24 once the first time this version starts (one line is logged). To use another value, set it
   in the Decoder settings and save; the choice then persists. Validated on replay of one 40 m night (a small
   gain, about one extra decode per 16 cycles, and unchanged SNR reporting); not measured live.
-- **Residual-decode subtraction (SUB-FEAS)** — an additional pass that subtracts decoded signals and
-  decodes what they were hiding; **on by default since v0.54**, and an existing install that had it
-  off is switched on once the first time v0.54 starts (one line is logged). To turn it off, set
-  `decoder.subtractionEnabled` to `false` in `config.json`; the choice then persists. Worker count:
-  `decoder.subtractionMaxThreads` (`0` = automatic).
-  The normal decode is published first and the pass's extra decodes follow as a second batch.
+- **The classic decoder was removed (v1.3)** — the lean decoder (one native call per cycle, then
+  subtract-and-retry rounds) is the only decoder, as it has been the default since v1.1. The settings of the
+  classic decoder (`engine`, `subtractionEnabled`, `subtractionMaxThreads`, `decodingDepth`,
+  `coherentFallbackEnabled`, `coherentFallbackMultiSet`, `lateSubtractionRound`, `earlyDecodeEnabled`,
+  `earlyDecodeCutSeconds`) and the Settings page's engine select and early-decode controls no longer exist.
+  A config file that still holds them starts normally: the keys are ignored, one start-up line names them,
+  and the next save writes none of them. The only way back to the classic decoder is an older build.
 - **Self-healing audio capture** — capture health is watched by the daemon itself (no browser needed);
   a device whose Windows endpoint ID changed after a replug is re-resolved by its friendly name, and
   automatic restarts back off but never stop. `GET /api/v1/status` reports `dataFlowing`,

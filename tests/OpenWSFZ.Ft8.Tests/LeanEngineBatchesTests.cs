@@ -128,7 +128,6 @@ public sealed class LeanEngineBatchesTests
     private static Ft8Decoder Build(ScriptedLean io, bool xc = false, bool shadow = false, ILogger<Ft8Decoder>? log = null, bool veto = true)
     {
         var d = new Ft8Decoder(new FakeClock(T0), log, interop: io);
-        d.SetEngine(DecoderEngine.Lean);
         d.SetCrossCyclePrior(xc);
         d.SetCrossCyclePriorShadow(shadow);
         d.SetCrossCyclePriorThreshold(TestThreshold);
@@ -385,7 +384,6 @@ public sealed class LeanEngineBatchesNativeTests(ITestOutputHelper output) : IDi
     public void Dispose()
     {
         Ft8LibInterop.SetDecodeParams(10, 0.10f, 60);
-        Ft8LibInterop.SetCqApEnabled(false);
         Ft8LibInterop.LeanShutdown();
     }
 
@@ -447,7 +445,6 @@ public sealed class LeanEngineBatchesNativeTests(ITestOutputHelper output) : IDi
             AfterNative = () => nativeReturned = true,
         };
         var d = new Ft8Decoder(new FakeClock(T0), null, interop: io);
-        d.SetEngine(DecoderEngine.Lean);
         var seenAt = new List<(int Batch, string[] Texts, bool NativeAlreadyReturned)>();
 
         await d.DecodeStagedAsync(pcm, T0, null, (n, b) =>
@@ -473,7 +470,6 @@ public sealed class LeanEngineBatchesNativeTests(ITestOutputHelper output) : IDi
         for (int i = 0; i < pcm.Length; i++) pcm[i] = (float)((rng.NextDouble() - 0.5) * 0.2);
         byte[] start = SaveHashState();
         var d = new Ft8Decoder(new FakeClock(T0), null, interop: new RealLean());
-        d.SetEngine(DecoderEngine.Lean);
         var seen = new List<(int Batch, int Count)>();
 
         await d.DecodeStagedAsync(pcm, T0, null, (n, b) => { seen.Add((n, b.Count)); return Task.CompletedTask; });

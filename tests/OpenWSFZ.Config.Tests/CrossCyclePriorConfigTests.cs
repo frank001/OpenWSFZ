@@ -22,7 +22,7 @@ public sealed class CrossCyclePriorConfigTests
     private static string ConfigPath(TempDirectory dir) => System.IO.Path.Combine(dir.Path, "config.json");
 
     // Both markers true so no migration rewrites the decoder section: the file under test is read as written.
-    private const string MarkersOnly = "\"nhard40MigrationApplied\":true,\"subtractionOnMigrationApplied\":true";
+    private const string MarkersOnly = "\"nhard40MigrationApplied\":true";
 
     [Fact(DisplayName = "FR-105: XC-BUILD: the code default is false for both keys, an absent key reads false, explicit values are read, the wire names are camelCase")]
     public void CodeDefault_IsFalse_AbsentKeyReadsFalse()

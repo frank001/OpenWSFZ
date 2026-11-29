@@ -25,7 +25,7 @@ public sealed class CoherentFallbackAudioConfigTests
     private static CoherentFallbackAudio Effective(JsonConfigStore store) => (store.Current.Decoder ?? new DecoderConfig()).CoherentFallbackAudio;
 
     // Both markers true so no migration rewrites the decoder section: the file under test is read as written.
-    private const string MarkersOnly = "\"nhard40MigrationApplied\":true,\"subtractionOnMigrationApplied\":true";
+    private const string MarkersOnly = "\"nhard40MigrationApplied\":true";
 
     [Fact(DisplayName = "FR-099: COH-FB-AUDIO: the code default is Both, an absent key reads Both, explicit values are read by name (any case), the wire name is camelCase")]
     public void CodeDefault_IsBoth_AbsentKeyReadsBoth()
@@ -33,7 +33,7 @@ public sealed class CoherentFallbackAudioConfigTests
         new DecoderConfig().CoherentFallbackAudio.Should().Be(CoherentFallbackAudio.Both);
         JsonSerializer.Deserialize("""{"decoder":{}}""", ConfigJsonContext.Default.AppConfig)!
             .Decoder!.CoherentFallbackAudio.Should().Be(CoherentFallbackAudio.Both);
-        JsonSerializer.Deserialize("""{"decoder":{"coherentFallbackEnabled":true}}""", ConfigJsonContext.Default.AppConfig)!
+        JsonSerializer.Deserialize("""{"decoder":{"threads":4}}""", ConfigJsonContext.Default.AppConfig)!
             .Decoder!.CoherentFallbackAudio.Should().Be(CoherentFallbackAudio.Both, "a body for another flag leaves this one at its default");
         foreach (var (name, expected) in new[]
         {

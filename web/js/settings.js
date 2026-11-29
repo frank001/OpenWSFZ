@@ -9,7 +9,7 @@
 
 import { isEmbedded, getConfig, getDevices, getOutputDevices, postConfig, getStatus, getSerialPorts, getFrequencies, postFrequencies, postCatRetry, postPttTest, postSystemRestart, getApiKey, getLogsTail, getRegionDataStatus, postRegionDataRefresh, getRegionDataLookup } from './api.js';
 import { resolveUnknownCheckboxDisplay } from './decodeNoiseSuppression.js';
-import { decoderEngineShown, decoderEffortShown, decoderThreadsPayload, decoderThreadsLoaded, decoderThreadsAutoHint, decoderChoicePayload } from './decoderThreads.js';
+import { decoderEffortShown, decoderThreadsPayload, decoderThreadsLoaded, decoderThreadsAutoHint, decoderChoicePayload } from './decoderThreads.js';
 
 const deviceSelect          = /** @type {HTMLSelectElement} */ (document.getElementById('device-select'));
 const outputDeviceSelect    = /** @type {HTMLSelectElement} */ (document.getElementById('output-device-select'));
@@ -145,11 +145,7 @@ const decoderK     = /** @type {HTMLInputElement}  */ (document.getElementById('
 const decoderCorr  = /** @type {HTMLInputElement}  */ (document.getElementById('decoder-corr'));
 const decoderNhard = /** @type {HTMLInputElement}  */ (document.getElementById('decoder-nhard'));
 const decoderReset = /** @type {HTMLButtonElement} */ (document.getElementById('decoder-reset'));
-// decode-early-batch-panel (FR-083): the early decode checkbox and its lead.
-const decoderEarlyEnabled = /** @type {HTMLInputElement}  */ (document.getElementById('decoder-early-enabled'));
-const decoderEarlyCut     = /** @type {HTMLInputElement}  */ (document.getElementById('decoder-early-cut'));
-// DR-2 / operator threads setting: the lean engine's engine, effort and worker-thread count (decoder.engine, decoder.effort, decoder.threads).
-const decoderEngine  = /** @type {HTMLSelectElement} */ (document.getElementById('decoder-engine'));
+// DR-2 / operator threads setting: the lean engine's effort and worker-thread count (decoder.effort, decoder.threads).
 const decoderEffort  = /** @type {HTMLSelectElement} */ (document.getElementById('decoder-effort'));
 const decoderThreads = /** @type {HTMLInputElement}  */ (document.getElementById('decoder-threads'));
 const decoderThreadsHost = /** @type {HTMLElement}    */ (document.getElementById('decoder-threads-host'));
@@ -166,11 +162,8 @@ function syncDecoderThreadsAutoHint() {
   decoderThreadsAuto.textContent = text;
   decoderThreadsAuto.hidden = text === '';
 }
-/** The raw stored engine / effort strings and what the select showed for them; an unknown stored word shows the default and is sent back as stored until the operator changes the select. */
-let _decoderEngineLoadedRaw = null, _decoderEngineShown = 'lean';
+/** The raw stored effort string and what the select showed for it; an unknown stored word shows the default and is sent back as stored until the operator changes the select. */
 let _decoderEffortLoadedRaw = null, _decoderEffortShown = 'normal';
-// COH-FALLBACK: the coherent fallback checkbox (decoder.coherentFallbackEnabled, ON by default).
-const decoderCoherentFallback = /** @type {HTMLInputElement}  */ (document.getElementById('decoder-coherent-fallback'));
 
 // Remote access controls (lan-remote-access)
 const remoteAccessEnabled         = /** @type {HTMLInputElement}  */ (document.getElementById('remote-access-enabled'));
@@ -435,10 +428,6 @@ function snapshotForm() {
       kMinScorePass2:   decoderK.value,
       osdCorrThreshold: decoderCorr.value,
       osdNhardMax:      decoderNhard.value,
-      earlyDecodeEnabled:    decoderEarlyEnabled.checked,
-      earlyDecodeCutSeconds: decoderEarlyCut.value,
-      coherentFallbackEnabled: decoderCoherentFallback.checked,
-      engine:  decoderEngine.value,
       effort:  decoderEffort.value,
       threads: (_decoderThreadsAuto ? 'auto:' : 'set:') + decoderThreads.value,
     },
@@ -987,13 +976,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     decoderK.value     = String(dec.kMinScorePass2   ?? 10);
     decoderCorr.value  = String(dec.osdCorrThreshold ?? 0.10);
     decoderNhard.value = String(dec.osdNhardMax      ?? 24);
-    decoderEarlyEnabled.checked = dec.earlyDecodeEnabled ?? true;   // ON by default: no stored key shows checked (FR-083)
-    decoderEarlyCut.value       = String(dec.earlyDecodeCutSeconds ?? 2.0);
-    decoderCoherentFallback.checked = dec.coherentFallbackEnabled ?? true;   // ON by default: no stored key shows checked (COH-FALLBACK, as FR-083)
-    // Engine / effort / threads: an absent key shows the code default; an unknown stored word shows the default too and is not rewritten until the operator changes it.
-    _decoderEngineLoadedRaw = typeof dec.engine === 'string' ? dec.engine : null;
-    _decoderEngineShown = decoderEngineShown(_decoderEngineLoadedRaw);
-    decoderEngine.value = _decoderEngineShown;
+    // Effort / threads: an absent key shows the code default; an unknown stored word shows the default too and is not rewritten until the operator changes it.
     _decoderEffortLoadedRaw = typeof dec.effort === 'string' ? dec.effort : null;
     _decoderEffortShown = decoderEffortShown(_decoderEffortLoadedRaw);
     decoderEffort.value = _decoderEffortShown;
@@ -1255,10 +1238,6 @@ decoderReset.addEventListener('click', () => {
   decoderK.value     = '10';
   decoderCorr.value  = '0.10';
   decoderNhard.value = '24';
-  decoderEarlyEnabled.checked = true;
-  decoderEarlyCut.value       = '2';
-  decoderCoherentFallback.checked = true;
-  decoderEngine.value  = 'lean';
   decoderEffort.value  = 'normal';
   _decoderThreadsAuto = true;   // back to automatic, not to a number
   decoderThreads.value = String(decoderThreadsLoaded(0, _hostProcessorCount).value);
@@ -1514,16 +1493,11 @@ saveBtn.addEventListener('click', async () => {
     const decoderKRaw     = parseInt(decoderK.value,     10);
     const decoderCorrRaw  = parseFloat(decoderCorr.value);
     const decoderNhardRaw = parseInt(decoderNhard.value, 10);
-    const decoderEarlyCutRaw = parseFloat(decoderEarlyCut.value);
     const decoder = {
       kMinScorePass2:   Number.isFinite(decoderKRaw)     ? decoderKRaw     : 10,
       osdCorrThreshold: Number.isFinite(decoderCorrRaw)  ? decoderCorrRaw  : 0.10,
       osdNhardMax:      Number.isFinite(decoderNhardRaw) ? decoderNhardRaw : 24,
-      earlyDecodeEnabled:    decoderEarlyEnabled.checked,
-      earlyDecodeCutSeconds: Number.isFinite(decoderEarlyCutRaw) ? decoderEarlyCutRaw : 2.0,
-      coherentFallbackEnabled: decoderCoherentFallback.checked,
-      // Engine / effort: an unchanged select sends the stored word back as it was (an unknown word is kept), a changed one sends the new choice.
-      engine:  decoderChoicePayload(decoderEngine.value, _decoderEngineShown, _decoderEngineLoadedRaw),
+      // Effort: an unchanged select sends the stored word back as it was (an unknown word is kept), a changed one sends the new choice.
       effort:  decoderChoicePayload(decoderEffort.value, _decoderEffortShown, _decoderEffortLoadedRaw),
       threads: decoderThreadsPayload(decoderThreads.value, _decoderThreadsAuto),
     };

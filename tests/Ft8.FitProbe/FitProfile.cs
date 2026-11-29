@@ -121,7 +121,7 @@ internal static class FitProfile
         foreach (var (label, path) in paths)
         {
             float[] norm = Ft8Decoder.NormalisePcm(Probe.ReadWav(path), 0.20f);
-            var pass0 = interop.DecodeAll(norm);
+            var pass0 = interop.DecodeLeanCycle(norm, new LeanCycleParams(1, false, null, 0)).Results;
 
             long t0 = Stopwatch.GetTimestamp();
             (float[] re, float[] im) = interop.SubfeasComputeAnalytic(norm);
@@ -147,13 +147,13 @@ internal static class FitProfile
             }
             long r0 = Stopwatch.GetTimestamp();
             interop.SetDiagnosticsEnabled(false);
-            interop.DecodeAll(residual);
+            _ = interop.DecodeLeanCycle(residual, new LeanCycleParams(1, false, null, 0));
             interop.SetDiagnosticsEnabled(true);
             long residualUs = Us(Stopwatch.GetTimestamp() - r0, Stopwatch.Frequency);
             rows.Add($"residual_decode,1,{ci},-1,{cycleJobs.Count},{residualUs},-1,-1,-1,-1,-1,-1,-1,-1,-1,-");
             // pass-0 decode time, for reference
             long p0 = Stopwatch.GetTimestamp();
-            interop.DecodeAll(norm);
+            _ = interop.DecodeLeanCycle(norm, new LeanCycleParams(1, false, null, 0));
             rows.Add($"pass0_decode,1,{ci},-1,{pass0.Length},{Us(Stopwatch.GetTimestamp() - p0, Stopwatch.Frequency)},-1,-1,-1,-1,-1,-1,-1,-1,-1,-");
 
             jobs.AddRange(cycleJobs);
@@ -341,7 +341,7 @@ internal static class FitProfile
         {
             if (!File.Exists(path)) { Console.Error.WriteLine($"missing wav {path}"); ci++; continue; }
             float[] norm = Ft8Decoder.NormalisePcm(Probe.ReadWav(path), 0.20f);
-            var pass0 = interop.DecodeAll(norm);
+            var pass0 = interop.DecodeLeanCycle(norm, new LeanCycleParams(1, false, null, 0)).Results;
             (float[] re, float[] im) = interop.SubfeasComputeAnalytic(norm);
             var residual = (float[])norm.Clone();
             int sig = 0;
