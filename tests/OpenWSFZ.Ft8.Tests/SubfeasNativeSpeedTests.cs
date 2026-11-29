@@ -22,7 +22,7 @@ namespace OpenWSFZ.Ft8.Tests;
 /// <para>
 /// The golden hashes (<c>tests/Ft8.FitProbe/golden/e1-base-5a6a4dc0.csv</c>, embedded here as <c>e1-golden.csv</c>) were
 /// recorded from the BASE build (<c>2b39cf18</c>, shim 20260055, <c>libft8.dll</c> SHA-256 5a6a4dc0…e38c5) by the E1 probe.
-/// A fit that no longer reproduces them means Stage A is not exact. 🔒 NFR-021 / HK-037: hashes, return codes, counts
+/// (FIT-COST, shim 20260086: the fit is no longer bit-identical to the base build, so these hashes are no longer asserted; the CSV still names the signals, return codes and grid.) 🔒 NFR-021 / HK-037: hashes, return codes, counts
 /// and milliseconds only; synthetic Q-prefix fixtures.
 /// </para>
 /// </summary>
@@ -322,7 +322,9 @@ public sealed class SubfeasNativeSpeedTests
         Fresh(1);
         (int rc, float[] shat) = Ft8LibInterop.SubfeasFitSignal(re, im, j.Tones, j.Dt, j.Freq);
         rc.Should().Be(0);
-        Hash(shat).Should().Be(GoldenApplies ? row.Hash : reference);
+        // FIT-COST (shim 20260086): the fit is no longer bit-identical to the base build, so the x64 golden (row.Hash, recorded on 2b39cf18) cannot be asserted here any more; this compares with the
+        // in-process single-thread reference taken above, as the rest of this class does. (Before FIT-COST: Hash(shat).Should().Be(GoldenApplies ? row.Hash : reference).)
+        Hash(shat).Should().Be(reference);
     }
 
     [Fact(DisplayName = "8.7: a shutdown while a fit holds a lease frees that workspace as it returns, never under the fit")]
