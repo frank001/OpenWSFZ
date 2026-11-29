@@ -57,8 +57,12 @@ The gain grows with crowding and is absent below about 25 decodes per cycle. On 
 
 ### 0.4 What is left
 
-- **K2 ("found, tried, failed")** is the bulk of what remains: 317 / 458 / 533 cases. Nothing tried so far has moved it; the candidate is found and tier B tries it at a precise position. No lever is in hand.
-- **FINE-GRID lost some matched decodes** (44 / 101 / 148, largest on H20). They have not been read. The data are on disk, so reading them needs no new run.
+- **K2 ("found, tried, failed")** is the bulk of what remains: 317 / 458 / 533 cases. **Closed by the Product Owner on 2026-11-29**, after K2-LLR-LAB (`spec-k2-llr-lab.md` §6c).
+  - Tier B's position and LLR shape were tested and are not the lever.
+  - The remaining energy on T comes from signals nobody decoded.
+  - A perfect fit of the listed neighbours is worth about +12 decodes over all bands.
+- **FINE-GRID lost some matched decodes** (44 / 101 / 148, largest on H20). They are being read in FG-LOSS (`spec-fg-loss.md`), offline, from data already on disk.
+- **After FG-LOSS the decoder work pauses** (Product Owner, 2026-11-29).
 - **DR-4** (delete classic) and the CPU target are the plan's own unfinished items. Neither has been requested.
 - **The Product Owner's question of 2026-11-27, whether to pause the decoder work here,** stays open. The gap to WSJT-X is 9.7–13.1 pp on the strict count and 2.4–4.9 % counting our unconfirmed decodes.
 **Author:** Architect (AI-assisted), 2026-11-24T17:00Z
