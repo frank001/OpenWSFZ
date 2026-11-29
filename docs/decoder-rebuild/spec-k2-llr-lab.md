@@ -134,6 +134,101 @@ The pilot used 12 K2, 40 round-0 K2, 60 DEC and 200 NOISE targets; `libft8.dll` 
 5. **Order:** L1 + L2 on the full populations first, then C1a / C2 at full size go to the Architect, then L3–L5.
 6. **Noted, not scored:** on the 11 pilot K2, V3's median unsat is 23 against **7 for the best of the 5 sets**. If that holds at full size, the probe's tier-B "14" mostly reflects V3 (`b_err` is V3 only), and the A-against-B gap is smaller than it looked. KL-6 is scored at full size only.
 
+## 6b. Stage 2: is T weaker than its label, or is something else on it? (Captain: option B, 2026-11-28)
+
+**Why.** The §7 addendum of QA's result note shows that ORES removes the WSJT-X-listed neighbours (N's presence 0.78 → 0.18, 70.7 % fall to chance). Even so, K2 targets at ≥ −10 dB decode 14 / 258 on ORES against DEC's 230 / 238 at the same reported SNR. True-tone presence at ≥ −10 dB is 0.62 for K2 against 0.86 for DEC (ORES). Two explanations are left, and they lead to different work:
+- **WEAK:** T is weaker than the SNR WSJT-X logs for it. Crowded decodes would then carry an inflated label, and K2 at "≥ −10 dB" would really sit near the decode threshold. The lever would be sensitivity, not interference.
+- **INTERFERED:** something other than the listed neighbours sits in T's band. That could be lean's own decodes that WSJT-X did not list (removed by ORES+), or signals nobody decoded (not removable by any fit).
+
+Same process as stage 1: offline, existing exports, QA tooling only. **No `src/` or `native/` change, no build, no replay, no HK-039 record.** Expected well under 1 h, so no go is needed. The scripts are `qa/decoder-rebuild/k2_llr_lab5.py` (+ report). Working files stay in `_qa-scratch\k2-llr-lab\` and are kept. HK-037 / NFR-021 apply as in §1: texts, tones and callsigns stay inside the reading function, which returns only aggregates and booleans.
+
+### 6b.1 Populations
+
+Stage 1's K2, K2-iso, DEC and NOISE as drawn (no redraw). Every table is split by **T's reported SNR band: ≥ −10, −10 to −15, −15 to −20, < −20 dB** (the §7 bands). **The ≥ −10 dB band is the primary one**, because there a label error would have to be large to explain a failure. K2 targets with an unpackable neighbour within ±60 Hz are reported separately ("incomplete removal"). The primary rows use only targets where every neighbour was removable (206 K2 / 201 DEC at ≥ −10 dB on ORES).
+
+### 6b.2 Audio conditions
+
+ORIG and ORES as in §2, plus:
+- **ORES+:** ORES, then also fit and remove **every lean result published in the fgF run** (all rounds, `ours_only` included) within ±60 Hz of T, using `ft8_subfeas_fit_signal` with tones from lean's text.
+  - A lean result that matches a WSJT-X decode already removed (same text, |dF| ≤ 3.2 Hz) is not removed twice.
+  - A lean result with T's own text is never removed.
+  - Report how many extra signals ORES+ removed per target (distribution), and the share of K2 with at least one.
+
+### 6b.3 Measures, all decode-free, at T's best oracle position (the §7 99-position argmax) and T's true tones
+
+Use the per-symbol tone power at 6.25 Hz resolution, aligned to T's symbols and tone bins: QA's Python reference, already validated against native by C3. For each of the 79 symbols k:
+- `S_k` is the power in T's true tone.
+- `O_k` is the mean power in T's 7 other tones.
+- `F` is the cycle's noise floor: the 20th percentile of all symbol-bin powers across 200–2,800 Hz for that cycle (a WSJT-X-like baseline that does not depend on T's neighbourhood). Also report a local floor: the median over bins 50–100 Hz either side of T.
+
+| Measure | Definition | Reads |
+|---|---|---|
+| **M1 SNR_meas** | 10·log10( mean_k(S_k − F) / F ), minus a constant **calibrated per slice on DEC ORES+** so that DEC's median SNR_meas equals its median reported SNR | how strong T really is, on WSJT-X's scale |
+| **M1 Δlabel** | SNR_meas − reported SNR, per target | WEAK if strongly negative |
+| **M2 I/S** | 10·log10( mean_k max(O_k − F, 0) / mean_k(S_k − F) ) | in-band energy that is not T, relative to T |
+| **M3 time profile** | the share of symbols with O_k > S_k, and the same share in symbol thirds (1–26, 27–53, 54–79) | whole-cycle interference against a signal that overlaps T for part of the cycle |
+
+Report every measure as a distribution (median, p10, p90), K2 against DEC, per band, on ORIG, ORES and ORES+.
+
+### 6b.4 Rescue on ORES+
+
+Run L1 (V3 and best-of-5) and L3(c)-sets on ORES+ for K2, K2-iso, DEC and NOISE, with the decoding rules and search-breadth parity of §2. RESCUED / FALSE_T / FALSE_N go in Table A's format. ORES+ is an oracle too, so it is never a build candidate (as L5).
+
+### 6b.5 Repeat rate (optional; QA drops it if the slices' cycles are not contiguous, and says so)
+
+For K2 and DEC: does WSJT-X list the **same transmitting station** within ±2 same-parity cycles at |dF| ≤ 20 Hz? A boolean computed inside the reading function, on the sending call of a standard message; unpackable or non-standard texts are excluded and counted.
+- Report the repeat rate by SNR band, K2 against DEC.
+- For targets that repeat, report Δrep = reported SNR here − reported SNR in the repeat cycle. Split it by whether that repeat was itself crowded (another WSJT-X decode within ±50 Hz) or isolated.
+- An isolated repeat gives an independent label for T's strength: if K2's Δrep against isolated repeats is clearly positive and DEC's is not, that supports WEAK without using M1 at all.
+
+### 6b.6 Checks, before any result is read
+
+- **C5 (M1 is not flat; HK-026):** on synthetic cycles in white noise (QA synthesises with the subfeas analytic model, Q-prefix texts only), T is placed at true SNR −20, −15, −10, −5 and 0 dB, 20 cycles each. The slope of SNR_meas (uncalibrated) against the true SNR is **0.9–1.1** (the measure follows a 1 dB change by 1 dB; ±10 % allows for the floor estimate). The spread within each level is reported.
+- **C6 (M2 sees a neighbour; HK-026):** on 100 DEC targets on ORES+, inject one synthetic FT8 signal at T's DT and T's f + 2 × 6.25 Hz, at −6, −3 and 0 dB relative to T's measured signal power. The rise in I/S must match the value expected from the injected tones (computed inside the function) to within **±1.5 dB** at every level. That bar is new (HK-038): it is about half the 3 dB step between levels, so the check can tell adjacent levels apart.
+- **C7 (ORES+ reproduces ORES where it should):** on targets where ORES+ removed nothing extra, ORES+ audio equals ORES audio bit for bit. Checked mechanically, with no tolerance.
+- **C8 (calibration is stable):** the per-slice DEC calibration constants agree within 1.5 dB across the three slices (the same 1.5 dB as C6, for the same reason). If they do not, report per slice and do not pool.
+
+If C5 or C6 fails, M1 or M2 is not read, and that is reported. It is not repaired in this stage.
+
+### 6b.7 Classification and reading rule (mechanical; frames the report, does not gate; HK-021)
+
+- **S50:** the reported SNR at which DEC's L1 rescue on ORIG falls to 50 %. Measured in this run from the stage-1 DEC rows (logistic fit on reported SNR; HK-038: today's population, today's build). If DEC never falls below 50 % inside the population, S50 is reported as "below the lowest DEC SNR" and WEAK uses that lowest SNR instead. That makes the test conservative, and it is stated.
+- **I90:** the 90th percentile of DEC's I/S on ORES+ in the same SNR band.
+
+Each K2 target is put in exactly one class, on ORES+, in this order:
+1. **WEAK:** SNR_meas < S50.
+2. **INTERFERED:** not WEAK, and I/S > I90.
+3. **NEITHER:** the rest.
+
+The classes are exclusive and cover every target. Report the class shares per band (primary: ≥ −10 dB, complete removal), with K2-iso and DEC classified the same way as references. By construction, DEC's INTERFERED share is at most 10 %.
+
+What each outcome would lead to (the Captain decides):
+
+| Main finding (≥ −10 dB, more than 50 % of K2 in one class) | Leads to |
+|---|---|
+| **WEAK**, with Δrep agreeing if 6b.5 ran | WSJT-X's SNR label overstates crowded decodes, and K2 is a sensitivity problem near threshold, not a crowding problem. Either stop K2 or open a sensitivity lever (e.g. OSD depth, deeper search) as its own arm. |
+| **INTERFERED**, and ORES+ rescue ≥ 2 × ORES rescue | The interference comes from signals lean itself decodes, so the quality of lean's own subtraction is the lever. A build spec for that follows (it would be new for lean; the classic-era closure is prior only, Captain 2026-11-27). |
+| **INTERFERED**, and ORES+ rescue < 2 × ORES | The energy comes from signals nobody decoded. Only joint multi-signal demodulation could help. The Architect would recommend stopping K2 here. |
+| **NEITHER**, or no class above 50 % | Not explained by these measures. Report the mix and stop K2. |
+
+The 50 % and 2× bars are judgement calls, not drawn from earlier data. They only say which branch the report leads with; every class share is reported regardless.
+
+### 6b.8 Predictions (scored at the ruling, in the ledger)
+
+| ID | Prediction | p |
+|---|---|---|
+| KL-7 | WEAK holds more than 50 % of K2 at ≥ −10 dB (complete removal, ORES+) | 0.35 |
+| KL-8 | INTERFERED holds more than 50 % of K2 at ≥ −10 dB | 0.40 |
+| KL-9 | ORES+ L1 rescues at least 2 × ORES L1 on K2 at ≥ −10 dB | 0.25 |
+| KL-10 | K2's median Δlabel at ≥ −10 dB is at least 3 dB below DEC's | 0.55 |
+| KL-11 | If 6b.5 runs: K2's repeat rate at ≥ −10 dB is within 10 pp of DEC's | 0.60 |
+
+KL-10 can hold while KL-7 fails: the label can be inflated by several dB without T falling below S50.
+
+### 6b.9 Reported
+
+A §8 in the result note (aggregates only; checks C5–C8 first), a stage-5 block in `k2_llr_lab.json`, and run cost. It rides in the same sprint PR as stage 1.
+
 ## 7. Deliverable
 
 A result note `qa/rr-study/results/2026-11-26-lc-base/k2-llr-lab-result.md` plus `k2_llr_lab.json` and the scripts under `qa/decoder-rebuild/` (`k2_llr_lab.py`, `k2_llr_lab_report.py`). The note holds aggregates only and names the controls' outcomes first. It rides in the next sprint PR.
