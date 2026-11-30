@@ -1,0 +1,321 @@
+{
+ "NB": {
+  "TRAIN": {
+   "cycles": 200,
+   "templates": {
+    "live": 10875,
+    "shadow": 14415
+   },
+   "detected_at_1.0": {
+    "live": 312,
+    "shadow": 3
+   },
+   "x0.9": {
+    "new_live": 53,
+    "new_shadow": 0,
+    "new_live_dedup_cycle_text": 53,
+    "new_live_text_known": 53,
+    "new_B_confirmed": 36,
+    "new_B_confirmed_not_in_A": 22
+   },
+   "x0.8": {
+    "new_live": 86,
+    "new_shadow": 0,
+    "new_live_dedup_cycle_text": 85,
+    "new_live_text_known": 85,
+    "new_B_confirmed": 58,
+    "new_B_confirmed_not_in_A": 40
+   },
+   "x0.7": {
+    "new_live": 100,
+    "new_shadow": 0,
+    "new_live_dedup_cycle_text": 99,
+    "new_live_text_known": 99,
+    "new_B_confirmed": 63,
+    "new_B_confirmed_not_in_A": 45
+   },
+   "x0.6": {
+    "new_live": 107,
+    "new_shadow": 0,
+    "new_live_dedup_cycle_text": 106,
+    "new_live_text_known": 106,
+    "new_B_confirmed": 65,
+    "new_B_confirmed_not_in_A": 47
+   },
+   "x0.5": {
+    "new_live": 110,
+    "new_shadow": 0,
+    "new_live_dedup_cycle_text": 109,
+    "new_live_text_known": 109,
+    "new_B_confirmed": 65,
+    "new_B_confirmed_not_in_A": 47
+   }
+  },
+  "HELD-OUT": {
+   "cycles": 200,
+   "templates": {
+    "live": 10625,
+    "shadow": 13585
+   },
+   "detected_at_1.0": {
+    "live": 324,
+    "shadow": 0
+   },
+   "x0.9": {
+    "new_live": 41,
+    "new_shadow": 0,
+    "new_live_dedup_cycle_text": 41,
+    "new_live_text_known": 41,
+    "new_B_confirmed": 26,
+    "new_B_confirmed_not_in_A": 21
+   },
+   "x0.8": {
+    "new_live": 73,
+    "new_shadow": 1,
+    "new_live_dedup_cycle_text": 73,
+    "new_live_text_known": 73,
+    "new_B_confirmed": 45,
+    "new_B_confirmed_not_in_A": 37
+   },
+   "x0.7": {
+    "new_live": 93,
+    "new_shadow": 1,
+    "new_live_dedup_cycle_text": 93,
+    "new_live_text_known": 93,
+    "new_B_confirmed": 56,
+    "new_B_confirmed_not_in_A": 45
+   },
+   "x0.6": {
+    "new_live": 105,
+    "new_shadow": 2,
+    "new_live_dedup_cycle_text": 105,
+    "new_live_text_known": 105,
+    "new_B_confirmed": 60,
+    "new_B_confirmed_not_in_A": 47
+   },
+   "x0.5": {
+    "new_live": 106,
+    "new_shadow": 5,
+    "new_live_dedup_cycle_text": 106,
+    "new_live_text_known": 106,
+    "new_B_confirmed": 60,
+    "new_B_confirmed_not_in_A": 47
+   }
+  },
+  "ALL": {
+   "cycles": 400,
+   "templates": {
+    "live": 21500,
+    "shadow": 28000
+   },
+   "detected_at_1.0": {
+    "live": 636,
+    "shadow": 3
+   },
+   "x0.9": {
+    "new_live": 94,
+    "new_shadow": 0,
+    "new_live_dedup_cycle_text": 94,
+    "new_live_text_known": 94,
+    "new_B_confirmed": 62,
+    "new_B_confirmed_not_in_A": 43
+   },
+   "x0.8": {
+    "new_live": 159,
+    "new_shadow": 1,
+    "new_live_dedup_cycle_text": 158,
+    "new_live_text_known": 158,
+    "new_B_confirmed": 103,
+    "new_B_confirmed_not_in_A": 77
+   },
+   "x0.7": {
+    "new_live": 193,
+    "new_shadow": 1,
+    "new_live_dedup_cycle_text": 192,
+    "new_live_text_known": 192,
+    "new_B_confirmed": 119,
+    "new_B_confirmed_not_in_A": 90
+   },
+   "x0.6": {
+    "new_live": 212,
+    "new_shadow": 2,
+    "new_live_dedup_cycle_text": 211,
+    "new_live_text_known": 211,
+    "new_B_confirmed": 125,
+    "new_B_confirmed_not_in_A": 94
+   },
+   "x0.5": {
+    "new_live": 216,
+    "new_shadow": 5,
+    "new_live_dedup_cycle_text": 215,
+    "new_live_text_known": 215,
+    "new_B_confirmed": 125,
+    "new_B_confirmed_not_in_A": 94
+   }
+  }
+ },
+ "NQ": {
+  "TRAIN": {
+   "cycles": 200,
+   "templates": {
+    "live": 4019,
+    "shadow": 5367
+   },
+   "detected_at_1.0": {
+    "live": 149,
+    "shadow": 1
+   },
+   "x0.9": {
+    "new_live": 40,
+    "new_shadow": 0,
+    "new_live_dedup_cycle_text": 40,
+    "new_live_text_known": 40,
+    "new_B_confirmed": 0,
+    "new_B_confirmed_not_in_A": 0
+   },
+   "x0.8": {
+    "new_live": 62,
+    "new_shadow": 0,
+    "new_live_dedup_cycle_text": 62,
+    "new_live_text_known": 62,
+    "new_B_confirmed": 0,
+    "new_B_confirmed_not_in_A": 0
+   },
+   "x0.7": {
+    "new_live": 81,
+    "new_shadow": 0,
+    "new_live_dedup_cycle_text": 81,
+    "new_live_text_known": 81,
+    "new_B_confirmed": 0,
+    "new_B_confirmed_not_in_A": 0
+   },
+   "x0.6": {
+    "new_live": 87,
+    "new_shadow": 0,
+    "new_live_dedup_cycle_text": 87,
+    "new_live_text_known": 87,
+    "new_B_confirmed": 0,
+    "new_B_confirmed_not_in_A": 0
+   },
+   "x0.5": {
+    "new_live": 88,
+    "new_shadow": 0,
+    "new_live_dedup_cycle_text": 88,
+    "new_live_text_known": 88,
+    "new_B_confirmed": 0,
+    "new_B_confirmed_not_in_A": 0
+   }
+  },
+  "HELD-OUT": {
+   "cycles": 200,
+   "templates": {
+    "live": 3903,
+    "shadow": 5049
+   },
+   "detected_at_1.0": {
+    "live": 154,
+    "shadow": 0
+   },
+   "x0.9": {
+    "new_live": 51,
+    "new_shadow": 1,
+    "new_live_dedup_cycle_text": 51,
+    "new_live_text_known": 51,
+    "new_B_confirmed": 0,
+    "new_B_confirmed_not_in_A": 0
+   },
+   "x0.8": {
+    "new_live": 83,
+    "new_shadow": 1,
+    "new_live_dedup_cycle_text": 82,
+    "new_live_text_known": 82,
+    "new_B_confirmed": 0,
+    "new_B_confirmed_not_in_A": 0
+   },
+   "x0.7": {
+    "new_live": 99,
+    "new_shadow": 1,
+    "new_live_dedup_cycle_text": 97,
+    "new_live_text_known": 97,
+    "new_B_confirmed": 0,
+    "new_B_confirmed_not_in_A": 0
+   },
+   "x0.6": {
+    "new_live": 105,
+    "new_shadow": 1,
+    "new_live_dedup_cycle_text": 102,
+    "new_live_text_known": 102,
+    "new_B_confirmed": 0,
+    "new_B_confirmed_not_in_A": 0
+   },
+   "x0.5": {
+    "new_live": 107,
+    "new_shadow": 1,
+    "new_live_dedup_cycle_text": 104,
+    "new_live_text_known": 104,
+    "new_B_confirmed": 0,
+    "new_B_confirmed_not_in_A": 0
+   }
+  },
+  "ALL": {
+   "cycles": 400,
+   "templates": {
+    "live": 7922,
+    "shadow": 10416
+   },
+   "detected_at_1.0": {
+    "live": 303,
+    "shadow": 1
+   },
+   "x0.9": {
+    "new_live": 91,
+    "new_shadow": 1,
+    "new_live_dedup_cycle_text": 91,
+    "new_live_text_known": 91,
+    "new_B_confirmed": 0,
+    "new_B_confirmed_not_in_A": 0
+   },
+   "x0.8": {
+    "new_live": 145,
+    "new_shadow": 1,
+    "new_live_dedup_cycle_text": 144,
+    "new_live_text_known": 144,
+    "new_B_confirmed": 0,
+    "new_B_confirmed_not_in_A": 0
+   },
+   "x0.7": {
+    "new_live": 180,
+    "new_shadow": 1,
+    "new_live_dedup_cycle_text": 178,
+    "new_live_text_known": 178,
+    "new_B_confirmed": 0,
+    "new_B_confirmed_not_in_A": 0
+   },
+   "x0.6": {
+    "new_live": 192,
+    "new_shadow": 1,
+    "new_live_dedup_cycle_text": 189,
+    "new_live_text_known": 189,
+    "new_B_confirmed": 0,
+    "new_B_confirmed_not_in_A": 0
+   },
+   "x0.5": {
+    "new_live": 195,
+    "new_shadow": 1,
+    "new_live_dedup_cycle_text": 192,
+    "new_live_text_known": 192,
+    "new_B_confirmed": 0,
+    "new_B_confirmed_not_in_A": 0
+   }
+  }
+ },
+ "TRAIN_pick_factor": 0.7,
+ "HELD_OUT_at_pick": {
+  "new_live": 93,
+  "new_shadow": 1,
+  "new_live_dedup_cycle_text": 93,
+  "new_live_text_known": 93,
+  "new_B_confirmed": 56,
+  "new_B_confirmed_not_in_A": 45
+ }
+}

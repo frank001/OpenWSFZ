@@ -81,3 +81,23 @@ It does not say the 723 are all real: B is one more decoder, AP on, and nothing 
 **Q3, the 468 without a same-text daemon prior:** same call pair decoded by the daemon 15-90 s earlier 205; only the WSJT-X side had an earlier decode 167; nothing earlier within 6 cycles 96.
 
 **Q4, the 189 strong (> -10 dB):** a7 131, a1 31, unmarked 27; another A or B decode within 3.125 Hz in the same cycle: 52 (28 %); none: 137.
+
+## 8. T_E lead (Architect ASK 1 and the stale-text check; `ap_te_sweep.json`, `ap_stale.json`; scripts `ap_te_sweep.py`, `ap_stale.py`, `qa/decoder-rebuild/ap_shadow_run.py`, `ap_te_run.py`)
+
+**Shadow null** (NB and NQ re-run with `--xc-shadow 1`, same flags, dll `e7579112`, 0 abandoned): templates NB live 21,500 / shadow 28,000, NQ 7,922 / 10,416. At T_E: live detections NB 636, NQ 303; shadow 3 and 1. New detections when T_E is lowered (new live / new shadow), NB: x0.9 94 / 0, x0.8 159 / 1, x0.7 193 / 1, x0.6 212 / 2, x0.5 216 / 5; NQ: 91 / 1, 145 / 1, 180 / 1, 192 / 1, 195 / 1. New live detections confirmed by B (B decoded that text that cycle), NB: 62, 103, 119, 125, 125 (of which not in A: 43, 77, 90, 94, 94). TRAIN (first 200 cycles) pick on the rule "lowest factor whose new shadow detections are <= 10 % of the new live ones" = 0.7; HELD-OUT (last 200) at x0.7: new live 93, new shadow 1, new B-confirmed 56 (45 not in A). Predictions TE-1, TE-2, TE-3 (Architect): all met.
+
+**Real replay at T_E = 0.7 x default** (tag `te70`; `--xc-defaults 0 --xc-te 2.1532 --xc-veto 1 --xc-tp 2.2220`; no src change), against the live WSJT-X log of the night, same session conditions as the `aps` arm:
+
+| | NB baseline (1.0) | NB te70 | NQ baseline | NQ te70 |
+|---|---:|---:|---:|---:|
+| rows (ours) | 14,432 | 14,636 | 5,629 | 5,814 |
+| matched | 13,806 | 13,836 | 5,361 | 5,378 |
+| rate | 92.249 % | 92.450 % | 87.057 % | 87.334 % |
+| ours_only | 4.183 % | 5.345 % | 4.352 % | 7.080 % |
+| XC published | 636 | 829 | 303 | 483 |
+| abandoned | 0 | 0 | 0 | 0 |
+| CPU s / cycle | 8.639 | 7.700 | 3.875 | 3.693 |
+
+CPU does not rise (the runs are sequential in one session, not an A/B pair; the noise between such runs was +-2.7 % in the FIT-COST pair). The new XC decodes are mostly not in the live log: NB +193 XC rows of which +30 matched (about 163 ours-only; B confirms 90 of them, 55 %); NQ +180 XC rows, +17 matched.
+
+**Stale-text check** (XC decode whose same-cycle neighbour within 6.25 Hz is a decode by live WSJT-X or our ordinary batches with the same call pair and a different text; s2 = the XC text is also in the live log): s1 = 0 and s2 = 0 in every cell: baseline NB 0 of 636, te70 NB 0 of 829 (new-only 0 of 193), baseline NQ 0 of 303, te70 NQ 0 of 483 (new-only 0 of 180). Instrument control: fabricated stale cases fire s1, a neighbour outside the tolerance does not, an XC text that is also in the live log lands in s2. What it cannot see: a stale decode whose true new text nobody else decoded.
