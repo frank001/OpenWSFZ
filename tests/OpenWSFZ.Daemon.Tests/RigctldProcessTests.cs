@@ -87,7 +87,7 @@ public sealed class RigctldProcessTests
         catch (IOException) { return true; }
     }
 
-    [WindowsOnlyFact(DisplayName = "FR-111 T4 (Windows): closing the job handle, as the OS does when the daemon dies, kills the child within 5 s")]
+    [WindowsOnlyFact(DisplayName = "FR-111: T4 (Windows): closing the job handle, as the OS does when the daemon dies, kills the child within 5 s")]
     public async Task Windows_JobHandleClosed_ChildGone()
     {
         var child = Process.Start(new ProcessStartInfo("ping.exe", "-n 300 127.0.0.1")
@@ -112,7 +112,7 @@ public sealed class RigctldProcessTests
         }
     }
 
-    [PosixOnlyFact(DisplayName = "FR-111 T4 (Linux/macOS): the watcher kills its child when its parent is killed hard")]
+    [PosixOnlyFact(DisplayName = "FR-111: T4 (Linux/macOS): the watcher kills its child when its parent is killed hard")]
     public async Task Posix_ParentKilledHard_ChildGone()
     {
         // parent P --starts--> watcher W (the production script, "$@" = sleep 300) --starts--> G (sleep).
@@ -161,7 +161,7 @@ public sealed class RigctldProcessTests
 
     // ── T14: the supervisor with a real rigctld -m 1 (the built-in dummy rig) ────────────
 
-    [RigctldFact(DisplayName = "FR-111 T14: the supervisor starts rigctld -m 1, a read and a power set read back, stop leaves no listener")]
+    [RigctldFact(DisplayName = "FR-111: T14: the supervisor starts rigctld -m 1, a read and a power set read back, stop leaves no listener")]
     public async Task Supervisor_RealRigctld_ReadSetStop()
     {
         var exe  = RigctldLocator.Find()!;

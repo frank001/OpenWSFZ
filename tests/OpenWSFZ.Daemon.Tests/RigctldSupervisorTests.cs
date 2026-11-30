@@ -30,7 +30,7 @@ public sealed class RigctldSupervisorTests
         },
     };
 
-    [Fact(DisplayName = "FR-111 T1: a valid launch is an argument list, each argument its own element")]
+    [Fact(DisplayName = "FR-111: T1: a valid launch is an argument list, each argument its own element")]
     public void Plan_ValidConfig_ArgumentList()
     {
         var plan = RigctldLaunchPlan.Evaluate(ValidCat(), _ => true);
@@ -39,7 +39,7 @@ public sealed class RigctldSupervisorTests
         plan.Arguments.Should().Equal("-m", "1", "-T", "127.0.0.1", "-t", "4600", "-P", "RIG");
     }
 
-    [Fact(DisplayName = "FR-111 T1: rig port and baud rate add -r and -s only when set")]
+    [Fact(DisplayName = "FR-111: T1: rig port and baud rate add -r and -s only when set")]
     public void Plan_PortAndBaud_AddedWhenSet()
     {
         var cat = ValidCat(new RigctldLaunchConfig
@@ -51,7 +51,7 @@ public sealed class RigctldSupervisorTests
             .Should().Equal("-m", "7", "-r", "COM9", "-s", "19200", "-T", "127.0.0.1", "-t", "4600");
     }
 
-    [Theory(DisplayName = "FR-111 T1: every invalid condition launches nothing")]
+    [Theory(DisplayName = "FR-111: T1: every invalid condition launches nothing")]
     [InlineData("missing-path")]
     [InlineData("model-zero")]
     [InlineData("serialcat")]
@@ -72,7 +72,7 @@ public sealed class RigctldSupervisorTests
         plan.InvalidReason.Should().NotBeNullOrWhiteSpace();
     }
 
-    [Fact(DisplayName = "FR-111 T1: a config without the launch block is Disabled and logs nothing")]
+    [Fact(DisplayName = "FR-111: T1: a config without the launch block is Disabled and logs nothing")]
     public async Task Supervisor_NoLaunchBlock_DisabledAndSilent()
     {
         await using var h = new Harness(new CatConfig { Enabled = true, RigModel = "RigCtld" });
@@ -83,7 +83,7 @@ public sealed class RigctldSupervisorTests
         h.Log.Entries.Should().BeEmpty();
     }
 
-    [Fact(DisplayName = "FR-111 T1: enabled but invalid launches nothing and logs exactly one Warning with the reason")]
+    [Fact(DisplayName = "FR-111: T1: enabled but invalid launches nothing and logs exactly one Warning with the reason")]
     public async Task Supervisor_EnabledButInvalid_OneWarning()
     {
         await using var h = new Harness(ValidCat(), fileExists: false);
@@ -98,7 +98,7 @@ public sealed class RigctldSupervisorTests
 
     // ── T2: restart back-off ─────────────────────────────────────────────────
 
-    [Fact(DisplayName = "FR-111 T2: three crashes restart after 2, 4 and 8 s, count 3; the delay resets after 10 minutes up")]
+    [Fact(DisplayName = "FR-111: T2: three crashes restart after 2, 4 and 8 s, count 3; the delay resets after 10 minutes up")]
     public async Task Supervisor_Crashes_BackoffDoublesThenResets()
     {
         await using var h = new Harness(ValidCat());
@@ -127,7 +127,7 @@ public sealed class RigctldSupervisorTests
 
     // ── T3: port in use ──────────────────────────────────────────────────────
 
-    [Fact(DisplayName = "FR-111 T3: a port already listening is never taken over: PortInUse, one Error, nothing started or killed")]
+    [Fact(DisplayName = "FR-111: T3: a port already listening is never taken over: PortInUse, one Error, nothing started or killed")]
     public async Task Supervisor_PortInUse_NoLaunchOneError()
     {
         await using var h = new Harness(ValidCat(), portListening: true);
@@ -140,7 +140,7 @@ public sealed class RigctldSupervisorTests
         h.Log.Entries.Where(e => e.Level == LogLevel.Error).Should().ContainSingle();
     }
 
-    [Fact(DisplayName = "FR-111 T3: a port in use is probed about every 5 s, not every poll")]
+    [Fact(DisplayName = "FR-111: T3: a port in use is probed about every 5 s, not every poll")]
     public async Task Supervisor_PortInUse_ProbedEveryFiveSeconds()
     {
         var probes = 0;
@@ -158,7 +158,7 @@ public sealed class RigctldSupervisorTests
 
     // ── T18: launch change while keyed ───────────────────────────────────────
 
-    [Fact(DisplayName = "FR-111 T18: a launch-field change while keyed waits for the unkey, then restarts")]
+    [Fact(DisplayName = "FR-111: T18: a launch-field change while keyed waits for the unkey, then restarts")]
     public async Task Supervisor_LaunchChangeWhileKeyed_WaitsForUnkey()
     {
         await using var h = new Harness(ValidCat());
@@ -186,7 +186,7 @@ public sealed class RigctldSupervisorTests
         h.Starter.Arguments[1].Should().Contain("2");
     }
 
-    [Fact(DisplayName = "FR-111 T18: a daemon stop does not wait for the unkey")]
+    [Fact(DisplayName = "FR-111: T18: a daemon stop does not wait for the unkey")]
     public async Task Supervisor_DaemonStopWhileKeyed_DoesNotWait()
     {
         await using var h = new Harness(ValidCat());

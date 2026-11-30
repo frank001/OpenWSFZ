@@ -103,7 +103,7 @@ public sealed class RigEndpointTests : IClassFixture<RigApiFixture>
         return (r.StatusCode, doc.RootElement.Clone());
     }
 
-    [Fact(DisplayName = "FR-114 T8: POST /api/v1/rig/power answers 200 with the request and the read-back")]
+    [Fact(DisplayName = "FR-114: T8: POST /api/v1/rig/power answers 200 with the request and the read-back")]
     public async Task Power_Ok()
     {
         _f.Controller.PowerResult = new(RigSetOutcome.Ok, null, 30, 29.9, 0.299);
@@ -117,7 +117,7 @@ public sealed class RigEndpointTests : IClassFixture<RigApiFixture>
         _f.Controller.LastWatts.Should().Be(30);
     }
 
-    [Theory(DisplayName = "FR-114 T8: the controller's outcome maps to 409, 422 and 502 with its reason")]
+    [Theory(DisplayName = "FR-114: T8: the controller's outcome maps to 409, 422 and 502 with its reason")]
     [InlineData(RigSetOutcome.Conflict, "power-not-settable", 409)]
     [InlineData(RigSetOutcome.Unprocessable, "over-cap", 422)]
     [InlineData(RigSetOutcome.Failed, "rig-error", 502)]
@@ -131,7 +131,7 @@ public sealed class RigEndpointTests : IClassFixture<RigApiFixture>
         body.GetProperty("reason").GetString().Should().Be(reason);
     }
 
-    [Theory(DisplayName = "FR-114 T8: a malformed body answers 400")]
+    [Theory(DisplayName = "FR-114: T8: a malformed body answers 400")]
     [InlineData("not json")]
     [InlineData("{}")]
     [InlineData("""{"watts":"lots"}""")]
@@ -141,7 +141,7 @@ public sealed class RigEndpointTests : IClassFixture<RigApiFixture>
         status.Should().Be(HttpStatusCode.BadRequest);
     }
 
-    [Fact(DisplayName = "FR-114 T15: POST /api/v1/rig/mode while keyed answers 409 with the reason 'transmitting'")]
+    [Fact(DisplayName = "FR-114: T15: POST /api/v1/rig/mode while keyed answers 409 with the reason 'transmitting'")]
     public async Task Mode_WhileKeyed_409Transmitting()
     {
         _f.Controller.ModeResult = new(RigSetOutcome.Conflict, "transmitting");
@@ -152,7 +152,7 @@ public sealed class RigEndpointTests : IClassFixture<RigApiFixture>
         body.GetProperty("reason").GetString().Should().Be("transmitting");
     }
 
-    [Fact(DisplayName = "FR-114 T9: POST /api/v1/rig/mode answers 200 with the read-back and 422 for an unknown token")]
+    [Fact(DisplayName = "FR-114: T9: POST /api/v1/rig/mode answers 200 with the read-back and 422 for an unknown token")]
     public async Task Mode_OkAnd422()
     {
         _f.Controller.ModeResult = new(RigSetOutcome.Ok, ReadBackMode: "USB");
@@ -184,7 +184,7 @@ public sealed class RigEndpointTests : IClassFixture<RigApiFixture>
         without.RootElement.GetProperty("rigStateAgeMs").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
-    [Fact(DisplayName = "FR-116 T17: POST /api/v1/ptt/test is refused with the interlock reason when key-down is refused")]
+    [Fact(DisplayName = "FR-116: T17: POST /api/v1/ptt/test is refused with the interlock reason when key-down is refused")]
     public async Task PttTest_InterlockRefusal_409WithReason()
     {
         await _f.ConfigStore.SaveAsync(new AppConfig { Ptt = new PttConfig { Method = "CatCommand" } });
@@ -218,7 +218,7 @@ public sealed class RigEndpointTests : IClassFixture<RigApiFixture>
         return _f.AdifSpy.Records[before].TxPower;
     }
 
-    [Fact(DisplayName = "FR-118 T16: a typed power wins over the rig; blank with a fresh 49.6 W reading logs 50; blank with a stale or absent reading stays empty")]
+    [Fact(DisplayName = "FR-118: T16: a typed power wins over the rig; blank with a fresh 49.6 W reading logs 50; blank with a stale or absent reading stays empty")]
     public async Task LogQso_TxPower_FourCases()
     {
         _f.RigState.CanReport = true;
@@ -242,7 +242,7 @@ public sealed class TxPowerFallbackTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 30, 12, 0, 0, TimeSpan.Zero);
 
-    [Theory(DisplayName = "FR-118 T16: TxPowerFallback rounds to whole watts, honours the 5 s age limit and lets a typed value win")]
+    [Theory(DisplayName = "FR-118: T16: TxPowerFallback rounds to whole watts, honours the 5 s age limit and lets a typed value win")]
     [InlineData("25", 50.0, 0, "25", false)]
     [InlineData(null, 49.6, 1, "50", true)]
     [InlineData("", 49.4, 5, "49", true)]
@@ -257,7 +257,7 @@ public sealed class TxPowerFallbackTests
         rig.Should().Be(fromRig);
     }
 
-    [Fact(DisplayName = "FR-118 T16: no reading or unknown watts leaves the field as typed")]
+    [Fact(DisplayName = "FR-118: T16: no reading or unknown watts leaves the field as typed")]
     public void Resolve_NoReading_Unchanged()
     {
         TxPowerFallback.Resolve(null, null, Now).Should().Be((null, false));
@@ -269,7 +269,7 @@ public sealed class TxPowerFallbackTests
 [Trait("Category", "Unit")]
 public sealed class RigConfigOverlayTests
 {
-    [Fact(DisplayName = "FR-111 T19: a config post without the rig blocks leaves them unchanged")]
+    [Fact(DisplayName = "FR-111: T19: a config post without the rig blocks leaves them unchanged")]
     public void Overlay_WithoutRigBlocks_KeepsThem()
     {
         var current = new AppConfig() with
