@@ -8,6 +8,7 @@ using OpenWSFZ.Config;
 using OpenWSFZ.Daemon;
 using OpenWSFZ.Daemon.Cat;
 using OpenWSFZ.Daemon.Logging;
+using OpenWSFZ.Daemon.Rigctld;
 using OpenWSFZ.Ft8;
 using OpenWSFZ.Ft8.Dsp;
 using OpenWSFZ.Web;
@@ -593,7 +594,21 @@ var app = WebApp.Create(
         // CatPollingService registered as a singleton so ICatTuner (FR-045) can
         // be resolved from DI by the web layer.  Also wired as IHostedService
         // so the ASP.NET Core host starts and stops it automatically.
+        // Rig control (issue #252): shared rig state and keyed flag, the optional rigctld supervisor
+        // (registered BEFORE CatPollingService so it starts first and the child is up before CAT
+        // connects) and the read/write seams. With every new setting at its default nothing here
+        // changes behaviour (supervisor Disabled, guard a pass-through, rig fields null).
+        services.AddSingleton<RigState>();
+        services.AddSingleton<IRigState>(sp => sp.GetRequiredService<RigState>());
+        services.AddSingleton<PttKeyTracker>();
+        services.AddSingleton<IPttKeyState>(sp => sp.GetRequiredService<PttKeyTracker>());
+        services.AddSingleton<IRigctldProcessStarter, RigctldProcessStarter>();
+        services.AddSingleton<RigctldSupervisor>();
+        services.AddSingleton<IRigctldLaunchState>(sp => sp.GetRequiredService<RigctldSupervisor>());
+        services.AddHostedService(sp => sp.GetRequiredService<RigctldSupervisor>());
+
         services.AddSingleton<CatPollingService>();
+        services.AddSingleton<IRigController>(sp => sp.GetRequiredService<CatPollingService>());
         services.AddSingleton<ICatTuner>(sp => sp.GetRequiredService<CatPollingService>());
         services.AddSingleton<ICatController>(sp => sp.GetRequiredService<CatPollingService>());
         // ICatPttGate (task 6.4, FR-056): the narrow seam CatPttController depends on so
@@ -618,21 +633,35 @@ var app = WebApp.Create(
         // Settings → Advanced "Restart Daemon" action.
 #pragma warning disable CA1416
 #if WASAPI_SUPPORTED
+        // Issue #252 (FR-116): the selected controller is registered under its own type and wrapped
+        // by RigPttGuard, which is ALWAYS installed (a pass-through that tracks the keyed state when
+        // the interlock is off).
+        Func<IServiceProvider, IPttController> innerPtt;
         switch (PttControllerSelector.Resolve(configStore.Current.Ptt.Method, startupLogger))
         {
             case PttControllerKind.CatCommand:
-                services.AddSingleton<IPttController, CatPttController>();
+                services.AddSingleton<CatPttController>();
+                innerPtt = sp => sp.GetRequiredService<CatPttController>();
                 break;
             case PttControllerKind.SerialRtsDtr:
-                services.AddSingleton<IPttController, SerialRtsDtrPttController>();
+                services.AddSingleton<SerialRtsDtrPttController>();
+                innerPtt = sp => sp.GetRequiredService<SerialRtsDtrPttController>();
                 break;
             default:
-                services.AddSingleton<IPttController, AudioOnlyPttController>();
+                services.AddSingleton<AudioOnlyPttController>();
+                innerPtt = sp => sp.GetRequiredService<AudioOnlyPttController>();
                 break;
         }
 #else
-        services.AddSingleton<IPttController, NullPttController>();
+        services.AddSingleton<NullPttController>();
+        Func<IServiceProvider, IPttController> innerPtt = sp => sp.GetRequiredService<NullPttController>();
 #endif
+        services.AddSingleton<IPttController>(sp => new RigPttGuard(
+            innerPtt(sp),
+            sp.GetRequiredService<IConfigStore>(),
+            sp.GetRequiredService<IRigState>(),
+            sp.GetRequiredService<PttKeyTracker>(),
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger<RigPttGuard>()));
 #pragma warning restore CA1416
 
         // IDaemonRelauncher (remote-daemon-restart, task 4.x): the narrow seam

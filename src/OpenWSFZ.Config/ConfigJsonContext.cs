@@ -16,6 +16,8 @@ namespace OpenWSFZ.Config;
 [JsonSerializable(typeof(LoggingConfig))]
 [JsonSerializable(typeof(DecodeLogConfig))]
 [JsonSerializable(typeof(CatConfig))]
+[JsonSerializable(typeof(RigctldLaunchConfig))]
+[JsonSerializable(typeof(RigInterlockConfig))]
 [JsonSerializable(typeof(PttConfig))]
 [JsonSerializable(typeof(TxConfig))]
 [JsonSerializable(typeof(RemoteAccessConfig))]

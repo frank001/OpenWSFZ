@@ -561,6 +561,15 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
                 _operatorAbortRequested = false;
                 await SafeAbortToIdleAsync(stoppingToken, reason2).ConfigureAwait(false);
             }
+            catch (PttRefusedException ex)
+            {
+                // Issue #252 (FR-116): the rig interlock refused the key-down. Not a software
+                // fault: abort to idle through the existing path and carry the reason.
+                _logger.LogWarning(
+                    "QsoAnswererService: transmit refused by the rig interlock ({Reason}) in state {State}; resetting to Idle.",
+                    ex.Reason, _state);
+                await SafeAbortToIdleAsync(stoppingToken, $"Transmit refused: {ex.Reason}").ConfigureAwait(false);
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex,

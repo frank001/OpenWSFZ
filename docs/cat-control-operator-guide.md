@@ -107,13 +107,12 @@ intervals without requiring a restart.
 rigctl --list
 ```
 
-Look for your rig manufacturer and model. Note the numeric model ID.
+Look for your rig in the list. Note the numeric model ID.
 
-Example output (excerpt):
+Example output (excerpt; the first column is the model ID you need):
 ```
-  3021  Elecraft K3/K3S
-  3043  Elecraft KX3
-  2040  Icom IC-7300
+     1  Dummy
+  <id>  <maker> <model>
 ```
 
 ### Step 3 — Start rigctld
@@ -122,9 +121,9 @@ Example output (excerpt):
 rigctld -m <model-id> -r <serial-port> -s <baud-rate>
 ```
 
-Example for an Icom IC-7300 on COM6 at 19200 baud:
+Example for a rig whose Hamlib model ID is 1234, on COM6 at 19200 baud:
 ```
-rigctld -m 3073 -r COM6 -s 19200
+rigctld -m 1234 -r COM6 -s 19200
 ```
 
 Leave this terminal window open — `rigctld` must stay running while
@@ -240,6 +239,70 @@ responsibility).
 
 ---
 
+## Optional: let OpenWSFZ start rigctld, read power and mode (issue #252)
+
+Everything in this section is **off by default**. With the defaults the daemon behaves exactly as
+described above.
+
+**You install Hamlib yourself.** OpenWSFZ does not ship, bundle or download any Hamlib file; it
+only starts the `rigctld` program you installed, as a separate process, when you ask it to.
+
+### Starting rigctld from OpenWSFZ
+
+In Settings → Radio Hardware (transport `RigCtld`), tick **Let the daemon start rigctld** and fill
+in the path of the `rigctld` program, the Hamlib model number, and, if needed, the rig port, the
+baud rate and extra arguments (one per line). The daemon then:
+
+- starts `rigctld` itself, listening on `127.0.0.1` and the **rigctld port** of the transport;
+- restarts it after a crash, waiting 2 s, then 4 s, 8 s and so on up to 60 s (the wait starts over
+  after 10 minutes without a crash);
+- never starts a second one: if something already listens on that port it logs an error and shows
+  the state `PortInUse`, and it **never** stops a program it did not start;
+- stops it when you untick the box, change a launch field, or stop the daemon, and when the daemon
+  dies for any reason the child goes with it. A change made while the transmitter is keyed waits
+  until it is unkeyed.
+
+The state (`Disabled`, `Invalid`, `Starting`, `Running`, `Restarting`, `PortInUse`) and the restart
+count are shown under the checkbox and in `GET /api/v1/status`.
+
+### RF power and mode
+
+With `rigctld`, each poll also reads the rig's RF power (in watts when Hamlib can convert it) and
+mode, and the main page shows them next to the dial. They are read-only; a failed read leaves the
+value blank for that poll and never drops the connection. Every change, whether you set it through
+OpenWSFZ or on the radio, is written to the log once, with a UTC time.
+
+The API can set them: `POST /api/v1/rig/power` with `{"watts": 30}` and `POST /api/v1/rig/mode`
+with `{"mode": "PKTUSB"}`. Both read the value back and answer with it. A **power cap**
+(`cat.maxRfPowerWatts`, empty = no cap) rejects a higher request before any command is sent. A mode
+cannot be set while the transmitter is keyed; a power set can, up to the cap. `rigctld` itself
+validates nothing, so the daemon checks the range and the mode token before it sends.
+
+### Transmit interlock (optional)
+
+`tx.rigInterlock` (Settings → Radio Hardware) makes the daemon refuse to key when the rig is not as
+required: the reading is older than 5 s or unknown, the power is above the cap, or the mode differs
+from the one you require. The refusal, its reason (`rig-state-unknown`, `power-over-cap`,
+`power-unknown`, `mode-mismatch`) and a return to idle appear in the log and on the page; the PTT
+test button is refused the same way. With a transport that cannot report (SerialCat) an enabled
+interlock refuses every transmission, so leave it off there.
+
+### PTT safety recommendations
+
+- With PTT method `CatCommand`, the first command after every (re)connect is `\set_ptt 0`, and a
+  transmission that was running when the link dropped is aborted, not resumed.
+- Prefer the serial RTS/DTR method on a port other than the rig's own CAT port: the line is owned by
+  the daemon and drops when the daemon dies.
+- Set the transceiver's own transmit time-out timer: it is the hardware backstop that works even if
+  the computer hangs.
+
+### ADIF TX_PWR
+
+When the power field of the QSO log dialog is left empty, the daemon writes the rig's power, in whole
+watts, if the reading is at most 5 s old. A value you typed always wins.
+
+---
+
 ## Understanding the Status Bar
 
 | Display | Meaning |
@@ -317,8 +380,8 @@ using the wrong driver protocol.
 
 **Fix:**
 - Run `rigctl --list` again and double-check the model number for your
-  exact rig variant (e.g. IC-7300 vs IC-7300 (newer firmware) may have
-  different IDs).
+  exact rig variant (a variant or a newer firmware may have a different
+  ID).
 - Re-start `rigctld` with the correct `-m` value.
 
 ---
@@ -424,7 +487,7 @@ cold start or restart without it is completely unaffected.
 | Limitation | Workaround |
 |---|---|
 | SerialCat mode holds the serial port exclusively | Use RigCtld mode if WSJT-X must run simultaneously |
-| Only VFO-A frequency is read; VFO-B and mode are not polled | None — planned for a future change |
+| Only VFO-A frequency is read; VFO-B is not polled. RF power and mode are read, read-only, only through `rigctld` (not in SerialCat mode) | None — a control window is planned for a later step |
 | `ptt.method` changes require a Save + full daemon restart — not hot-reloaded, and the Settings-page Test button reflects the live (running), not the just-saved, method until you restart | Save, then use Settings → Advanced → Restart Daemon (no physical/console access required — see [Restarting the daemon remotely](#restarting-the-daemon-remotely) below), then reload the Settings page before using Test |
 | No mode-set or split support — PTT-over-CAT (FR-056) does not read back rig state to confirm it actually keyed, and neither does the Settings-page Test button (FR-057) | The hardware-acceptance gate for `cat-tx-ptt` requires a human to visually confirm real rig behaviour before this is considered safe to rely on |
 | When the daemon first starts, the status bar briefly shows `0.000 MHz` until the first successful poll | This clears within one poll interval (default 1 second) |

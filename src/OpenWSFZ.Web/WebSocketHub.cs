@@ -492,11 +492,14 @@ internal static class WebSocketHub
     /// </para>
     /// </summary>
     internal static void BroadcastCatStatus(
-        Guid scope, CatConnectionStatus status, double? dialFrequencyMHz)
+        Guid scope, CatConnectionStatus status, double? dialFrequencyMHz, RigStatusFields? rig = null)
     {
         if (ActiveSockets.IsEmpty) return;
 
-        var payload = new CatStatusPayload(status.ToString(), dialFrequencyMHz);
+        var payload = new CatStatusPayload(
+            status.ToString(), dialFrequencyMHz,
+            rig?.RfPowerWatts, rig?.RfPowerFraction, rig?.Mode, rig?.StateAgeMs,
+            rig?.LaunchState, rig?.RestartCount);
         var msg     = new WsCatStatusMessage(Type: "cat_status", Payload: payload);
         var json    = JsonSerializer.Serialize(msg, AppJsonContext.Default.WsCatStatusMessage);
         var bytes   = Encoding.UTF8.GetBytes(json);
