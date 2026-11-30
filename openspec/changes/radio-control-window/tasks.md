@@ -11,7 +11,7 @@
 - [x] 1.9 T-S8 `SerialCat`: `/rig/controls` is `canReport: false`; no extra command; the button rule disables it.
 - [x] 1.10 T-S9 JS (the repo's `node --test web/js/*.test.js`): the S-unit conversion (-54, -6, 0, 20, and a value below -54), the button enable rule over the four combinations, hiding a tab with nothing supported.
 - [x] 1.11 T-S11 the log (QA amendment B2): a level set and a func set each write one UTC `Z` line with source `api`, the name, the requested value, the read-back and the outcome; the extra poll reads write no line.
-- [ ] 1.12 T-S10 regression: the step-1 rig suites (T1 to T19) and the existing CAT, PTT, WebApp and web suites unchanged and green (state each "Passed: N").
+- [x] 1.12 T-S10 regression: the step-1 rig suites (T1 to T19) and the existing CAT, PTT, WebApp and web suites unchanged and green (state each "Passed: N").
 
 ## 2. Implementation (Developer)
 
@@ -24,7 +24,7 @@
 
 ## 3. Verification
 
-- [ ] 3.1 Full unfiltered `dotnet test OpenWSFZ.slnx`; `node --test web/js/*.test.js`; `openspec validate --all --strict`; `python tools/check_version_bump.py origin/main`; TraceabilityCheck over all test assemblies.
+- [x] 3.1 Full unfiltered `dotnet test OpenWSFZ.slnx`; `node --test web/js/*.test.js`; `openspec validate --all --strict`; `python tools/check_version_bump.py origin/main`; TraceabilityCheck over all test assemblies.
 - [ ] 3.2 QA: HK-039 review record before any acceptance run; an NFR-019 grep of the whole diff (and the guide) for maker and model names.
 - [ ] 3.3 QA: P0-station (read-only, the radio on in receive, daemon stopped, no set, no PTT): the reply of each receive read and of the three transmit meters in receive, on his radio.
 - [ ] 3.4 QA: `python tools/pre_merge_check.py` from a clean checkout of the exact commit before any push (HK-006); the macOS result from the CI.
