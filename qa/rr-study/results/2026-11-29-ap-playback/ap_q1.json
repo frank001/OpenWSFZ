@@ -1,0 +1,56 @@
+{
+ "targets": 255,
+ "rows": {
+  "(a) no harness row": 5,
+  "(a) only chained (batch 3/4)": 15,
+  "(b) in store, not tested": 8,
+  "(c) S_E* < T_E": 161,
+  "(d) S_E* >= T_E, S_P < T_P": 33,
+  "(e) vetoed (R14)": 20,
+  "(f) detected, not published": 13
+ },
+ "c_SE_over_TE": {
+  "0.5-0.7": 22,
+  "0.7-0.8": 26,
+  "0.8-0.9": 57,
+  "0.9-1.0": 51,
+  "<0.5": 5
+ },
+ "c_target_vs_prior_freq_gap_hz": {
+  "10-50": 1,
+  "<=3": 159,
+  ">50": 1
+ },
+ "d_SP_over_TP": {
+  "0.5-0.7": 5,
+  "0.7-0.8": 4,
+  "0.8-0.9": 7,
+  "0.9-1.0": 7,
+  "<0.5": 10
+ },
+ "b_split": {
+  "harness published the same text this cycle (kinds [2])": 2,
+  "no harness row for this text this cycle": 6
+ },
+ "f_split": {
+  "harness has this text this cycle, kinds [3]": 13
+ },
+ "baseline_all_tested_SE_over_TE": {
+  "<0.5": 14742,
+  "0.5-0.7": 3676,
+  "0.9-1.0": 390,
+  "0.8-0.9": 574,
+  "0.7-0.8": 920,
+  ">=1": 1198
+ },
+ "if_T_E_lowered_to_x_times: templates newly passing E, P and the veto (pool)": {
+  "0.7": 193,
+  "0.8": 159,
+  "0.9": 94
+ },
+ "of_which_B_confirmed_targets_in_(c)": {
+  "0.7": 83,
+  "0.8": 72,
+  "0.9": 39
+ }
+}

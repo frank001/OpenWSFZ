@@ -71,3 +71,13 @@ AP-1 (G >= 1 %): met (7.8 %). AP-2 (>= 80 % of G is CQ): not met (31 %). AP-3 (C
 ## 6. What this note does not say
 
 It does not say the 723 are all real: B is one more decoder, AP on, and nothing here judges them against PSK Reporter. It does not compare against the live night (a playback chain of its own). The pilot is not in any figure.
+
+## 7. Architect's follow-up questions (2026-11-30; `ap_q1.json`, `ap_q234.json`; scripts `ap_q1.py`, `ap_q234.py`)
+
+**Q1, the 255 prior-present misses** (harness replay, probe on; rows exclusive): (a) prior not in the store 20 (hashed 0, no harness row 5, only chained batch 3/4 15); (b) in the store, not tested 8; **(c) S_E* < T_E 161 (63 %)**; (d) S_E* >= T_E, S_P < T_P 33; (e) vetoed 20; (f) detected, not published 13 (all 13: the harness published the text as batch 3, the daemon playback did not; not stage losses). The Architect's prior (a largest, 0.45): missed. (c): S_E*/T_E <0.5 5, 0.5-0.7 22, 0.7-0.8 26, 0.8-0.9 57, 0.9-1.0 51; against all 21,500 tested templates (<0.5 14,742, 0.5-0.7 3,676, 0.7-0.8 920, 0.8-0.9 574, 0.9-1.0 390, >=1 1,198) the target density rises from 0.03 % to 13 % toward the threshold. Lowering T_E (offline count): x0.9 94 new detections, 39 B-confirmed; x0.8 159 and 72; x0.7 193 and 83. Join note: the store's dt differs from nc.tsv's by 0, +-0.02 or +-0.04 s; a +-0.006 s join gave a false 176 "not tested".
+
+**Q2, realness** (same text decoded by A or the daemon 30/60/90 s later): the 723 B-only decodes the daemon lacks repeat in 232 of 712 (32.6 %); matched A and daemon 51.3 %; OpenWSFZ-only confirmed by B 61.9 %; at equal SNR the 723 repeat at 24-37 % against 40-53 % and 44-69 %.
+
+**Q3, the 468 without a same-text daemon prior:** same call pair decoded by the daemon 15-90 s earlier 205; only the WSJT-X side had an earlier decode 167; nothing earlier within 6 cycles 96.
+
+**Q4, the 189 strong (> -10 dB):** a7 131, a1 31, unmarked 27; another A or B decode within 3.125 Hz in the same cycle: 52 (28 %); none: 137.
