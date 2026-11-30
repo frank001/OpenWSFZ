@@ -301,6 +301,30 @@ interlock refuses every transmission, so leave it off there.
 When the power field of the QSO log dialog is left empty, the daemon writes the rig's power, in whole
 watts, if the reading is at most 5 s old. A value you typed always wins.
 
+### The Radio window (issue #252, step 2)
+
+With `rigctld` as the transport and CAT enabled, the main page's **Radio** link (beside Settings)
+opens the radio controls in a window like Settings. With CAT disabled, or with the direct serial
+transport, the link is greyed out and its tooltip says why: only `rigctld` can report the radio's
+state back.
+
+The window polls about once a second **while it is open**; closing it ends the extra reads within
+5 seconds. With the window closed the daemon asks the radio exactly what it asked before.
+
+- **Transmit:** RF power (a slider and a number box, from the radio's lowest to its highest power and
+  never above the power cap; they stay disabled until the daemon has converted that range to watts,
+  about a second after opening) and the mode. A mode cannot be changed while transmitting. Output
+  power, SWR and ALC are read only while transmitting and are greyed out otherwise.
+- **Receiver:** the S-meter (S0 to S9, then S9 plus dB; greyed out while transmitting), preamp and
+  attenuator (a list with Off), noise blanker, noise reduction, AF gain and RF gain. Receiver
+  settings can be changed while transmitting.
+
+A control the radio does not offer is hidden, and a tab with nothing to show is hidden. The window
+never shows a value it sent unless the radio read it back: each change shows the value the radio
+reported or the reason it was refused (for example "not a step this radio offers"), and the control
+returns to what the radio last reported. Only a fixed set of controls is offered; other settings of
+the radio are never read or changed from here.
+
 ---
 
 ## Understanding the Status Bar

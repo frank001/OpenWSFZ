@@ -609,6 +609,7 @@ var app = WebApp.Create(
 
         services.AddSingleton<CatPollingService>();
         services.AddSingleton<IRigController>(sp => sp.GetRequiredService<CatPollingService>());
+        services.AddSingleton<IRigControlsView>(sp => sp.GetRequiredService<CatPollingService>());
         services.AddSingleton<ICatTuner>(sp => sp.GetRequiredService<CatPollingService>());
         services.AddSingleton<ICatController>(sp => sp.GetRequiredService<CatPollingService>());
         // ICatPttGate (task 6.4, FR-056): the narrow seam CatPttController depends on so

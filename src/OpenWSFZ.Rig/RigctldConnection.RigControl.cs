@@ -19,14 +19,10 @@ public sealed partial class RigctldConnection
     internal static readonly TimeSpan CapabilityDumpTimeout = TimeSpan.FromSeconds(3);
 
     private static readonly Regex ModeTokenPattern = ModeTokenRegex();
-    private static readonly Regex PowerLevelPattern = PowerLevelRegex();
 
     [GeneratedRegex("^[A-Za-z0-9]{1,16}$")]
     private static partial Regex ModeTokenRegex();
 
-    // The whole token "RFPOWER(" (never the prefix "RF", which is RF gain): "RFPOWER(min..max/step)".
-    [GeneratedRegex(@"(?<![A-Za-z0-9_])RFPOWER\((?<min>-?[0-9.]+)\.\.(?<max>-?[0-9.]+)/")]
-    private static partial Regex PowerLevelRegex();
 
     private async Task<string> ExchangeLineAsync(string command, CancellationToken ct)
     {
@@ -121,42 +117,120 @@ public sealed partial class RigctldConnection
         return ParseCapabilities(lines);
     }
 
-    /// <summary>Parses the lines of the capability dump (everything before the final <c>RPRT</c>).</summary>
+    /// <summary>One <c>NAME(min..max/step)</c> level token, whole (a prefix never matches).</summary>
+    private static readonly Regex LevelTokenPattern = LevelTokenRegex();
+
+    [GeneratedRegex(@"^(?<name>[A-Z][A-Z0-9_]*)\((?<min>-?[0-9.]+)\.\.(?<max>-?[0-9.]+)/(?<step>-?[0-9.]+)\)$")]
+    private static partial Regex LevelTokenRegex();
+
+    private static readonly Regex DbTokenPattern = DbTokenRegex();
+
+    [GeneratedRegex(@"^(?<db>[0-9]+)dB$")]
+    private static partial Regex DbTokenRegex();
+
+    private static bool TryParseNumber(string text, out double value)
+        => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+
+    /// <summary>
+    /// Parses the lines of the capability dump (everything before the final <c>RPRT</c>). Only the
+    /// unindented top-level lines count. Every name is matched as a whole token, so <c>RF(</c>,
+    /// <c>RFPOWER(</c> and <c>RFPOWER_METER(</c> are three names. A malformed token makes only that
+    /// control unsupported and adds one warning; nothing here throws.
+    /// </summary>
     internal static RigCapabilities ParseCapabilities(IReadOnlyList<string> lines)
     {
-        string? getLevel = null, setLevel = null, modeList = null;
+        string? getLevel = null, setLevel = null, getFunc = null, setFunc = null, modeList = null, preamp = null, att = null;
         var watts = false;
         foreach (var line in lines)
         {
-            // Only the unindented top-level lines count; nested sections repeat "Mode list:" indented.
             if (getLevel is null && line.StartsWith("Get level:", StringComparison.Ordinal)) getLevel = line;
             else if (setLevel is null && line.StartsWith("Set level:", StringComparison.Ordinal)) setLevel = line;
+            else if (getFunc is null && line.StartsWith("Get functions:", StringComparison.Ordinal)) getFunc = line;
+            else if (setFunc is null && line.StartsWith("Set functions:", StringComparison.Ordinal)) setFunc = line;
             else if (modeList is null && line.StartsWith("Mode list:", StringComparison.Ordinal)) modeList = line;
+            else if (preamp is null && line.StartsWith("Preamp:", StringComparison.Ordinal)) preamp = line;
+            else if (att is null && line.StartsWith("Attenuator:", StringComparison.Ordinal)) att = line;
             else if (line.StartsWith("Can get power2mW:", StringComparison.Ordinal))
                 watts = line.TrimEnd().EndsWith('Y');
         }
 
-        var readable = getLevel is not null && PowerLevelPattern.IsMatch(getLevel);
-        var settable = setLevel is not null && PowerLevelPattern.IsMatch(setLevel);
+        var warnings = new List<string>();
+        var getLevels = ParseLevels(getLevel, "Get level:", warnings);
+        var setLevels = ParseLevels(setLevel, "Set level:", warnings);
 
+        var readable = getLevels.ContainsKey("RFPOWER");
+        var settable = setLevels.ContainsKey("RFPOWER");
         double min = 0.0, max = 1.0;
-        var m = settable ? PowerLevelPattern.Match(setLevel!)
-              : readable ? PowerLevelPattern.Match(getLevel!)
-              : null;
-        if (m is { Success: true }
-            && double.TryParse(m.Groups["min"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var lo)
-            && double.TryParse(m.Groups["max"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var hi))
-        {
-            min = lo;
-            max = hi;
-        }
+        if (settable) { min = setLevels["RFPOWER"].Min; max = setLevels["RFPOWER"].Max; }
+        else if (readable) { min = getLevels["RFPOWER"].Min; max = getLevels["RFPOWER"].Max; }
 
         IReadOnlyList<string> modes = modeList is null
             ? Array.Empty<string>()
             : modeList["Mode list:".Length..].Split(
                 ' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-        return new RigCapabilities(readable, settable, min, max, watts, modes);
+        return new RigCapabilities(readable, settable, min, max, watts, modes)
+        {
+            GetLevels    = getLevels,
+            SetLevels    = setLevels,
+            GetFuncs     = ParseNames(getFunc, "Get functions:"),
+            SetFuncs     = ParseNames(setFunc, "Set functions:"),
+            PreampDb     = ParseDb(preamp, "Preamp:", warnings),
+            AttenuatorDb = ParseDb(att, "Attenuator:", warnings),
+            Warnings     = warnings,
+        };
+    }
+
+    private static Dictionary<string, RigLevelRange> ParseLevels(string? line, string prefix, List<string> warnings)
+    {
+        var result = new Dictionary<string, RigLevelRange>(StringComparer.Ordinal);
+        if (line is null) return result;
+
+        foreach (var token in line[prefix.Length..].Split(
+                     ' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var m = LevelTokenPattern.Match(token);
+            if (m.Success
+                && TryParseNumber(m.Groups["min"].Value, out var lo)
+                && TryParseNumber(m.Groups["max"].Value, out var hi)
+                && TryParseNumber(m.Groups["step"].Value, out var st))
+            {
+                result[m.Groups["name"].Value] = new RigLevelRange(lo, hi, st);
+            }
+            else
+            {
+                var open = token.IndexOf('(');
+                warnings.Add($"{prefix} malformed token '{(open > 0 ? token[..open] : token)}' — that control is unsupported.");
+            }
+        }
+        return result;
+    }
+
+    private static IReadOnlyList<string> ParseNames(string? line, string prefix)
+        => line is null
+            ? Array.Empty<string>()
+            : line[prefix.Length..].Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static IReadOnlyList<int> ParseDb(string? line, string prefix, List<string> warnings)
+    {
+        if (line is null) return Array.Empty<int>();
+        var result = new List<int>();
+        foreach (var token in line[prefix.Length..].Split(
+                     ' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (token.Equals("None", StringComparison.OrdinalIgnoreCase)) continue;
+            var m = DbTokenPattern.Match(token);
+            if (m.Success && int.TryParse(m.Groups["db"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var db))
+            {
+                result.Add(db);
+            }
+            else
+            {
+                warnings.Add($"{prefix} malformed entry '{token}' — the list is unsupported.");
+                return Array.Empty<int>();
+            }
+        }
+        return result;
     }
 
     /// <inheritdoc/>
@@ -215,4 +289,37 @@ public sealed partial class RigctldConnection
     /// <inheritdoc/>
     public Task SetModeAsync(string modeToken, CancellationToken ct = default)
         => ExpectOkAsync($@"\set_mode {RequireToken(modeToken)} 0", ct);
+
+    private static readonly Regex NamePattern = NameRegex();
+
+    [GeneratedRegex("^[A-Z][A-Z0-9_]{0,31}$")]
+    private static partial Regex NameRegex();
+
+    private static string RequireName(string name)
+        => NamePattern.IsMatch(name)
+            ? name
+            : throw new ArgumentException("Control name must be upper-case letters, digits and underscores.", nameof(name));
+
+    /// <inheritdoc/>
+    public async Task<double> GetLevelAsync(string name, CancellationToken ct = default)
+    {
+        var cmd = $@"\get_level {RequireName(name)}";
+        return ParseNumber(await ExchangeLineAsync(cmd, ct).ConfigureAwait(false), cmd);
+    }
+
+    /// <inheritdoc/>
+    public Task SetLevelAsync(string name, double value, CancellationToken ct = default)
+        => ExpectOkAsync(string.Create(CultureInfo.InvariantCulture, $@"\set_level {RequireName(name)} {value:0.######}"), ct);
+
+    /// <inheritdoc/>
+    public async Task<bool> GetFuncAsync(string name, CancellationToken ct = default)
+    {
+        var cmd = $@"\get_func {RequireName(name)}";
+        var v = ParseNumber(await ExchangeLineAsync(cmd, ct).ConfigureAwait(false), cmd);
+        return v != 0;
+    }
+
+    /// <inheritdoc/>
+    public Task SetFuncAsync(string name, bool on, CancellationToken ct = default)
+        => ExpectOkAsync($@"\set_func {RequireName(name)} {(on ? 1 : 0)}", ct);
 }

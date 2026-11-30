@@ -25,6 +25,26 @@ internal sealed class FakeRigctld : IAsyncDisposable
         "Can get mW2power:\tY\n" +
         "Overall backend warnings: 0\n";
 
+    /// <summary>
+    /// A dump for the Radio window (step 2): every allow-listed control, plus four that are listed but
+    /// NOT on the allow-list (MICGAIN, COMP, VOX, TUNER). The dB lists and the level ranges are
+    /// independent of each other, as in a real dump.
+    /// </summary>
+    public const string CapsStep2 =
+        "Caps dump for model: 9997\n" +
+        "Get level: PREAMP(0..20/10) ATT(0..18/0) AF(0.000000..1.000000/0.01) RF(0.000000..1.000000/0.01) " +
+        "RFPOWER(0.050000..1.000000/0.003922) STRENGTH(0..60/0) SWR(0..5/0) ALC(0..1/0) " +
+        "RFPOWER_METER(0..1/0) RFPOWER_METER_WATTS(0..100/0) MICGAIN(0.000000..1.000000/0.01)\n" +
+        "Set level: PREAMP(0..20/10) ATT(0..18/0) AF(0.000000..1.000000/0.01) RF(0.000000..1.000000/0.01) " +
+        "RFPOWER(0.050000..1.000000/0.003922) MICGAIN(0.000000..1.000000/0.01)\n" +
+        "Get functions: NB NR COMP VOX TUNER\n" +
+        "Set functions: NB NR COMP VOX TUNER\n" +
+        "Mode list: AM CW USB LSB RTTY FM PKTUSB\n" +
+        "Preamp: 10dB 20dB\n" +
+        "Attenuator: 12dB\n" +
+        "Can get power2mW:\tY\n" +
+        "Overall backend warnings: 0\n";
+
     /// <summary>A dump that only has RF gain (<c>RF(</c>), no RFPOWER.</summary>
     public const string CapsRfGainOnly =
         "Caps dump for model: 9998\n" +
@@ -48,6 +68,20 @@ internal sealed class FakeRigctld : IAsyncDisposable
 
     /// <summary>Current RF power fraction (text, as the rig would print it).</summary>
     public string PowerText { get; set; } = "0.5";
+
+    /// <summary>Levels other than RFPOWER (text, as the rig prints them); a set stores any value, unvalidated.</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, string> Levels { get; } = new()
+    {
+        ["PREAMP"] = "0", ["ATT"] = "0", ["AF"] = "0.5", ["RF"] = "1", ["STRENGTH"] = "-32",
+        ["SWR"] = "1.5", ["ALC"] = "0.3", ["RFPOWER_METER_WATTS"] = "40", ["RFPOWER_METER"] = "0.4",
+        ["MICGAIN"] = "0.5",
+    };
+
+    /// <summary>Functions by name (0 or 1).</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, string> Funcs { get; } = new()
+    {
+        ["NB"] = "0", ["NR"] = "1", ["COMP"] = "0", ["VOX"] = "0", ["TUNER"] = "0",
+    };
 
     /// <summary>Current mode token.</summary>
     public string Mode { get; set; } = "PKTUSB";
@@ -144,10 +178,16 @@ internal sealed class FakeRigctld : IAsyncDisposable
                 Mode = parts[1];
                 return "RPRT 0\n";
             case @"\get_level":
-                return PowerText + "\n";
+                if (parts[1] == "RFPOWER") return PowerText + "\n";
+                return Levels.TryGetValue(parts[1], out var level) ? level + "\n" : "RPRT -1\n";
             case @"\set_level":
                 // Like the real daemon: no range check.
-                PowerText = parts[2];
+                if (parts[1] == "RFPOWER") PowerText = parts[2]; else Levels[parts[1]] = parts[2];
+                return "RPRT 0\n";
+            case @"\get_func":
+                return Funcs.TryGetValue(parts[1], out var func) ? func + "\n" : "RPRT -1\n";
+            case @"\set_func":
+                Funcs[parts[1]] = parts[2];
                 return "RPRT 0\n";
             case @"\power2mW":
                 return ((long)Math.Round(double.Parse(parts[1], CultureInfo.InvariantCulture) * FullScaleWatts * 1000.0))

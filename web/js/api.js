@@ -677,3 +677,49 @@ export async function postLogQso(data) {
     body:    JSON.stringify(data),
   });
 }
+
+// ── Radio control (issue #252 step 2, FR-121) ───────────────────────────────
+
+/**
+ * GET /api/v1/rig/controls — the last readings of the radio. Each call renews the daemon's 5 s
+ * lease, so the Radio window calls it about once a second while it is open.
+ * @returns {Promise<any>}
+ */
+export function getRigControls() {
+  return fetchJson('/api/v1/rig/controls');
+}
+
+/**
+ * POSTs a JSON body to a rig endpoint and returns the status with the parsed body, so the caller
+ * can show the daemon's reason for a refusal (4xx) instead of a bare HTTP error.
+ * @param {string} url
+ * @param {unknown} body
+ * @returns {Promise<{ok: boolean, status: number, body: any}>}
+ */
+async function postRig(url, body) {
+  const key = getApiKey();
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(key ? { 'X-Api-Key': key } : {}) },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 401) {
+    redirectToLogin();
+    return new Promise(() => {});
+  }
+  let parsed = null;
+  try { parsed = await res.json(); } catch { /* an empty or text body */ }
+  return { ok: res.ok, status: res.status, body: parsed };
+}
+
+/** POST /api/v1/rig/power {watts} — step 1's endpoint. @param {number} watts */
+export const postRigPower = (watts) => postRig('/api/v1/rig/power', { watts });
+
+/** POST /api/v1/rig/mode {mode} — step 1's endpoint. @param {string} mode */
+export const postRigMode = (mode) => postRig('/api/v1/rig/mode', { mode });
+
+/** POST /api/v1/rig/level {name, value}. @param {string} name @param {number} value */
+export const postRigLevel = (name, value) => postRig('/api/v1/rig/level', { name, value });
+
+/** POST /api/v1/rig/func {name, on}. @param {string} name @param {boolean} on */
+export const postRigFunc = (name, on) => postRig('/api/v1/rig/func', { name, on });
