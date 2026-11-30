@@ -1,0 +1,153 @@
+{
+ "plays": 400,
+ "decodes": {
+  "A": 14785,
+  "B": 15865,
+  "daemon": 14416,
+  "live": 14966
+ },
+ "R0": {
+  "A_only_vs_B": 72,
+  "share_of_A": 0.00487,
+  "by_type": {
+   "total": 72,
+   "CQ": 8,
+   "MyCall": 0,
+   "other": 64
+  }
+ },
+ "R1": {
+  "G": 1152,
+  "G_share_of_A": 0.07792,
+  "by_type": {
+   "total": 1152,
+   "CQ": 358,
+   "MyCall": 0,
+   "other": 794
+  },
+  "marks_of_B_lines_whose_key_is_B_only": {
+   "a1": 131,
+   "a7": 822,
+   "none": 202
+  }
+ },
+ "R4": {
+  "B_marks": {
+   "a1": 158,
+   "a7": 854,
+   "none": 14853
+  },
+  "A_marks": {
+   "none": 14785
+  },
+  "a7_in_A": 0,
+  "a7_in_B": 854
+ },
+ "R3": {
+  "B_question_marked": 0,
+  "of_which_daemon_also_decodes": 0,
+  "B_ap_marked_total": 1012,
+  "B_ap_marked_in_daemon": 357
+ },
+ "R2": {
+  "ows_only_vs_A": 704,
+  "of_which_in_B (C)": 425,
+  "by_type": {
+   "CQ": {
+    "ows_only_vs_A": 199,
+    "in_B": 129
+   },
+   "MyCall": {
+    "ows_only_vs_A": 0,
+    "in_B": 0
+   },
+   "other": {
+    "ows_only_vs_A": 505,
+    "in_B": 296
+   }
+  },
+  "by_stage": {
+   "XC": {
+    "ows_only_vs_A": 295,
+    "in_B": 217
+   },
+   "after-xc CQ-AP": {
+    "ows_only_vs_A": 1,
+    "in_B": 1
+   },
+   "after-xc tier A": {
+    "ows_only_vs_A": 34,
+    "in_B": 13
+   },
+   "after-xc tier B": {
+    "ows_only_vs_A": 20,
+    "in_B": 6
+   },
+   "later CQ-AP": {
+    "ows_only_vs_A": 19,
+    "in_B": 16
+   },
+   "later tier A": {
+    "ows_only_vs_A": 91,
+    "in_B": 55
+   },
+   "later tier B": {
+    "ows_only_vs_A": 92,
+    "in_B": 45
+   },
+   "no harness row": {
+    "ows_only_vs_A": 54,
+    "in_B": 24
+   },
+   "r0 CQ-AP": {
+    "ows_only_vs_A": 13,
+    "in_B": 11
+   },
+   "r0 tier A": {
+    "ows_only_vs_A": 60,
+    "in_B": 26
+   },
+   "r0 tier B": {
+    "ows_only_vs_A": 25,
+    "in_B": 11
+   }
+  }
+ },
+ "join": {
+  "daemon_decodes_without_harness_row": 167,
+  "daemon_decodes": 14416,
+  "harness_rows_without_daemon_decode": 183,
+  "harness_rows": 14432,
+  "share_daemon_joined": 0.9884,
+  "share_harness_joined": 0.9873
+ },
+ "R5": {
+  "A": 14785,
+  "live": 14966,
+  "matched": 14558,
+  "live_only": 408,
+  "A_only": 227,
+  "live_only_share_of_live": 0.0273,
+  "flag_over_5pct": false
+ },
+ "R6": {
+  "M": 13712,
+  "W_A": 14785,
+  "M_over_W": 0.9274,
+  "daemon_in_B": 14111,
+  "W_B": 15865,
+  "share_vs_B": 0.8894,
+  "M_plus_C_over_W_plus_G": 0.8871,
+  "C": 425,
+  "G": 1152,
+  "C_over_G": 0.3689,
+  "C_over_G_ge_M_over_W": false
+ },
+ "R7": {
+  "exit_code": 0,
+  "slips": 0,
+  "V5": "PASS",
+  "warmup_attempts": 1,
+  "plays": 400
+ }
+}

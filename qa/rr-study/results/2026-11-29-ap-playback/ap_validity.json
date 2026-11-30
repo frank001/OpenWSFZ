@@ -1,0 +1,53 @@
+{
+ "count": 400,
+ "first": "261128_080645",
+ "V1": {
+  "result": "PASS",
+  "problems": []
+ },
+ "V1_warmup": {
+  "result": "PASS",
+  "attempts": [
+   {
+    "kind": "warmup",
+    "attempt": 1,
+    "boundary_utc": "2026-11-29T22:30:45.000000Z",
+    "slot_stamp": "261129_223045",
+    "offset_s": 0.0,
+    "lines": {
+     "A": 1,
+     "B": 1,
+     "daemon": 1
+    }
+   }
+  ]
+ },
+ "V5": {
+  "result": "PASS",
+  "start": {
+   "ows_lib": "D:/Projects/claude/_run-main/src/OpenWSFZ.Daemon/bin/Release/net10.0/win-x64/publish/libft8.dll",
+   "ows_lib_sha256": "e7579112035ab4eedd08f1ec28f0291ed03cb66c81e9cfa8abc68a8fcf7e61c5",
+   "wsjtx_exe": "D:/WSJT/wsjtx/bin/wsjtx.exe",
+   "wsjtx_exe_sha256": "2d2cc9720eb32a96c6996cc04ec79736fc3f4570cce84b287433c83381c78922",
+   "config_json": "D:/Projects/claude/_qa-scratch/ap-playback/daemon/config.json",
+   "config_json_sha256": "04812e2ea38d70e8dc86c2de9a255a8ab2bcbbc6d2e03c1a3fb7018c0098168e",
+   "loadavg_1_5_15": null,
+   "wsjtx_b_exe": "D:/WSJT/wsjtx/bin/wsjtx.exe",
+   "wsjtx_b_exe_sha256": "2d2cc9720eb32a96c6996cc04ec79736fc3f4570cce84b287433c83381c78922"
+  },
+  "end": {
+   "ows_lib": "D:/Projects/claude/_run-main/src/OpenWSFZ.Daemon/bin/Release/net10.0/win-x64/publish/libft8.dll",
+   "ows_lib_sha256": "e7579112035ab4eedd08f1ec28f0291ed03cb66c81e9cfa8abc68a8fcf7e61c5",
+   "wsjtx_exe": "D:/WSJT/wsjtx/bin/wsjtx.exe",
+   "wsjtx_exe_sha256": "2d2cc9720eb32a96c6996cc04ec79736fc3f4570cce84b287433c83381c78922",
+   "config_json": "D:/Projects/claude/_qa-scratch/ap-playback/daemon/config.json",
+   "config_json_sha256": "04812e2ea38d70e8dc86c2de9a255a8ab2bcbbc6d2e03c1a3fb7018c0098168e",
+   "loadavg_1_5_15": null,
+   "wsjtx_b_exe": "D:/WSJT/wsjtx/bin/wsjtx.exe",
+   "wsjtx_b_exe_sha256": "2d2cc9720eb32a96c6996cc04ec79736fc3f4570cce84b287433c83381c78922"
+  }
+ },
+ "slips": 0,
+ "exit_code": 0,
+ "note": ""
+}
