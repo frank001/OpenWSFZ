@@ -126,6 +126,30 @@ public sealed class RigControlTests
         h.Log.Entries.Should().NotContain(e => e.Message.Contains("connection lost"));
     }
 
+    [Fact(DisplayName = "FR-113 T6: a power reply that arrives AFTER its timeout is dropped; the next frequency read is correct and the link stays up")]
+    public async Task Poll_LateReplyAfterTimeout_DoesNotCorruptNextRead()
+    {
+        var gate   = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var parked = 0;
+        await using var h = await RigHarness.StartAsync(rig =>
+            rig.BeforeAnswer = line =>
+                line.StartsWith(@"\get_level", StringComparison.Ordinal) && Interlocked.Increment(ref parked) == 1
+                    ? gate.Task : null);
+
+        // The first power read times out (its reply is parked); the poll goes on.
+        await Poll.UntilAsync(() => h.Service.RigReadFailureCount >= 1,
+            timeoutMessage: () => "the power read never timed out");
+
+        gate.SetResult();   // the late reply is now sent, on the old connection
+
+        // The next polls read the frequency and power correctly: the late line must not be seen.
+        var t = h.RigState.Reading!.AtUtc;
+        await h.WaitForReadingAsync(after: t, where: r => r.PowerFraction == 0.5);
+        h.State.Status.Should().Be(CatConnectionStatus.Connected);
+        h.State.DialFrequencyMHz.Should().BeApproximately(14.074, 1e-9);
+        h.Log.Entries.Should().NotContain(e => e.Message.Contains("connection lost"));
+    }
+
     // ── T7: PTT waits for at most one command ────────────────────────────────
 
     [Fact(DisplayName = "FR-113 T7: a PTT request mid-poll reaches the rig right after the in-flight command, before any further extra read")]

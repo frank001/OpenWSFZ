@@ -39,7 +39,28 @@ public sealed partial class RigctldConnection
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            await DiscardWireAsync().ConfigureAwait(false);
             throw new TimeoutException($"rigctld: no response to '{command}' within 500 ms.");
+        }
+    }
+
+    /// <summary>
+    /// After an extra command timed out its reply may still arrive; left on the wire it would be read
+    /// as the answer to the NEXT command (the next poll's frequency read) and fail the link. The
+    /// transport is therefore replaced by a fresh connection: whatever was on the old one is dropped.
+    /// If the reconnect fails the link really is down and the next frequency read reports it.
+    /// </summary>
+    private async Task DiscardWireAsync()
+    {
+        try
+        {
+            _tcp.Close();
+            using var cts = new CancellationTokenSource(ExtraCommandTimeout);
+            await _tcp.ConnectAsync(_host, _port, cts.Token).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Not connected now: the next command fails and the owner handles the link loss.
         }
     }
 
@@ -186,6 +207,7 @@ public sealed partial class RigctldConnection
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            await DiscardWireAsync().ConfigureAwait(false);
             throw new TimeoutException("rigctld: no response to 'get_mode' within 500 ms.");
         }
     }

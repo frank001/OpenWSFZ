@@ -140,6 +140,22 @@ public sealed class RigctldSupervisorTests
         h.Log.Entries.Where(e => e.Level == LogLevel.Error).Should().ContainSingle();
     }
 
+    [Fact(DisplayName = "FR-111 T3: a port in use is probed about every 5 s, not every poll")]
+    public async Task Supervisor_PortInUse_ProbedEveryFiveSeconds()
+    {
+        var probes = 0;
+        await using var h = new Harness(ValidCat(), portProbe: () => { Interlocked.Increment(ref probes); return true; });
+        await h.StartAsync();
+        await Poll.WaitForEqualAsync(() => h.Supervisor.State, "PortInUse");
+        await h.WaitForPollsAsync(50);
+        Volatile.Read(ref probes).Should().Be(1, "many polls passed on a fixed clock, so no second probe");
+
+        h.Time.Advance(TimeSpan.FromSeconds(5));
+        await Poll.UntilAsync(() => Volatile.Read(ref probes) == 2, timeoutMessage: () => "no probe after 5 s");
+        await h.WaitForPollsAsync(50);
+        Volatile.Read(ref probes).Should().Be(2);
+    }
+
     // ── T18: launch change while keyed ───────────────────────────────────────
 
     [Fact(DisplayName = "FR-111 T18: a launch-field change while keyed waits for the unkey, then restarts")]
@@ -197,11 +213,11 @@ public sealed class RigctldSupervisorTests
         private readonly ConcurrentQueue<(TimeSpan Duration, TaskCompletionSource Gate)> _parked = new();
         private int _polls;
 
-        public Harness(CatConfig cat, bool fileExists = true, bool portListening = false)
+        public Harness(CatConfig cat, bool fileExists = true, bool portListening = false, Func<bool>? portProbe = null)
         {
             Store = new RigTestConfigStore(new AppConfig() with { Cat = cat });
             Supervisor = new RigctldSupervisor(
-                Store, Starter, Log, Tracker, Time, Delay, _ => fileExists, (_, _) => portListening);
+                Store, Starter, Log, Tracker, Time, Delay, _ => fileExists, (_, _) => portProbe?.Invoke() ?? portListening);
         }
 
         public Task StartAsync() => Supervisor.StartAsync(CancellationToken.None);

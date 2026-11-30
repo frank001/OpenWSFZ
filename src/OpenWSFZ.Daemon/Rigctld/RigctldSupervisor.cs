@@ -27,6 +27,9 @@ public sealed class RigctldSupervisor : IHostedService, IAsyncDisposable, IRigct
     /// <summary>Grace period between the polite close and the kill.</summary>
     internal static readonly TimeSpan CloseGrace = TimeSpan.FromSeconds(2);
 
+    /// <summary>How often a port that is already in use is probed again.</summary>
+    internal static readonly TimeSpan PortProbeInterval = TimeSpan.FromSeconds(5);
+
     /// <summary>How often the loop looks at the configuration and the child.</summary>
     internal static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(200);
 
@@ -118,6 +121,7 @@ public sealed class RigctldSupervisor : IHostedService, IAsyncDisposable, IRigct
         CatConfig?        runningCat  = null;
         string?           lastInvalid = null;
         string?           lastPortInUseKey = null;
+        var               nextProbe   = DateTimeOffset.MinValue;
         Task<int>?        exited      = null;
 
         try
@@ -185,10 +189,16 @@ public sealed class RigctldSupervisor : IHostedService, IAsyncDisposable, IRigct
 
                     default:
                         lastInvalid = null;
+                        var probeKey = $"{cat.RigctldHost}:{cat.RigctldPort}";
+                        // A port already known to be in use is probed about every 5 s, not every poll.
+                        if (string.Equals(lastPortInUseKey, probeKey, StringComparison.Ordinal)
+                            && _time.GetUtcNow() < nextProbe)
+                            break;
                         if (_isPortListening(cat.RigctldHost, cat.RigctldPort))
                         {
                             _state = "PortInUse";
-                            var key = $"{cat.RigctldHost}:{cat.RigctldPort}";
+                            nextProbe = _time.GetUtcNow() + PortProbeInterval;
+                            var key = probeKey;
                             if (!string.Equals(lastPortInUseKey, key, StringComparison.Ordinal))
                             {
                                 lastPortInUseKey = key;
