@@ -42,7 +42,7 @@ namespace OpenWSFZ.Daemon.Cat;
 /// component holds a direct reference to the shared <see cref="IRadioConnection"/>.
 /// </para>
 /// </summary>
-public class CatPollingService : IHostedService, IAsyncDisposable, ICatTuner, ICatController, ICatPttGate
+public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatTuner, ICatController, ICatPttGate, IRigController
 {
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
 
@@ -109,19 +109,51 @@ public class CatPollingService : IHostedService, IAsyncDisposable, ICatTuner, IC
     // the command (F-006 Root C).
     private double?             _lastBroadcastFreq;
     private CatConnectionStatus _lastBroadcastStatus;
+    private RigStatusFields?    _lastBroadcastRig;
+
+    // Rig control (issue #252). All optional so existing callers and tests construct the service
+    // exactly as before; with none of them supplied the service behaves as the build before.
+    private readonly RigState?        _rigState;
+    private readonly PttKeyTracker?   _keyTracker;
+    private readonly IServiceProvider? _services;
+    private readonly IRigctldLaunchState? _launchState;
 
     public CatPollingService(
         CatState                    catState,
         IConfigStore                configStore,
         CatEventBus                 catEventBus,
         ILogger<CatPollingService>  logger,
-        ILoggerFactory              loggerFactory)
+        ILoggerFactory              loggerFactory,
+        RigState?                   rigState    = null,
+        PttKeyTracker?              keyTracker  = null,
+        IServiceProvider?           services    = null,
+        IRigctldLaunchState?        launchState = null)
     {
         _catState      = catState;
         _configStore   = configStore;
         _catEventBus   = catEventBus;
         _logger        = logger;
         _loggerFactory = loggerFactory;
+        _rigState      = rigState;
+        _keyTracker    = keyTracker;
+        _services      = services;
+        _launchState   = launchState;
+        if (launchState is not null) launchState.ChildRestarted += OnChildRestarted;
+    }
+
+    /// <summary>
+    /// The supervised rigctld was restarted and listens again: ask the poll loop to reconnect, exactly
+    /// as POST /api/v1/cat/retry does. Only for an enabled RigCtld transport. A healthy link is not
+    /// touched: the request is consumed only by the suspended state, and a successful connect clears it.
+    /// </summary>
+    private void OnChildRestarted()
+    {
+        var cat = _configStore.Current.Cat;
+        if (cat is { Enabled: true } && string.Equals(cat.RigModel, "RigCtld", StringComparison.Ordinal))
+        {
+            _logger.LogInformation("CAT: rigctld was restarted by the daemon — reconnecting.");
+            _retryRequested = true;
+        }
     }
 
     // ── IHostedService ────────────────────────────────────────────────────────
@@ -236,7 +268,7 @@ public class CatPollingService : IHostedService, IAsyncDisposable, ICatTuner, IC
             // published (F-006 Root C).
             _catState.Update(frequencyMHz, _catState.Status);
             _lastBroadcastFreq = frequencyMHz;
-            _catEventBus.Publish(_catState.Status, frequencyMHz);
+            _catEventBus.Publish(_catState.Status, frequencyMHz, CurrentRigFields());
         }
         finally
         {
@@ -417,6 +449,7 @@ public class CatPollingService : IHostedService, IAsyncDisposable, ICatTuner, IC
                     {
                         await connection.ConnectAsync(ct).ConfigureAwait(false);
                         _activeConnection = connection; // expose to SetDialFrequencyAsync
+                        _retryRequested   = false;      // a pending reconnect request is now satisfied
                         _logger.LogInformation(
                             "CAT connected via {RigModel}.", config.RigModel);
 
@@ -425,6 +458,14 @@ public class CatPollingService : IHostedService, IAsyncDisposable, ICatTuner, IC
                         // OperationCanceledException during the delay is handled by
                         // the existing OCE catch rather than the generic Exception catch.
                         await Task.Delay(PostConnectSettleDelay, ct).ConfigureAwait(false);
+
+                        // Issue #252 (FR-112): with the CAT-command PTT method the first command
+                        // after every (re)connect unkeys, acknowledgement checked, before the poll
+                        // or any other command; a transmission that was running is aborted.
+                        await UnkeyAfterConnectAsync(connection, config, ct).ConfigureAwait(false);
+
+                        // Issue #252 (FR-113): capabilities once per connect, one command.
+                        await ReadRigCapabilitiesAsync(connection, ct).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException) when (ct.IsCancellationRequested)
                     {
@@ -483,6 +524,10 @@ public class CatPollingService : IHostedService, IAsyncDisposable, ICatTuner, IC
                     {
                         _connectionLock.Release();
                     }
+
+                    // Issue #252 (FR-113): power and mode, each command under its own lock
+                    // acquisition; a failed extra read never reaches the failure path below.
+                    await PollRigAsync(connection, freq, ct).ConfigureAwait(false);
 
                     // FR-039: persist last-known frequency across restarts when
                     // changed by ≥ 1 Hz.  ConfigStore I/O is independent of the
@@ -584,6 +629,9 @@ public class CatPollingService : IHostedService, IAsyncDisposable, ICatTuner, IC
     /// </summary>
     private void EmitIfChanged(double? newFreq, CatConnectionStatus newStatus)
     {
+        // The link is down or not yet up: forget the rig reading (issue #252).
+        if (newStatus != CatConnectionStatus.Connected) _rigState?.Clear();
+
         var freqChanged   = HasFreqChanged(_lastBroadcastFreq, newFreq);
         var statusChanged = _lastBroadcastStatus != newStatus;
 
@@ -592,7 +640,8 @@ public class CatPollingService : IHostedService, IAsyncDisposable, ICatTuner, IC
         _lastBroadcastFreq   = newFreq;
         _lastBroadcastStatus = newStatus;
 
-        _catEventBus.Publish(newStatus, newFreq);
+        _lastBroadcastRig    = CurrentRigFields();
+        _catEventBus.Publish(newStatus, newFreq, _lastBroadcastRig);
     }
 
     /// <summary>

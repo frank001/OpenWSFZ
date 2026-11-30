@@ -342,9 +342,15 @@ public static class WebApp
                 captureRecoveryState?.LastCaptureError);
         }
 
+        // Rig fields (issue #252, FR-113): captured from the container, null in fixtures that
+        // register neither service.
+        var rigStateForStatus  = app.Services.GetService<IRigState>();
+        var rigLaunchForStatus = app.Services.GetService<IRigctldLaunchState>();
+
         app.MapGet("/api/v1/status", (IConfigStore store) =>
         {
             var effectiveFreq = ResolveEffectiveFrequency(catState, store.Current);
+            var rigFields = RigStatusFields.From(rigStateForStatus, rigLaunchForStatus);
             // capture-stall-detection-unattended #188 (FR-067/068/069): captureHealthSnapshot is
             // the single source for audioActive/dataFlowing/watchdogRestartCount on every
             // surface. lastChunkAgeMs is computed fresh here, at request time, from
@@ -374,7 +380,15 @@ public static class WebApp
                 CaptureState:        recovery.CaptureState,
                 CaptureRestartCount: recovery.CaptureRestartCount,
                 ConsecutiveCaptureFailures: recovery.ConsecutiveCaptureFailures,
-                LastCaptureError:    recovery.LastCaptureError));
+                LastCaptureError:    recovery.LastCaptureError)
+            {
+                RigRfPowerWatts     = rigFields.RfPowerWatts,
+                RigRfPowerFraction  = rigFields.RfPowerFraction,
+                RigMode             = rigFields.Mode,
+                RigStateAgeMs       = rigFields.StateAgeMs,
+                RigctldLaunchState  = rigFields.LaunchState,
+                RigctldRestartCount = rigFields.RestartCount,
+            });
         });
 
         app.MapGet("/api/v1/audio/devices", async (
@@ -1068,6 +1082,12 @@ public static class WebApp
         // access — see POST /api/v1/system/restart below).
         var pttController = app.Services.GetService<IPttController>();
 
+        // Rig set endpoints (issue #252, FR-114).
+        RigEndpoints.Map(app, app.Services.GetService<IRigController>());
+        var rigStateForLog = app.Services.GetService<IRigState>();
+        var rigLogLogger   = app.Services.GetRequiredService<ILoggerFactory>()
+                                         .CreateLogger("OpenWSFZ.Web.RigApi");
+
         // Capture IDaemonRelauncher (remote-daemon-restart) — the narrow seam
         // POST /api/v1/system/restart spawns a replacement process through. Null in test
         // fixtures that don't register one; the endpoint logs and refuses to proceed rather
@@ -1269,6 +1289,14 @@ public static class WebApp
                 await pttController.KeyDownAsync(ct).ConfigureAwait(false);
                 await pttController.KeyUpAsync(ct).ConfigureAwait(false);
                 return TypedResults.Ok(new PttTestResponse("pass"));
+            }
+            catch (PttRefusedException refused)
+            {
+                // Issue #252 (FR-116): the rig interlock refused; the inner controller was never called.
+                return Results.Json(
+                    new PttTestResponse("refused", refused.Reason),
+                    AppJsonContext.Default.PttTestResponse,
+                    statusCode: StatusCodes.Status409Conflict);
             }
             catch (Exception ex)
             {
@@ -1910,6 +1938,17 @@ public static class WebApp
                     System.Globalization.DateTimeStyles.RoundtripKind, out var endUtc))
                 return Results.BadRequest("endUtc is not a valid ISO 8601 date-time.");
 
+            // Decision D2 (issue #252, FR-118): an empty power field takes the rig's read-back
+            // (whole watts, state at most 5 s old); a typed value always wins.
+            var rigNow = rigStateForLog?.CanReport == true ? rigStateForLog.Reading : null;
+            var (txPowerText, txPowerFromRig) = TxPowerFallback.Resolve(req.TxPower, rigNow, DateTimeOffset.UtcNow);
+            if (txPowerFromRig)
+                rigLogLogger.LogInformation(
+                    "ADIF TX_PWR taken from the rig read-back at {Utc}: {Watts} W.",
+                    DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",
+                        System.Globalization.CultureInfo.InvariantCulture),
+                    txPowerText);
+
             // Build QsoRecord from the request body.
             var record = new QsoRecord
             {
@@ -1923,7 +1962,7 @@ public static class WebApp
                 OperatorGrid     = store.Current.Tx?.Grid ?? string.Empty,
                 DialFrequencyMHz = req.FreqMHz,
                 PartnerName      = req.Name,
-                TxPower          = req.TxPower,
+                TxPower          = txPowerText,
                 Comment          = req.Comment,
                 PropMode         = req.PropMode,
                 ExchSent         = req.ExchSent,

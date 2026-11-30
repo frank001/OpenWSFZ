@@ -36,6 +36,7 @@ public sealed class CatEventBus
     /// <param name="dialFrequencyMHz">
     /// Latest polled VFO-A frequency in MHz, or <c>null</c> when unavailable.
     /// </param>
-    public void Publish(CatConnectionStatus status, double? dialFrequencyMHz)
-        => WebSocketHub.BroadcastCatStatus(_appScope, status, dialFrequencyMHz);
+    /// <param name="rig">Rig fields (issue #252); <c>null</c> sends them as null.</param>
+    public void Publish(CatConnectionStatus status, double? dialFrequencyMHz, RigStatusFields? rig = null)
+        => WebSocketHub.BroadcastCatStatus(_appScope, status, dialFrequencyMHz, rig);
 }

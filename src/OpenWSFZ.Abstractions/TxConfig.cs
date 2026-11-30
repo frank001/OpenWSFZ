@@ -47,7 +47,8 @@ public sealed record TxConfig
         bool                   qsoConfirmation      = true,
         string                 retainedTxPower      = "",
         string                 retainedComment      = "",
-        string                 retainedPropMode     = "")
+        string                 retainedPropMode     = "",
+        RigInterlockConfig?    rigInterlock         = null)
     {
         AutoAnswer          = autoAnswer;
         Callsign            = callsign;
@@ -63,6 +64,7 @@ public sealed record TxConfig
         RetainedTxPower     = retainedTxPower;
         RetainedComment     = retainedComment;
         RetainedPropMode    = retainedPropMode;
+        RigInterlock        = rigInterlock ?? new RigInterlockConfig();
     }
 
     /// <summary>
@@ -171,4 +173,7 @@ public sealed record TxConfig
     /// Empty string when no value has been retained.
     /// </summary>
     public string RetainedPropMode { get; init; } = string.Empty;
+
+    /// <summary>Optional transmit interlock on the rig state (issue #252, FR-116). Off by default.</summary>
+    public RigInterlockConfig RigInterlock { get; init; } = new();
 }

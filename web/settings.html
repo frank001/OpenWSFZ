@@ -219,6 +219,53 @@
               Start it with e.g. <code>rigctld -m &lt;model-id&gt; -r COM6 -s 9600</code>.
               The daemon will retry automatically if rigctld is not yet available.
             </p>
+
+            <!-- Optional launch of rigctld by the daemon (issue #252). Off by default. -->
+            <div class="field-group">
+              <label for="cat-launch-enabled">
+                <input type="checkbox" id="cat-launch-enabled" />
+                Let the daemon start rigctld
+              </label>
+              <p class="field-hint">Hamlib is installed by you; nothing from Hamlib is shipped with OpenWSFZ.
+                Launch state: <span id="cat-launch-state">&mdash;</span></p>
+            </div>
+            <div class="field-group">
+              <label for="cat-launch-path">rigctld executable</label>
+              <input type="text" id="cat-launch-path" placeholder="full path to rigctld" autocomplete="off" />
+              <p class="field-hint" id="cat-launch-path-hint"></p>
+            </div>
+            <div class="field-group">
+              <label for="cat-launch-model">Hamlib model number</label>
+              <input type="number" id="cat-launch-model" min="0" placeholder="0" />
+            </div>
+            <div class="field-group">
+              <label for="cat-launch-rigport">Rig port</label>
+              <input type="text" id="cat-launch-rigport" placeholder="e.g. COM6 or /dev/ttyUSB0" autocomplete="off" />
+            </div>
+            <div class="field-group">
+              <label for="cat-launch-baud">Rig baud rate (0 = Hamlib default)</label>
+              <input type="number" id="cat-launch-baud" min="0" placeholder="0" />
+            </div>
+            <div class="field-group">
+              <label for="cat-launch-extra">Extra rigctld arguments (one per line)</label>
+              <textarea id="cat-launch-extra" rows="2" autocomplete="off"></textarea>
+            </div>
+            <div class="field-group">
+              <label for="cat-max-power">Power cap (W, empty = no cap)</label>
+              <input type="number" id="cat-max-power" min="0" step="any" placeholder="no cap" />
+              <p class="field-hint">A power set above the cap is rejected before any command is sent.</p>
+            </div>
+            <div class="field-group">
+              <label for="tx-interlock-enabled">
+                <input type="checkbox" id="tx-interlock-enabled" />
+                Transmit interlock: refuse to key when the rig is not as required
+              </label>
+              <p class="field-hint">Refuses when the rig reading is stale or unknown, the power is above the cap, or the mode differs.</p>
+            </div>
+            <div class="field-group">
+              <label for="tx-interlock-mode">Required mode (empty = not checked)</label>
+              <input type="text" id="tx-interlock-mode" placeholder="e.g. PKTUSB" autocomplete="off" />
+            </div>
           </div>
 
           <div class="field-group">
