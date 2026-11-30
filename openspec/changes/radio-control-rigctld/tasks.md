@@ -12,7 +12,7 @@
 - [x] 1.10 T10 change log: a set, then a front-panel change seen by the poll; one UTC `Z` line each with the fields of the spec; a 0.005 jitter writes nothing; no call sign in any line.
 - [x] 1.11 T11 interlock: off, KeyDown reaches the inner controller exactly as today; on with a stale state, over the cap, unknown watts with a cap, wrong mode, and a connection that cannot report: refused, the inner controller never called; all good: keyed.
 - [x] 1.12 T12 reconnect unkey: method `CatCommand`; the first command after a reconnect is `\set_ptt 0`; an in-flight transmission is aborted to idle.
-- [ ] 1.13 T13 regression: the existing CAT, PTT, QSO and WebApp suites unchanged and green (state each "Passed: N").
+- [x] 1.13 T13 regression: the existing CAT, PTT, QSO and WebApp suites unchanged and green (state each "Passed: N").
 - [x] 1.14 T14 (optional; skipped with a clear reason when `rigctld` is not on `PATH` or in `OPENWSFZ_RIGCTLD`): the supervisor starts `rigctld -m 1`, a read, a power set with read-back, stop with no orphan. QA runs it on 4.7.2.
 - [x] 1.15 T15 sets while keyed: mode 409 `transmitting` and no command; power below the cap 200 with read-back; above 422, no command.
 - [x] 1.16 T16 ADIF `TX_PWR`: typed 25 with the rig at 50 W gives 25; blank with 49.6 W fresh gives `50` and one log line; blank with the state 6 s old gives empty; blank with `SerialCat` gives empty and the record is byte-identical to today's.
@@ -33,7 +33,7 @@
 
 ## 3. Verification
 
-- [ ] 3.1 Full unfiltered `dotnet test OpenWSFZ.slnx`; `openspec validate --all --strict`; `python tools/check_version_bump.py origin/main` (G9a, G9b; commit first, the checker reads the proposal from git).
+- [x] 3.1 Full unfiltered `dotnet test OpenWSFZ.slnx`; `openspec validate --all --strict`; `python tools/check_version_bump.py origin/main` (G9a, G9b; commit first, the checker reads the proposal from git).
 - [ ] 3.2 QA: HK-039 review record before any acceptance run; an NFR-019 grep of the whole diff and of the guide for maker and model names; `THIRD-PARTY-NOTICES.md` check (an optional external tool that is not distributed: expected no line).
 - [ ] 3.3 QA: T4 and T14 run on this PC against Hamlib 4.7.2 (`D:\Projects\claude\_qa-scratch\hamlib\x\hamlib-w64-4.7.2\bin`); the macOS result from the branch push (CI); which ran is stated in the record.
 - [ ] 3.4 QA: `python tools/pre_merge_check.py` from a clean checkout of the exact commit before any push (HK-006).
