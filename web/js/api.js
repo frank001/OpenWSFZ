@@ -721,5 +721,15 @@ export const postRigMode = (mode) => postRig('/api/v1/rig/mode', { mode });
 /** POST /api/v1/rig/level {name, value}. @param {string} name @param {number} value */
 export const postRigLevel = (name, value) => postRig('/api/v1/rig/level', { name, value });
 
+/** POST /api/v1/tx/resend-last (issue #314): arms the last message for the next own slot. */
+export const postTxResendLast = () => postRig('/api/v1/tx/resend-last', {});
+
+/**
+ * POST /api/v1/tx/log-qso keeping the status and body, so the dialog can read the daemon's 409
+ * `duplicate` answer (issue #313).
+ * @param {unknown} data
+ */
+export const postLogQsoRaw = (data) => postRig('/api/v1/tx/log-qso', data);
+
 /** POST /api/v1/rig/func {name, on}. @param {string} name @param {boolean} on */
 export const postRigFunc = (name, on) => postRig('/api/v1/rig/func', { name, on });

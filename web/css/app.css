@@ -1480,3 +1480,19 @@ select#dial-freq {
 .radio-meters th { text-align: left; font-weight: 400; padding-right: 1rem; }
 .radio-meters.greyed, .greyed { opacity: 0.45; }
 .radio-main-hidden { display: none; }
+
+/* ── QSO repeat and controls (issues #313 and #314) ─────────────────────────────────── */
+
+.decode-hold-badge {
+  position: sticky; top: 0; z-index: 2;
+  padding: 0.15rem 0.6rem; text-align: center; font-weight: 600;
+  background: var(--color-surface); border-bottom: 1px solid var(--color-border);
+}
+
+#tx-resend-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.dialog-duplicate {
+  margin: 0.5rem 0; padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
+}

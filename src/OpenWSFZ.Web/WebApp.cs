@@ -1084,6 +1084,7 @@ public static class WebApp
 
         // Rig set endpoints (issue #252, FR-114).
         RigEndpoints.Map(app, app.Services.GetService<IRigController>(), app.Services.GetService<IRigControlsView>());
+        var recentQsos     = app.Services.GetService<RecentQsoRegister>();   // issues #313/#314
         var rigStateForLog = app.Services.GetService<IRigState>();
         var rigLogLogger   = app.Services.GetRequiredService<ILoggerFactory>()
                                          .CreateLogger("OpenWSFZ.Web.RigApi");
@@ -1430,6 +1431,25 @@ public static class WebApp
             var keying              = qsoController?.Keying ?? false;
             var lastTxMessage       = qsoController?.LastTxMessage;
             return TypedResults.Ok(new TxStatusResponse(state.ToString(), partner, AutoAnswerEnabled: false, Role: role, CallerPartnerSelect: callerPartnerSelect, Keying: keying, LastTxMessage: lastTxMessage));
+        });
+
+        // ── POST /api/v1/tx/resend-last (#314, FR-125) ────────────────────────────
+        //
+        // Arms the last transmitted message for the START of the next own slot (never late). The
+        // refusals are 409: tx-disabled, transmitting, nothing-to-resend.
+        app.MapPost("/api/v1/tx/resend-last", async (CancellationToken ct) =>
+        {
+            var result = qsoController is null
+                ? new QsoResendResult(false, "nothing-to-resend")
+                : await qsoController.ResendLastAsync(ct);
+            return result.Accepted
+                ? Results.Json(
+                    new ResendLastResponse(result.Message, result.ArmedForUtc?.UtcDateTime.ToString("O"), null),
+                    AppJsonContext.Default.ResendLastResponse)
+                : Results.Json(
+                    new ResendLastResponse(null, null, result.Reason),
+                    AppJsonContext.Default.ResendLastResponse,
+                    statusCode: StatusCodes.Status409Conflict);
         });
 
         app.MapPost("/api/v1/tx/abort", async (IConfigStore store, CancellationToken ct) =>
@@ -1969,8 +1989,24 @@ public static class WebApp
                 ExchRcvd         = req.ExchRcvd,
             };
 
+            // Issue #313 (FR-124): a record of this QSO was already saved within 10 minutes: refuse
+            // unless the operator confirmed (the dialog's "Save anyway"); nothing is written on the refusal.
+            var recordBand = recentQsos?.BandOf(record.DialFrequencyMHz) ?? "unknown";
+            if (recentQsos?.RecentlyLoggedAt(record.PartnerCallsign, recordBand) is { } alreadyLoggedAt)
+            {
+                if (!req.ConfirmDuplicate)
+                    return Results.Json(
+                        new LogQsoDuplicateResponse("duplicate", alreadyLoggedAt.UtcDateTime.ToString("O")),
+                        AppJsonContext.Default.LogQsoDuplicateResponse,
+                        statusCode: StatusCodes.Status409Conflict);
+                rigLogLogger.LogInformation(
+                    "Log QSO: a duplicate record of {Partner} was confirmed by the operator (first saved at {LoggedAt:HH:mm:ss}Z).",
+                    record.PartnerCallsign, alreadyLoggedAt.UtcDateTime);
+            }
+
             // Write ADIF log entry.
             await adifLogSvc.AppendQsoAsync(record);
+            recentQsos?.RecordLogged(record.PartnerCallsign, recordBand);
 
             // Update retained fields in config for any field whose retain flag is set.
             var currentTxForRetain = store.Current.Tx ?? new TxConfig();

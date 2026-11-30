@@ -75,6 +75,8 @@
 
       <!-- Decoded messages panel -->
       <section id="decodes-panel" aria-label="Decoded FT8 messages">
+        <!-- Issue #314: "n new" while new rows are held back (a QSO is in progress and the pointer is over the list) -->
+        <div id="decode-hold-badge" class="decode-hold-badge" role="status" hidden></div>
         <table id="decodes-table">
           <thead>
             <tr>
@@ -114,6 +116,8 @@
             <button id="tx-enable-btn" type="button">Enable TX</button>
             <button id="tx-call-cq-btn" type="button" class="tx-btn">Call CQ</button>
             <button id="tx-abort-btn" type="button">Abort TX</button>
+            <!-- Issue #314: arms the last message for the start of the next own slot (never late) -->
+            <button id="tx-resend-btn" type="button" class="tx-btn" disabled>Resend last</button>
           </div>
 
           <!-- Pileup mode toggle (caller role only) — shown/hidden by JS (FR-PILEUP-001) -->
@@ -236,6 +240,13 @@
         <input type="text" id="dlg-exch-rcvd" class="dialog-input dialog-input-narrow" placeholder="e.g. 001" autocomplete="off" />
       </div>
     </section>
+
+    <!-- Issue #313: shown when the QSO was already logged (the daemon answered 409 duplicate) -->
+    <div id="dlg-duplicate" class="dialog-duplicate" role="alert" hidden>
+      <span id="dlg-duplicate-text"></span>
+      <button type="button" id="dlg-dup-save"   class="btn btn-primary">Save anyway</button>
+      <button type="button" id="dlg-dup-cancel" class="btn btn-secondary">Cancel</button>
+    </div>
 
     <!-- Action buttons -->
     <div class="dialog-button-row">

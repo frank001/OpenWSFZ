@@ -25,6 +25,11 @@ internal sealed class TestKeyingQsoController : IQsoController
 
     public Task AbortAsync(CancellationToken ct = default) => Task.CompletedTask;
 
+    /// <summary>What POST /api/v1/tx/resend-last receives from the controller (issue #314).</summary>
+    public QsoResendResult ResendResult { get; set; } = new(false, "nothing-to-resend");
+
+    public Task<QsoResendResult> ResendLastAsync(CancellationToken ct = default) => Task.FromResult(ResendResult);
+
     public Task GracefulStopAsync(CancellationToken ct = default) => Task.CompletedTask;
 
     public Task AnswerCqAsync(

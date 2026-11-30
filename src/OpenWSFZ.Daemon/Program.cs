@@ -763,6 +763,10 @@ var app = WebApp.Create(
         // proxy.  Runtime role switching (Call CQ) is thus possible without a daemon restart.
         var txRole = configStore.Current.Tx?.Role ?? TxRole.Answerer;
 
+        // Issues #313/#314: the register of recent completions and saves, shared by the answerer, the
+        // caller and the save endpoint.
+        services.AddSingleton(new RecentQsoRegister(BandTable.DeriveBand));
+
         services.AddSingleton<QsoAnswererService>(sp => {
             var svc = new QsoAnswererService(
                 qsoAnswererChannel.Reader,
@@ -778,6 +782,7 @@ var app = WebApp.Create(
                 sp.GetService<IEngagementTargetValidator>());
             // Set IsActive immediately so the service behaves correctly from the first batch.
             svc.IsActive = (txRole == TxRole.Answerer);
+            svc.Register = sp.GetRequiredService<RecentQsoRegister>();
             return svc;
         });
 
@@ -795,6 +800,7 @@ var app = WebApp.Create(
                 sp.GetService<IDecodeFilterStore>(),
                 sp.GetService<IEngagementTargetValidator>());
             svc.IsActive = (txRole == TxRole.Caller);
+            svc.Register = sp.GetRequiredService<RecentQsoRegister>();
             return svc;
         });
 

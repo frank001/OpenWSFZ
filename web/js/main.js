@@ -11,10 +11,13 @@ import { getConfig, getFrequencies, postTune, postAudioOffset,
          getTxStatus, postTxEnable, postTxDisable, postTxAbort,
          postTxSelectResponder, postTxCallCq, postTxStopCq,
          postTxCallerPartnerSelect, getApiKey, redirectToLogin,
-         getPropModes, postLogQso,
+         getPropModes, postLogQso, postLogQsoRaw, postTxResendLast,
          postTxEngageDecode,
          getDecodeFilter, postDecodeFilter }                                 from './api.js';
 import { radioButtonState }                                                  from './radioLogic.js';
+import { createDecodeHold }                                                  from './decodeHold.js';
+import { stateLineText, resendButtonState, shouldAppendPartnerChange,
+         resentTranscriptText, duplicateDialogText }                         from './qsoControls.js';
 import { WaterfallRenderer }                                                 from './spectrum.js';
 import { readStoredLinesPerRow, writeStoredLinesPerRow, historySpanText }     from './waterfallScale.js';
 import { normaliseLinesPerRow }                                            from './waterfallHistory.js';
@@ -71,6 +74,16 @@ let realRowText = [null, null, null];
 
 /** Whether tx.autoAnswer is enabled (mirrors the config flag). */
 let currentAutoAnswerEnabled = false;
+
+// Issues #313 and #314: what the Resend last button and the transcript need to know.
+/** The last message the daemon reported sending. @type {string|null} */
+let currentLastTxMessage = null;
+/** When the last QSO completed (our RR73 or 73), page clock ms. @type {number|null} */
+let lastCompletedAtMs = null;
+/** The partner of the QSO that last ended. @type {{partner: string, atMs: number}|null} */
+let lastEndedPartner = null;
+/** The start of the own slot an armed Resend last will go out in, ms. @type {number|null} */
+let resendArmedForMs = null;
 
 /**
  * Whether the active QSO controller is currently inside its TransmitAsync/KeyDownAsync
@@ -285,6 +298,14 @@ function renderTxPanel(state, partner, autoAnswerEnabled, role, keying, lastTxMe
   const prevState   = currentTxState;
   const prevPartner = currentTxPartner;
 
+  // Issues #313/#314: remember the last message, when a QSO completed and who it was with.
+  if (lastTxMessage) currentLastTxMessage = lastTxMessage;
+  if (state === 'Idle' && prevState !== 'Idle') {
+    if (/ (RR73|73)$/.test(currentLastTxMessage ?? '')) lastCompletedAtMs = Date.now();
+    if (prevPartner) lastEndedPartner = { partner: prevPartner, atMs: Date.now() };
+  }
+  decodeHold.setQsoState(state);
+
   // Persist for subsequent partial updates (e.g. WS txState without config change).
   currentTxState           = state;
   currentAutoAnswerEnabled = autoAnswerEnabled;
@@ -305,7 +326,8 @@ function renderTxPanel(state, partner, autoAnswerEnabled, role, keying, lastTxMe
   // qso-transcript-panel (FR-062): partner-change separator, appended before any
   // sent/received entry for the new partner in this same event-handling pass (design.md
   // Decision 5 / task 4.7).
-  if (partner != null && partner !== prevPartner) {
+  // A re-engage of the partner whose QSO just ended (a re-send) is not a new partner (issue #313).
+  if (shouldAppendPartnerChange(partner, prevPartner, lastEndedPartner, Date.now())) {
     appendTranscriptEntry('partner-change', partner, partner);
   }
 
@@ -361,10 +383,12 @@ function renderTxPanel(state, partner, autoAnswerEnabled, role, keying, lastTxMe
       txStateDisplayEl.textContent = 'Idle';
       txStateDisplayEl.className   = 'tx-state-idle';
     } else {
-      txStateDisplayEl.textContent = partner ? `Working ${partner}` : state;
+      txStateDisplayEl.textContent = partner ? stateLineText(state, partner) : state;
       txStateDisplayEl.className   = 'tx-state-working';
     }
   }
+
+  updateResendButton();
 
   // ── Pileup-mode toggle (FR-PILEUP-001) ───────────────────────────────
   // currentTxRole has already been updated above (if role was supplied).
@@ -774,6 +798,72 @@ function formatRegion(region) {
  *
  * @param {Array<{time:string, snr:number, dt:number, freqHz:number, message:string, band?:string|null, region?:{continent?:string|null, entity:string, synthetic:boolean}|null, workedBefore?:{contact:string, country:string, continent:string, cqZone:string, ituZone:string}|null}>} results
  */
+// ── Decode list hold (issue #314, FR-126) ────────────────────────────────
+
+/** New rows wait while a QSO is in progress and the pointer is over the list (never on touch). */
+const decodeHold = createDecodeHold({
+  isTouch: !!(window.matchMedia && window.matchMedia('(hover: none)').matches),
+  onRelease: (batches) => {
+    for (const b of batches) handleDecodes(b);   // oldest first: the newest ends on top
+  },
+  onChange: (rows) => {
+    const badge = document.getElementById('decode-hold-badge');
+    if (!badge) return;
+    badge.textContent = `${rows} new`;
+    badge.hidden = rows === 0;
+  },
+});
+
+/** Entry point of the decode event: hold the batch or render it now. @param {any[]} results */
+function offerDecodes(results) {
+  if (!results || results.length === 0) return;
+  if (decodeHold.offer(results, results.length, Date.now())) return;
+  handleDecodes(results);
+}
+
+const decodesPanelEl = document.getElementById('decodes-panel');
+decodesPanelEl?.addEventListener('pointerenter', (e) => {
+  if (e.pointerType !== 'touch') decodeHold.setPointerOver(true);
+});
+decodesPanelEl?.addEventListener('pointerleave', () => decodeHold.setPointerOver(false));
+setInterval(() => { decodeHold.tick(Date.now()); updateResendButton(); }, 1000);
+
+// ── Resend last (issue #314, FR-125) ─────────────────────────────────────
+
+const txResendBtnEl = /** @type {HTMLButtonElement|null} */ (document.getElementById('tx-resend-btn'));
+
+const RESEND_REASONS = {
+  'tx-disabled': 'Enable TX first',
+  transmitting: 'Not while transmitting',
+  'nothing-to-resend': 'Nothing to resend right now',
+};
+
+function updateResendButton() {
+  if (!txResendBtnEl) return;
+  const s = resendButtonState({
+    autoAnswerEnabled: currentAutoAnswerEnabled, keying: currentKeying, state: currentTxState,
+    lastTxMessage: currentLastTxMessage, lastCompletedAtMs, nowMs: Date.now(), armedForMs: resendArmedForMs,
+  });
+  txResendBtnEl.disabled    = !s.enabled;
+  txResendBtnEl.textContent = s.label;
+  txResendBtnEl.title       = s.title;
+}
+
+txResendBtnEl?.addEventListener('click', async () => {
+  txResendBtnEl.disabled = true;
+  try {
+    const res = await postTxResendLast();
+    if (res.ok) {
+      resendArmedForMs = Date.parse(res.body?.armedForUtc ?? '') || null;
+    } else {
+      txResendBtnEl.title = RESEND_REASONS[res.body?.reason] ?? `Refused (${res.status})`;
+    }
+  } catch (err) {
+    console.error('POST /api/v1/tx/resend-last failed:', err);
+  }
+  updateResendButton();
+});
+
 function handleDecodes(results) {
   if (!results || results.length === 0) return;
 
@@ -1408,6 +1498,9 @@ async function openQsoLogDialog(ev) {
     return;
   }
 
+  const dupNotice = document.getElementById('dlg-duplicate');
+  if (dupNotice) dupNotice.hidden = true;   // issue #313: a fresh dialog starts without the duplicate question
+
   // Suppress Escape key close (cancel button is the only way to dismiss).
   const cancelHandler = (/** @type {Event} */ e) => e.preventDefault();
   dialog.addEventListener('cancel', cancelHandler, { once: false });
@@ -1514,7 +1607,26 @@ async function openQsoLogDialog(ev) {
         retainComment:    retainCommentEl?.checked ?? false,
         retainPropMode:   retainPropMEl?.checked ?? false,
       };
-      await postLogQso(body);
+      const res = await postLogQsoRaw(body);
+      if (res.status === 409 && res.body?.reason === 'duplicate') {
+        // Issue #313: already logged. Ask; "Save anyway" resends with confirmDuplicate, Cancel closes.
+        const notice = document.getElementById('dlg-duplicate');
+        const text   = document.getElementById('dlg-duplicate-text');
+        if (notice && text) {
+          text.textContent = duplicateDialogText(res.body.loggedAtUtc);
+          notice.hidden = false;
+          document.getElementById('dlg-dup-save')?.addEventListener('click', async () => {
+            const again = await postLogQsoRaw({ ...body, confirmDuplicate: true });
+            if (again.ok) { dialog.removeEventListener('cancel', cancelHandler); dialog.close(); }
+          }, { once: true });
+          document.getElementById('dlg-dup-cancel')?.addEventListener('click', () => {
+            dialog.removeEventListener('cancel', cancelHandler);
+            dialog.close();
+          }, { once: true });
+          return;
+        }
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       dialog.removeEventListener('cancel', cancelHandler);
       dialog.close();
     } catch (err) {
@@ -1962,7 +2074,15 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (event.type === 'decode') {
-      handleDecodes(event.payload);
+      offerDecodes(event.payload);
+      return;
+    }
+
+    // Issue #313: RR73 was sent again to a just-completed partner; one transcript line, no separator.
+    if (event.type === 'qsoResent') {
+      appendTranscriptEntry('event', resentTranscriptText(event.logged === true), event.partner ?? null);
+      lastCompletedAtMs = Date.now();
+      updateResendButton();
       return;
     }
 
