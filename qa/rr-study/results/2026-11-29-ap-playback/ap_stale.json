@@ -1,0 +1,94 @@
+{
+ "NB": {
+  "baseline_1.0": {
+   "xc_decodes": 636,
+   "s1_same_pair_other_text_within_6.25Hz": 0,
+   "s2_own_text_also_in_live_log": 0,
+   "s1_minus_s2": 0
+  },
+  "te70": {
+   "xc_decodes": 829,
+   "s1_same_pair_other_text_within_6.25Hz": 0,
+   "s2_own_text_also_in_live_log": 0,
+   "s1_minus_s2": 0
+  },
+  "te70_new_only(not in baseline)": {
+   "xc_decodes": 193,
+   "s1_same_pair_other_text_within_6.25Hz": 0,
+   "s2_own_text_also_in_live_log": 0,
+   "s1_minus_s2": 0
+  },
+  "xc_published": {
+   "baseline_1.0": 636,
+   "te70": 829
+  },
+  "arms": {
+   "baseline_1.0": {
+    "ours": 14432,
+    "matched": 13806,
+    "wsjtx_decodes": 14966,
+    "rate_pct": 92.249,
+    "ours_only_pct": 4.183,
+    "abandoned_cycles": 0,
+    "cpu_s_per_cycle": 8.639,
+    "last_p95_ms": 1166
+   },
+   "te70": {
+    "ours": 14636,
+    "matched": 13836,
+    "wsjtx_decodes": 14966,
+    "rate_pct": 92.45,
+    "ours_only_pct": 5.345,
+    "abandoned_cycles": 0,
+    "cpu_s_per_cycle": 7.7,
+    "last_p95_ms": 1058
+   }
+  }
+ },
+ "NQ": {
+  "baseline_1.0": {
+   "xc_decodes": 303,
+   "s1_same_pair_other_text_within_6.25Hz": 0,
+   "s2_own_text_also_in_live_log": 0,
+   "s1_minus_s2": 0
+  },
+  "te70": {
+   "xc_decodes": 483,
+   "s1_same_pair_other_text_within_6.25Hz": 0,
+   "s2_own_text_also_in_live_log": 0,
+   "s1_minus_s2": 0
+  },
+  "te70_new_only(not in baseline)": {
+   "xc_decodes": 180,
+   "s1_same_pair_other_text_within_6.25Hz": 0,
+   "s2_own_text_also_in_live_log": 0,
+   "s1_minus_s2": 0
+  },
+  "xc_published": {
+   "baseline_1.0": 303,
+   "te70": 483
+  },
+  "arms": {
+   "baseline_1.0": {
+    "ours": 5629,
+    "matched": 5361,
+    "wsjtx_decodes": 6158,
+    "rate_pct": 87.057,
+    "ours_only_pct": 4.352,
+    "abandoned_cycles": 0,
+    "cpu_s_per_cycle": 3.875,
+    "last_p95_ms": 619
+   },
+   "te70": {
+    "ours": 5814,
+    "matched": 5378,
+    "wsjtx_decodes": 6158,
+    "rate_pct": 87.334,
+    "ours_only_pct": 7.08,
+    "abandoned_cycles": 0,
+    "cpu_s_per_cycle": 3.693,
+    "last_p95_ms": 649
+   }
+  }
+ }
+}

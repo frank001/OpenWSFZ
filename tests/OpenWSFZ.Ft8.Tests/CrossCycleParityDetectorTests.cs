@@ -97,14 +97,14 @@ public sealed class CrossCycleParityDetectorTests
         r.Dt.Should().BeApproximately(c.ExpectedDt, 1e-9, $"{c.Name}: argmax dt");
     }
 
-    [Fact(DisplayName = "FR-105: XC-BUILD R15: the stale case is the one the gate exists for: S_E* 5.08 clears any T_E near 3, S_P 0.84 fails a T_P near 1.9, and the found-at-centre case has S_P 7.59")]
+    [Fact(DisplayName = "FR-105: XC-BUILD R15: the stale case is the one the gate exists for: S_E* 5.08 clears any T_E from 2 to 3, S_P 0.84 fails a T_P near 1.9, and the found-at-centre case has S_P 7.59")]
     public void StaleCase_ClearsTheE_AndFailsTheP()
     {
         var fx = Loaded.Value;
         var stale = CrossCycleTemplateDetector.Search(fx.StaleSignal, 1000.0, 0.52, fx.MessageTones);
         var found = CrossCycleTemplateDetector.Search(fx.Signal, 1000.0, 0.52, fx.MessageTones);
 
-        stale.SStar.Should().BeGreaterThan(3.076, "the stale template matches the sync and the callsigns, so S_E* alone calls it a detection");
+        stale.SStar.Should().BeGreaterThan(Ft8Decoder.CrossCyclePriorThresholdDefault, "the stale template matches the sync and the callsigns, so S_E* alone calls it a detection (it clears the shipped T_E)");
         stale.SP.Should().BeLessThan(1.899, "the second data block was re-drawn: about 1/8 of its symbols match");
         found.SP.Should().BeGreaterThan(1.899).And.BeApproximately(found.SStar, 0.2, "a true repeat matches the second block as well as the rest");
     }

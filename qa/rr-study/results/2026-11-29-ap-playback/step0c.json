@@ -1,0 +1,150 @@
+{
+ "NB_stage_x_type": {
+  "XC": {
+   "CQ": {
+    "ours_only": 89,
+    "matched": 90
+   },
+   "MyCall": {
+    "ours_only": 0,
+    "matched": 0
+   },
+   "other": {
+    "ours_only": 219,
+    "matched": 237
+   }
+  },
+  "after-xc CQ-AP": {
+   "CQ": {
+    "ours_only": 0,
+    "matched": 1
+   },
+   "MyCall": {
+    "ours_only": 0,
+    "matched": 0
+   },
+   "other": {
+    "ours_only": 0,
+    "matched": 0
+   }
+  },
+  "after-xc tier A": {
+   "CQ": {
+    "ours_only": 6,
+    "matched": 3
+   },
+   "MyCall": {
+    "ours_only": 0,
+    "matched": 0
+   },
+   "other": {
+    "ours_only": 27,
+    "matched": 75
+   }
+  },
+  "after-xc tier B": {
+   "CQ": {
+    "ours_only": 4,
+    "matched": 4
+   },
+   "MyCall": {
+    "ours_only": 0,
+    "matched": 0
+   },
+   "other": {
+    "ours_only": 19,
+    "matched": 23
+   }
+  },
+  "later CQ-AP": {
+   "CQ": {
+    "ours_only": 21,
+    "matched": 41
+   },
+   "MyCall": {
+    "ours_only": 0,
+    "matched": 0
+   },
+   "other": {
+    "ours_only": 0,
+    "matched": 0
+   }
+  },
+  "later tier A": {
+   "CQ": {
+    "ours_only": 13,
+    "matched": 711
+   },
+   "MyCall": {
+    "ours_only": 0,
+    "matched": 0
+   },
+   "other": {
+    "ours_only": 62,
+    "matched": 2256
+   }
+  },
+  "later tier B": {
+   "CQ": {
+    "ours_only": 17,
+    "matched": 140
+   },
+   "MyCall": {
+    "ours_only": 0,
+    "matched": 0
+   },
+   "other": {
+    "ours_only": 69,
+    "matched": 671
+   }
+  },
+  "r0 CQ-AP": {
+   "CQ": {
+    "ours_only": 15,
+    "matched": 81
+   },
+   "MyCall": {
+    "ours_only": 0,
+    "matched": 0
+   },
+   "other": {
+    "ours_only": 0,
+    "matched": 0
+   }
+  },
+  "r0 tier A": {
+   "CQ": {
+    "ours_only": 7,
+    "matched": 2436
+   },
+   "MyCall": {
+    "ours_only": 0,
+    "matched": 0
+   },
+   "other": {
+    "ours_only": 34,
+    "matched": 6505
+   }
+  },
+  "r0 tier B": {
+   "CQ": {
+    "ours_only": 9,
+    "matched": 106
+   },
+   "MyCall": {
+    "ours_only": 0,
+    "matched": 0
+   },
+   "other": {
+    "ours_only": 15,
+    "matched": 426
+   }
+  }
+ },
+ "ours_only_by_type": {
+  "CQ": 181,
+  "MyCall": 0,
+  "other": 445
+ },
+ "ours_only_total": 626
+}

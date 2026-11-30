@@ -1,0 +1,127 @@
+{
+ "723": 723,
+ "T2_723_B_only_not_daemon": {
+  "evaluable(i+6 in run)": 712,
+  "repeat_later_30/60/90s": 232,
+  "rate": 0.3258
+ },
+ "T2_base_i_matched_A_and_daemon": {
+  "evaluable(i+6 in run)": 13495,
+  "repeat_later_30/60/90s": 6927,
+  "rate": 0.5133
+ },
+ "T2_base_ii_ows_only_confirmed_by_B": {
+  "evaluable(i+6 in run)": 420,
+  "repeat_later_30/60/90s": 260,
+  "rate": 0.619
+ },
+ "T2_723_by_mark(evaluable,repeats)": {
+  "a1": [
+   81,
+   32
+  ],
+  "a7": [
+   536,
+   169
+  ],
+  "none": [
+   95,
+   31
+  ]
+ },
+ "T2_snr_controlled": {
+  "723": {
+   "-14..-10": {
+    "n": 170,
+    "repeats": 60,
+    "rate": 0.353
+   },
+   "-19..-15": {
+    "n": 150,
+    "repeats": 53,
+    "rate": 0.353
+   },
+   "<=-20": {
+    "n": 205,
+    "repeats": 49,
+    "rate": 0.239
+   },
+   ">-10": {
+    "n": 187,
+    "repeats": 70,
+    "rate": 0.374
+   }
+  },
+  "matched_base": {
+   "-14..-10": {
+    "n": 2110,
+    "repeats": 1072,
+    "rate": 0.508
+   },
+   "-19..-15": {
+    "n": 1153,
+    "repeats": 543,
+    "rate": 0.471
+   },
+   "<=-20": {
+    "n": 474,
+    "repeats": 191,
+    "rate": 0.403
+   },
+   ">-10": {
+    "n": 9758,
+    "repeats": 5121,
+    "rate": 0.525
+   }
+  },
+  "ows_only_B_confirmed": {
+   "-14..-10": {
+    "n": 110,
+    "repeats": 71,
+    "rate": 0.645
+   },
+   "-19..-15": {
+    "n": 65,
+    "repeats": 45,
+    "rate": 0.692
+   },
+   "<=-20": {
+    "n": 55,
+    "repeats": 24,
+    "rate": 0.436
+   },
+   ">-10": {
+    "n": 190,
+    "repeats": 120,
+    "rate": 0.632
+   }
+  }
+ },
+ "T3": {
+  "468": 468,
+  "rows": {
+   "r1 daemon decode with the same call pair 15-90 s earlier": 205,
+   "r2 only the WSJT-X side (A or B) had an earlier decode (same text or pair)": 167,
+   "r3 nothing earlier within 6 cycles (anywhere earlier: False)": 50,
+   "r3 nothing earlier within 6 cycles (anywhere earlier: True)": 46
+  },
+  "r1_marks": {
+   "a1": 12,
+   "a7": 163,
+   "none": 30
+  }
+ },
+ "T4": {
+  "strong(>-10dB)": 189,
+  "marks": {
+   "a1": 31,
+   "a7": 131,
+   "none": 27
+  },
+  "masking": {
+   "A has another decode within 3.125 Hz": 34,
+   "B only has another decode within 3.125 Hz": 18,
+   "no other A/B decode within 3.125 Hz": 137
+  }
+ }
+}

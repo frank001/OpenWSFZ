@@ -1,0 +1,58 @@
+{
+ "whole_night": {
+  "matched": {
+   "total": 58644,
+   "CQ": 16214,
+   "MyCall": 0,
+   "other": 42430
+  },
+  "ows_only": {
+   "total": 2613,
+   "CQ": 934,
+   "MyCall": 0,
+   "other": 1679
+  },
+  "wsjtx_only": {
+   "total": 6203,
+   "CQ": 1034,
+   "MyCall": 0,
+   "other": 5169
+  }
+ },
+ "NB": {
+  "matched": {
+   "total": 13827,
+   "CQ": 3615,
+   "MyCall": 0,
+   "other": 10212
+  },
+  "ows_only": {
+   "total": 608,
+   "CQ": 179,
+   "MyCall": 0,
+   "other": 429
+  },
+  "wsjtx_only": {
+   "total": 1139,
+   "CQ": 176,
+   "MyCall": 0,
+   "other": 963
+  }
+ },
+ "section4_free_check": {
+  "matched": true,
+  "ows_only": true,
+  "wsjtx_only": true
+ },
+ "section4_expected": {
+  "matched": 58644,
+  "ows_only": 2613,
+  "wsjtx_only": 6203
+ },
+ "lines": {
+  "ows": 61257,
+  "wsjtx": 64847
+ },
+ "NB_C_max": 179,
+ "NB_M_over_W": 0.9239
+}
