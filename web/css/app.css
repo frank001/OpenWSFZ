@@ -13,6 +13,13 @@
   --color-transmitting-hover:  #ff5c52;
   --color-warning:             #d4a017;
   --color-muted:               #8b949e;
+  /* Issue #309 (M8): the phone layout and the touch sheets. New tokens, so #308 can edit them. */
+  --color-sheet-bg:            #1c2129;
+  --color-sheet-backdrop:      rgba(0, 0, 0, 0.6);
+  --color-sticky-bar-bg:       #11161d;
+  --color-bar-toggle-bg:       #1c2129;
+  --color-abort-bg:            #b3261e;
+  --color-abort-text:          #ffffff;
   --radius:                    6px;
   --font-mono:                 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
 }
@@ -1495,4 +1502,100 @@ select#dial-freq {
   margin: 0.5rem 0; padding: 0.5rem 0.75rem;
   border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface);
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
+}
+
+/* ══ Issue #309: a phone layout and touch controls (FR-127 to FR-129) ═══════════════════════════
+   THE DESKTOP MUST NOT CHANGE. Every rule below sits inside a phone media query, except the touch
+   sheet, whose classes exist only in elements the page creates for a touch pointer.
+   Portrait: (max-width: 600px). Landscape: short, landscape AND a coarse pointer, so a short, wide
+   desktop window with a mouse stays desktop (design D1). */
+
+/* ── The touch sheet (created only for a touch pointer) ─────────────────────────────────────── */
+.touch-sheet-backdrop {
+  position: fixed; inset: 0; z-index: 90;
+  background: var(--color-sheet-backdrop);
+}
+.touch-sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 91;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  background: var(--color-sheet-bg);
+  border-top: 1px solid var(--color-border);
+  max-height: 80vh; max-height: 80dvh; overflow-y: auto;
+}
+.touch-sheet-title { font-weight: 600; word-break: break-word; }
+.touch-sheet-detail { font-family: var(--font-mono); color: var(--color-muted); word-break: break-word; }
+.touch-sheet button { min-height: 44px; min-width: 44px; touch-action: manipulation; }
+
+/* ── Both phone layouts ─────────────────────────────────────────────────────────────────────── */
+@media (max-width: 600px), (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+
+  /* M2/M3 header: compact, the chips wrap; Settings and Radio become icon buttons. */
+  #status-bar { flex-wrap: wrap; gap: 0.35rem 0.75rem; padding: 0.4rem 0.6rem; }
+  #status-bar .app-name { margin-right: 0; }
+  #audio-device { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #status-bar nav { display: flex; gap: 8px; margin-left: auto; }
+  #status-bar nav a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+  .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  #app { flex: 1 1 0; height: auto; min-height: 0; }
+
+  /* The collapsible bars the page adds for a phone. */
+  .phone-bar {
+    display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto;
+    background: var(--color-bar-toggle-bg); border-bottom: 1px solid var(--color-border);
+  }
+  .phone-bar button { flex: 1 1 auto; text-align: left; border: none; border-radius: 0; background: transparent; min-height: 44px; }
+  #app.waterfall-collapsed #waterfall-panel,
+  #app.waterfall-collapsed #waterfall-controls { display: none; }
+  #tx-panel.transcript-collapsed #tx-transcript-section { display: none; }
+  #tx-panel:not(.transcript-collapsed) #tx-transcript-section[hidden] { display: block; }
+
+  /* M4/M5: no sideways page scroll; a wide table scrolls inside its own container. */
+  #decodes-panel { overflow-x: auto; }
+  #waterfall-controls { flex-wrap: wrap; gap: 0.35rem 0.75rem; }
+  .freq-readout-hint { display: none; }
+  #decodes-panel tr, #waterfall, #waterfall-controls label, #status-bar a { touch-action: manipulation; }
+
+  /* M1: tap targets of at least 44 x 44 px, 8 px between neighbouring buttons. */
+  button, select, textarea, [role="tab"],
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { min-height: 44px; }
+  button, [role="tab"] { min-width: 44px; touch-action: manipulation; }
+  .tx-controls-row, .dialog-button-row, .form-footer, .settings-tabs, .radio-row { gap: 8px; }
+  .checkbox-label, .dialog-retain-label, .waterfall-hold-label { min-height: 44px; display: flex; align-items: center; }
+
+}
+
+/* ── Phone portrait: one column and a sticky QSO bar ─────────────────────────────────────────── */
+@media (max-width: 600px) {
+  #waterfall-panel { flex: 0 0 20vh; flex-basis: 20dvh; }
+  #content-row { flex-direction: column; }
+  #decodes-panel { flex: 1 1 0; min-height: 0; padding-bottom: 5.5rem; }
+  #tx-panel { flex: 0 0 auto; border-left: none; }
+  #tx-transcript-section { max-height: 30vh; border-top: 1px solid var(--color-border); }
+
+  /* The sticky bar: STATE and partner on one line, then Enable TX, Call CQ, Resend last, Abort. */
+  #tx-controls-section {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    padding: 0.4rem 0.6rem calc(0.4rem + env(safe-area-inset-bottom));
+    background: var(--color-sticky-bar-bg); border-top: 1px solid var(--color-border);
+    gap: 0.35rem;
+  }
+  #tx-controls-section .tx-state-row { order: -1; }
+  #tx-controls-section .tx-controls-row { flex-wrap: wrap; }
+  #tx-abort-btn {
+    order: 99; margin-left: auto;
+    background: var(--color-abort-bg); border-color: var(--color-abort-bg);
+    color: var(--color-abort-text); font-weight: 700;
+  }
+  .tx-msg-row { padding: 0.15rem 0; }
+}
+
+/* ── Phone landscape: the decode list left (about 60 %), the QSO block right ─────────────────── */
+@media (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  #content-row { flex-direction: row; }
+  #decodes-panel { flex: 0 0 60%; min-height: 0; }
+  #tx-panel { flex: 1 1 0; min-width: 0; overflow-y: auto; }
+  #waterfall-panel { flex: 0 0 25vh; flex-basis: 25dvh; }
 }

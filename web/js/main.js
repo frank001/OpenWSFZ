@@ -16,6 +16,10 @@ import { getConfig, getFrequencies, postTune, postAudioOffset,
          getDecodeFilter, postDecodeFilter }                                 from './api.js';
 import { radioButtonState }                                                  from './radioLogic.js';
 import { createDecodeHold }                                                  from './decodeHold.js';
+import { PORTRAIT_QUERY, LANDSCAPE_QUERY, phoneLayout, isTouchPointer, isTap, tapToHz,
+         waterfallSheetActions, rowSheetActions, readCollapsed, writeCollapsed,
+         WATERFALL_COLLAPSED_KEY, TRANSCRIPT_COLLAPSED_KEY,
+         defaultWaterfallCollapsed, defaultTranscriptCollapsed }             from './phoneLayout.js';
 import { stateLineText, resendButtonState, shouldAppendPartnerChange,
          resentTranscriptText, duplicateDialogText }                         from './qsoControls.js';
 import { WaterfallRenderer }                                                 from './spectrum.js';
@@ -827,6 +831,195 @@ decodesPanelEl?.addEventListener('pointerenter', (e) => {
 });
 decodesPanelEl?.addEventListener('pointerleave', () => decodeHold.setPointerOver(false));
 setInterval(() => { decodeHold.tick(Date.now()); updateResendButton(); }, 1000);
+
+// ── Touch input and the phone layout (issue #309, FR-127) ────────────────
+//
+// THE DESKTOP MUST NOT CHANGE: everything here is gated on a touch pointer (design D2: the
+// pointerType of the last pointerdown, never the width and never dblclick) or on a phone layout.
+// A mouse keeps today's handlers on any screen size.
+
+/** pointerType of the last pointerdown on the decode list. */
+let lastListPointerType = 'mouse';
+/** True while a sheet button re-dispatches the desktop handler, so the touch gate lets it through. */
+let sheetDispatching = false;
+
+decodesPanelEl?.addEventListener('pointerdown', (e) => {
+  lastListPointerType = e.pointerType;
+  if (isTouchPointer(e.pointerType)) decodeHold.setFingerDown(true);
+});
+const endListTouch = (e) => {
+  // Released a moment later, so a flush cannot change the row under the finger before its click lands.
+  if (isTouchPointer(e.pointerType)) setTimeout(() => decodeHold.setFingerDown(false), 100);
+};
+decodesPanelEl?.addEventListener('pointerup', endListTouch);
+decodesPanelEl?.addEventListener('pointercancel', endListTouch);
+
+// Capture phase on the tbody: for a touch, a tap on a row opens its sheet and NOTHING is sent (today a
+// tap on a responder row transmits at once); only a sheet button acts. A mouse passes through untouched.
+decodesBody.addEventListener('click', (ev) => {
+  if (sheetDispatching || !isTouchPointer(lastListPointerType)) return;
+  ev.stopPropagation();
+  ev.preventDefault();
+  const tr = /** @type {HTMLElement} */ (ev.target)?.closest?.('tr');
+  const r  = /** @type {any} */ (tr)?.__decode;
+  if (!tr || !r) return;
+  const actions = rowSheetActions(classifyDecodeRow(r.message, decodeRowContext()));
+  if (actions.length === 0) return;   // a row with no action gets no sheet
+  openTouchSheet({
+    title: 'Decode', detail: r.message,
+    buttons: actions.map((a) => ({
+      label: a.label,
+      run: () => {
+        sheetDispatching = true;
+        try {
+          // The same handlers the desktop uses: Answer = the double-click engage, Select = the click.
+          tr.dispatchEvent(new MouseEvent(a.id === 'answer' ? 'dblclick' : 'click', { bubbles: true, cancelable: true }));
+        } finally { sheetDispatching = false; }
+      },
+    })),
+    onOpen: () => decodeHold.setSheetOpen(true),
+    onClose: () => decodeHold.setSheetOpen(false),
+  });
+}, true);
+// A browser may still synthesise a double-click from a touch double-tap: it must not engage.
+decodesBody.addEventListener('dblclick', (ev) => {
+  if (sheetDispatching || !isTouchPointer(lastListPointerType)) return;
+  ev.stopPropagation();
+  ev.preventDefault();
+}, true);
+
+/** @type {(() => void)|null} */
+let closeCurrentSheet = null;
+
+/**
+ * A bottom sheet (touch only): a title, a detail line, one button per action and Cancel. Only a button
+ * acts; the backdrop and Cancel just close it.
+ * @param {{title: string, detail: string, buttons: Array<{label: string, run: () => void}>,
+ *          onOpen?: () => void, onClose?: () => void}} opts
+ */
+function openTouchSheet(opts) {
+  closeCurrentSheet?.();
+  const backdrop = document.createElement('div');
+  backdrop.className = 'touch-sheet-backdrop';
+  const sheet = document.createElement('div');
+  sheet.className = 'touch-sheet';
+  sheet.setAttribute('role', 'dialog');
+  sheet.setAttribute('aria-modal', 'true');
+  sheet.setAttribute('aria-label', opts.title);
+  const title = document.createElement('div');
+  title.className = 'touch-sheet-title';
+  title.textContent = opts.title;
+  const detail = document.createElement('div');
+  detail.className = 'touch-sheet-detail';
+  detail.textContent = opts.detail;   // textContent: an FT8 free-text message may contain markup characters
+  sheet.append(title, detail);
+
+  const close = () => {
+    backdrop.remove();
+    sheet.remove();
+    if (closeCurrentSheet === close) closeCurrentSheet = null;
+    opts.onClose?.();
+  };
+  closeCurrentSheet = close;
+  for (const b of [...opts.buttons, { label: 'Cancel', run: () => {} }]) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = b.label;
+    btn.addEventListener('click', () => { close(); b.run(); });
+    sheet.append(btn);
+  }
+  backdrop.addEventListener('click', close);
+  document.body.append(backdrop, sheet);
+  opts.onOpen?.();
+  /** @type {HTMLElement|null} */ (sheet.querySelector('button'))?.focus();
+}
+
+/** localStorage, or null when blocked (private mode, disabled storage). */
+const phoneStorage = (() => { try { return window.localStorage; } catch { return null; } })();
+
+let txRowsMoved = false;
+
+/** The three TX message rows are information on a phone: they move into the transcript section. */
+function setTxRowsInTranscript(inTranscript) {
+  const rows = [1, 2, 3].map((n) => document.getElementById(`tx-msg-${n}`)).filter(Boolean);
+  if (rows.length !== 3) return;
+  if (inTranscript && !txRowsMoved) {
+    document.getElementById('tx-transcript-section')?.prepend(...rows);
+    txRowsMoved = true;
+  } else if (!inTranscript && txRowsMoved) {
+    document.querySelector('.tx-state-row')?.after(...rows);
+    txRowsMoved = false;
+  }
+}
+
+/** Creates (once) a collapsible bar and returns its toggle button. */
+function ensurePhoneBar(id, label, before) {
+  let bar = document.getElementById(id);
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = id;
+    bar.className = 'phone-bar';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.label = label;
+    bar.append(btn);
+    before?.before(bar);
+  }
+  return /** @type {HTMLButtonElement} */ (bar.querySelector('button'));
+}
+
+function setBarState(btn, collapsed) {
+  btn.setAttribute('aria-expanded', String(!collapsed));
+  btn.textContent = `${btn.dataset.label} ${collapsed ? '\u25B8' : '\u25BE'}`;
+}
+
+/** Applies (or removes) the phone layout's page structure; called at load and when a query changes. */
+function applyPhoneLayout() {
+  const layout = phoneLayout(window.matchMedia.bind(window));
+  const app = document.getElementById('app');
+  const txPanel = document.getElementById('tx-panel');
+  if (!app || !txPanel) return;
+
+  if (!layout) {
+    document.getElementById('waterfall-bar')?.remove();
+    document.getElementById('transcript-bar')?.remove();
+    app.classList.remove('waterfall-collapsed');
+    txPanel.classList.remove('transcript-collapsed');
+    setTxRowsInTranscript(false);
+    return;
+  }
+
+  setTxRowsInTranscript(true);
+
+  const wfBtn = ensurePhoneBar('waterfall-bar', 'Waterfall', document.getElementById('waterfall-panel'));
+  const wfCollapsed = readCollapsed(phoneStorage, WATERFALL_COLLAPSED_KEY, defaultWaterfallCollapsed(layout));
+  app.classList.toggle('waterfall-collapsed', wfCollapsed);
+  setBarState(wfBtn, wfCollapsed);
+  wfBtn.onclick = () => {
+    const next = !app.classList.contains('waterfall-collapsed');
+    app.classList.toggle('waterfall-collapsed', next);
+    setBarState(wfBtn, next);
+    writeCollapsed(phoneStorage, WATERFALL_COLLAPSED_KEY, next);
+    window.dispatchEvent(new Event('resize'));   // the canvas sizes itself when it becomes visible
+  };
+
+  const trBtn = ensurePhoneBar('transcript-bar', 'Transcript and messages', document.getElementById('tx-transcript-section'));
+  const trCollapsed = readCollapsed(phoneStorage, TRANSCRIPT_COLLAPSED_KEY, defaultTranscriptCollapsed());
+  txPanel.classList.toggle('transcript-collapsed', trCollapsed);
+  setBarState(trBtn, trCollapsed);
+  trBtn.onclick = () => {
+    const next = !txPanel.classList.contains('transcript-collapsed');
+    txPanel.classList.toggle('transcript-collapsed', next);
+    setBarState(trBtn, next);
+    writeCollapsed(phoneStorage, TRANSCRIPT_COLLAPSED_KEY, next);
+  };
+}
+
+for (const q of [PORTRAIT_QUERY, LANDSCAPE_QUERY]) {
+  try { window.matchMedia(q).addEventListener('change', applyPhoneLayout); } catch { /* old browser: layout at load only */ }
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applyPhoneLayout);
+else applyPhoneLayout();
 
 // ── Resend last (issue #314, FR-125) ─────────────────────────────────────
 
@@ -1925,6 +2118,34 @@ document.addEventListener('DOMContentLoaded', () => {
     const hz = freqFromEvent(e);
     applyAudioOffset(currentRxHz, hz, holdTxFreqEl?.checked ?? false);
     postAudioOffsetSilently(currentRxHz, hz, holdTxFreqEl?.checked ?? false);
+  });
+
+  // Issue #309 (M4): a TOUCH tap on the waterfall (under 10 px, under 500 ms) opens a sheet showing the
+  // tapped frequency; only a sheet button retunes, through the same functions as the desktop modifier
+  // clicks, honouring Hold TX Freq. A drag or a long press does nothing, so scrolling cannot retune, and
+  // a mouse click stays the deliberate no-op above.
+  /** @type {{x: number, y: number, t: number}|null} */
+  let waterfallDown = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    waterfallDown = isTouchPointer(e.pointerType) ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+  });
+  canvas.addEventListener('pointercancel', () => { waterfallDown = null; });
+  canvas.addEventListener('pointerup', (e) => {
+    const down = waterfallDown;
+    waterfallDown = null;
+    if (!down || !isTap({ pointerType: e.pointerType, dx: e.clientX - down.x, dy: e.clientY - down.y, ms: performance.now() - down.t })) return;
+    const rect = canvas.getBoundingClientRect();
+    const hz = tapToHz(e.clientX - rect.left, rect.width);
+    openTouchSheet({
+      title: `${hz} Hz`, detail: 'Tapped audio frequency',
+      buttons: waterfallSheetActions(hz, currentRxHz, currentTxHz, holdTxFreqEl?.checked ?? false).map((a) => ({
+        label: a.label,
+        run: () => {
+          applyAudioOffset(a.rxHz, a.txHz, a.holdTxFreq);
+          postAudioOffsetSilently(a.rxHz, a.txHz, a.holdTxFreq);
+        },
+      })),
+    });
   });
 
   // Task 7.3 — Hold TX Freq checkbox change handler.

@@ -22,6 +22,8 @@ export function createDecodeHold(opts) {
   let firstHeldAtMs = null;
   let qsoState = 'Idle';
   let pointerOver = false;
+  let fingerDown = false;   // issue #309 (M5): a finger is down on the list
+  let sheetOpen = false;    // issue #309 (M5): a decode-row sheet is open
 
   function release() {
     if (held.length === 0) return;
@@ -32,6 +34,9 @@ export function createDecodeHold(opts) {
     opts.onChange?.(0);
     opts.onRelease(batches);
   }
+
+  // The hold applies while the pointer hovers (a mouse), a finger is down, or a row sheet is open.
+  const active = () => pointerOver || fingerDown || sheetOpen;
 
   return {
     /** Rows currently held (for the "n new" badge). */
@@ -46,7 +51,19 @@ export function createDecodeHold(opts) {
     /** The pointer entered or left the list; leaving releases. A touch device never "hovers". */
     setPointerOver(over) {
       pointerOver = !!over && !opts.isTouch;
-      if (!pointerOver) release();
+      if (!active()) release();
+    },
+
+    /** Touch (M5): a finger went down on, or lifted from, the list. Lifting releases unless a sheet is open. */
+    setFingerDown(down) {
+      fingerDown = !!down;
+      if (!active()) release();
+    },
+
+    /** Touch (M5): a decode-row sheet opened or closed. Closing releases unless a finger is down. */
+    setSheetOpen(open) {
+      sheetOpen = !!open;
+      if (!active()) release();
     },
 
     /**
@@ -54,7 +71,7 @@ export function createDecodeHold(opts) {
      * @param {T} batch @param {number} rows @param {number} nowMs
      */
     offer(batch, rows, nowMs) {
-      if (opts.isTouch || qsoState === 'Idle' || !pointerOver) return false;
+      if (qsoState === 'Idle' || !active()) return false;
       if (held.length === 0) firstHeldAtMs = nowMs;
       held.push(batch);
       heldRows += rows;
