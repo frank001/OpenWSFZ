@@ -1348,6 +1348,25 @@ function setDecodingState(enabled, hasDevice) {
  * @param {string|null|undefined} catStatus
  * @param {number|null|undefined} freqMHz
  */
+/** Latest rig reading from the cat_status event (issue #252); read-only display. */
+let lastRigWatts = null;
+
+/**
+ * Show the rig's RF power and mode next to the dial, hidden when both are unknown.
+ * @param {number|null|undefined} watts
+ * @param {string|null|undefined} mode
+ */
+function updateRigReadout(watts, mode) {
+  lastRigWatts = typeof watts === 'number' ? watts : null;
+  const el = document.getElementById('rig-readout');
+  if (!el) return;
+  const parts = [];
+  if (typeof watts === 'number') parts.push(Math.round(watts) + ' W');
+  if (mode) parts.push(mode);
+  el.textContent = parts.join(' ');
+  el.hidden = parts.length === 0;
+}
+
 function updateDialFreq(catStatus, freqMHz) {
   if (catStatus === 'Connected' || catStatus === 'Connecting') {
     renderDialFreqSelect(freqMHz);
@@ -1418,6 +1437,12 @@ async function openQsoLogDialog(ev) {
   const retainPropMEl  = /** @type {HTMLInputElement|null}  */ (document.getElementById('dlg-retain-prop-mode'));
 
   if (txPowerEl)     txPowerEl.value = ev.retainedTxPower ?? '';
+  // Issue #252: show the rig's reading beside the field; never overwrites what is typed.
+  const rigHintEl = document.getElementById('dlg-rig-power-hint');
+  if (rigHintEl) {
+    rigHintEl.textContent = lastRigWatts !== null ? `rig: ${Math.round(lastRigWatts)} W` : '';
+    rigHintEl.hidden = lastRigWatts === null;
+  }
   if (commentEl)     commentEl.value = ev.retainedComment ?? '';
   if (nameEl)        nameEl.value    = '';
   if (exchSentEl)    exchSentEl.value = '';
@@ -1896,6 +1921,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // FR-033 / FR-044: cat_status event updates frequency display and CAT indicator.
     if (event.type === 'cat_status' && event.payload) {
       updateDialFreq(event.payload.status, event.payload.dialFrequencyMHz);
+      updateRigReadout(event.payload.rigRfPowerWatts, event.payload.rigMode);
       setCatStatus(event.payload.status);
       return;
     }

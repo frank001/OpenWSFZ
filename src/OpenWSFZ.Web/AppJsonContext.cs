@@ -69,6 +69,11 @@ namespace OpenWSFZ.Web;
 [JsonSerializable(typeof(ExternalReportingTarget))]
 [JsonSerializable(typeof(List<ExternalReportingTarget>))]
 [JsonSerializable(typeof(PttTestResponse))]
+[JsonSerializable(typeof(RigPowerRequest))]
+[JsonSerializable(typeof(RigModeRequest))]
+[JsonSerializable(typeof(RigPowerResponse))]
+[JsonSerializable(typeof(RigModeResponse))]
+[JsonSerializable(typeof(RigErrorResponse))]
 [JsonSerializable(typeof(SystemRestartResponse))]
 [JsonSerializable(typeof(RelayBatchRequest))]
 [JsonSerializable(typeof(RelayDatagramDto))]
@@ -100,7 +105,15 @@ internal sealed record WsSpectrumMessage(string Type, int[] Payload);
 internal sealed record WsCatStatusMessage(string Type, CatStatusPayload Payload);
 
 /// <summary>Payload for <c>cat_status</c> WebSocket text frames (FR-033).</summary>
-internal sealed record CatStatusPayload(string Status, double? DialFrequencyMHz);
+internal sealed record CatStatusPayload(
+    string  Status,
+    double? DialFrequencyMHz,
+    double? RigRfPowerWatts    = null,
+    double? RigRfPowerFraction = null,
+    string? RigMode            = null,
+    long?   RigStateAgeMs      = null,
+    string? RigctldLaunchState = null,
+    int?    RigctldRestartCount = null);
 
 /// <summary>Request body for <c>POST /api/v1/tune</c> (FR-045).</summary>
 internal sealed record TuneRequest(double? FrequencyMHz);

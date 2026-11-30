@@ -25,7 +25,7 @@ namespace OpenWSFZ.Rig;
 /// acknowledgement the same way.
 /// </para>
 /// </summary>
-public sealed class RigctldConnection : IRadioConnection, IDisposable
+public sealed partial class RigctldConnection : IRadioConnection, IRigControl, IDisposable
 {
     private readonly string          _host;
     private readonly int             _port;

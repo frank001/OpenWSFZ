@@ -135,4 +135,25 @@ public sealed record DaemonStatus(
     /// thread-count control: the browser may be on another machine (remote access), so <c>navigator.hardwareConcurrency</c> would be the wrong PC.
     /// </summary>
     public int ProcessorCount { get; init; } = Environment.ProcessorCount;
+
+    // Rig fields (issue #252, FR-113): null when the link cannot report (SerialCat, CAT off) or
+    // before the first reading, so the rest of the status is identical to the build before.
+
+    /// <summary>RF power in watts as read from the rig, or null.</summary>
+    public double? RigRfPowerWatts { get; init; }
+
+    /// <summary>RF power as a fraction 0..1, or null.</summary>
+    public double? RigRfPowerFraction { get; init; }
+
+    /// <summary>Hamlib mode token, or null.</summary>
+    public string? RigMode { get; init; }
+
+    /// <summary>Age of the rig reading in milliseconds, or null before the first reading.</summary>
+    public long? RigStateAgeMs { get; init; }
+
+    /// <summary>State of the supervised rigctld child (null when no supervisor is registered).</summary>
+    public string? RigctldLaunchState { get; init; }
+
+    /// <summary>Restarts of the supervised rigctld child since the daemon started.</summary>
+    public int? RigctldRestartCount { get; init; }
 }

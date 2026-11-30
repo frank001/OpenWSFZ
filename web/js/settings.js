@@ -36,6 +36,17 @@ const catSerialRefreshBtn = /** @type {HTMLButtonElement} */ (document.getElemen
 const catBaudRate        = /** @type {HTMLInputElement}  */ (document.getElementById('cat-baud-rate'));
 const catRigctldHost     = /** @type {HTMLInputElement}  */ (document.getElementById('cat-rigctld-host'));
 const catRigctldPort     = /** @type {HTMLInputElement}  */ (document.getElementById('cat-rigctld-port'));
+// Issue #252: optional rigctld launch, power cap and transmit interlock.
+const catLaunchEnabled   = /** @type {HTMLInputElement}  */ (document.getElementById('cat-launch-enabled'));
+const catLaunchPath      = /** @type {HTMLInputElement}  */ (document.getElementById('cat-launch-path'));
+const catLaunchModel     = /** @type {HTMLInputElement}  */ (document.getElementById('cat-launch-model'));
+const catLaunchRigPort   = /** @type {HTMLInputElement}  */ (document.getElementById('cat-launch-rigport'));
+const catLaunchBaud      = /** @type {HTMLInputElement}  */ (document.getElementById('cat-launch-baud'));
+const catLaunchExtra     = /** @type {HTMLTextAreaElement}*/ (document.getElementById('cat-launch-extra'));
+const catLaunchState     = /** @type {HTMLElement}       */ (document.getElementById('cat-launch-state'));
+const catMaxPower        = /** @type {HTMLInputElement}  */ (document.getElementById('cat-max-power'));
+const txInterlockEnabled = /** @type {HTMLInputElement}  */ (document.getElementById('tx-interlock-enabled'));
+const txInterlockMode    = /** @type {HTMLInputElement}  */ (document.getElementById('tx-interlock-mode'));
 const catPollInterval    = /** @type {HTMLInputElement}  */ (document.getElementById('cat-poll-interval'));
 const catSerialFields    = /** @type {HTMLElement}       */ (document.getElementById('cat-serial-fields'));
 const catRigctldFields   = /** @type {HTMLElement}       */ (document.getElementById('cat-rigctld-fields'));
@@ -397,6 +408,9 @@ function snapshotForm() {
       rigctldHost:        catRigctldHost.value.trim(),
       rigctldPort:        catRigctldPort.value,
       pollIntervalSeconds: catPollInterval.value,
+      launch: [catLaunchEnabled.checked, catLaunchPath.value, catLaunchModel.value,
+               catLaunchRigPort.value, catLaunchBaud.value, catLaunchExtra.value,
+               catMaxPower.value, txInterlockEnabled.checked, txInterlockMode.value],
     },
     // cat-tx-ptt (FR-057): include PTT Config in dirty-state comparison (FR-040).
     ptt: {
@@ -875,6 +889,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     catRigctldHost.value    = cat.rigctldHost       ?? '127.0.0.1';
     catRigctldPort.value    = String(cat.rigctldPort ?? 4532);
     catPollInterval.value   = String(cat.pollIntervalSeconds ?? 1);
+    const launch = cat.rigctldLaunch ?? {};
+    catLaunchEnabled.checked = launch.enabled        ?? false;
+    catLaunchPath.value      = launch.executablePath ?? '';
+    catLaunchModel.value     = String(launch.modelNumber ?? 0);
+    catLaunchRigPort.value   = launch.rigPort        ?? '';
+    catLaunchBaud.value      = String(launch.baudRate ?? 0);
+    catLaunchExtra.value     = (launch.extraArguments ?? []).join('\n');
+    catMaxPower.value        = cat.maxRfPowerWatts == null ? '' : String(cat.maxRfPowerWatts);
+    const interlock = (config.tx ?? {}).rigInterlock ?? {};
+    txInterlockEnabled.checked = interlock.enabled      ?? false;
+    txInterlockMode.value      = interlock.requiredMode ?? '';
+    catLaunchState.textContent = status?.rigctldLaunchState
+      ? `${status.rigctldLaunchState} (restarts: ${status.rigctldRestartCount ?? 0})`
+      : '\u2014';
+    const launchHint = document.getElementById('cat-launch-path-hint');
+    if (launchHint) launchHint.textContent = status?.rigctldLaunchState === 'Invalid'
+      ? 'Launch not started: check the path, the model number and the CAT settings (see the log).' : '';
     updateCatVisibility();
 
     // Pre-populate the serial port select with the configured value so the Save
@@ -1428,6 +1459,15 @@ saveBtn.addEventListener('click', async () => {
     rigctldHost:         catRigctldHost.value.trim()  || '127.0.0.1',
     rigctldPort:         parseInt(catRigctldPort.value, 10) || 4532,
     pollIntervalSeconds: Math.max(1, Math.min(60, parseInt(catPollInterval.value, 10) || 1)),
+    maxRfPowerWatts:     catMaxPower.value.trim() === '' ? null : parseFloat(catMaxPower.value),
+    rigctldLaunch: {
+      enabled:        catLaunchEnabled.checked,
+      executablePath: catLaunchPath.value.trim(),
+      modelNumber:    Math.max(0, parseInt(catLaunchModel.value, 10) || 0),
+      rigPort:        catLaunchRigPort.value.trim(),
+      baudRate:       Math.max(0, parseInt(catLaunchBaud.value, 10) || 0),
+      extraArguments: catLaunchExtra.value.split('\n').map(l => l.trim()).filter(l => l.length > 0),
+    },
   };
 
   // cat-tx-ptt (FR-057): collect PTT Config — the first time settings.js has ever sent a
@@ -1473,6 +1513,10 @@ saveBtn.addEventListener('click', async () => {
     role:                txRoleValue,
     callerPartnerSelect: generalCallerPartnerSelect?.value ?? 'First',
     qsoConfirmation:    generalQsoConfirmation?.checked ?? true,
+    rigInterlock: {
+      enabled:      txInterlockEnabled.checked,
+      requiredMode: txInterlockMode.value.trim(),
+    },
   };
 
   // FR-043: collect current frequency table entries for parallel POST.
