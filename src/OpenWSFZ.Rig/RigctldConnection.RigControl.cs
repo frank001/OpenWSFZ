@@ -15,6 +15,12 @@ public sealed partial class RigctldConnection
     /// <summary>Timeout of every extra rig-control command (FR-113).</summary>
     internal static readonly TimeSpan ExtraCommandTimeout = TimeSpan.FromMilliseconds(500);
 
+    /// <summary>Timeout of one reconnect attempt after an extra command timed out.</summary>
+    internal static readonly TimeSpan ReconnectAttemptTimeout = TimeSpan.FromSeconds(2);
+
+    /// <summary>Reconnect attempts after an extra command timed out.</summary>
+    internal const int ReconnectAttempts = 3;
+
     /// <summary>Timeout for the multi-line capability dump.</summary>
     internal static readonly TimeSpan CapabilityDumpTimeout = TimeSpan.FromSeconds(3);
 
@@ -27,7 +33,7 @@ public sealed partial class RigctldConnection
     private async Task<string> ExchangeLineAsync(string command, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(ExtraCommandTimeout);
+        timeout.CancelAfter(_commandTimeout);
         try
         {
             await _tcp.SendAsync(command + "\n", timeout.Token).ConfigureAwait(false);
@@ -35,7 +41,7 @@ public sealed partial class RigctldConnection
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            await DiscardWireAsync().ConfigureAwait(false);
+            await DiscardWireAsync(ct).ConfigureAwait(false);
             throw new TimeoutException($"rigctld: no response to '{command}' within 500 ms.");
         }
     }
@@ -44,20 +50,35 @@ public sealed partial class RigctldConnection
     /// After an extra command timed out its reply may still arrive; left on the wire it would be read
     /// as the answer to the NEXT command (the next poll's frequency read) and fail the link. The
     /// transport is therefore replaced by a fresh connection: whatever was on the old one is dropped.
-    /// If the reconnect fails the link really is down and the next frequency read reports it.
+    /// The reconnect is generous: a slow or starved moment must not end a healthy link, so it tries
+    /// <see cref="ReconnectAttempts"/> times with <see cref="ReconnectAttemptTimeout"/> each (not the
+    /// 500 ms of a command). If every attempt fails the link really is down and the next frequency
+    /// read reports it. The caller's cancellation is honoured.
     /// </summary>
-    private async Task DiscardWireAsync()
+    private async Task DiscardWireAsync(CancellationToken ct)
     {
-        try
+        _tcp.Close();
+        for (var attempt = 0; attempt < ReconnectAttempts; attempt++)
         {
-            _tcp.Close();
-            using var cts = new CancellationTokenSource(ExtraCommandTimeout);
-            await _tcp.ConnectAsync(_host, _port, cts.Token).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(_reconnectAttemptTimeout);
+            try
+            {
+                await _tcp.ConnectAsync(_host, _port, cts.Token).ConfigureAwait(false);
+                return;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                // This attempt timed out or was refused: try again.
+                _tcp.Close();
+            }
         }
-        catch (Exception)
-        {
-            // Not connected now: the next command fails and the owner handles the link loss.
-        }
+        // Not connected: the next command fails and the owner handles the link loss.
     }
 
     private static void ThrowIfError(string line, string command)
@@ -267,7 +288,7 @@ public sealed partial class RigctldConnection
     {
         const string cmd = @"\get_mode";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(ExtraCommandTimeout);
+        timeout.CancelAfter(_commandTimeout);
         try
         {
             await _tcp.SendAsync(cmd + "\n", timeout.Token).ConfigureAwait(false);
@@ -281,7 +302,7 @@ public sealed partial class RigctldConnection
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            await DiscardWireAsync().ConfigureAwait(false);
+            await DiscardWireAsync(ct).ConfigureAwait(false);
             throw new TimeoutException("rigctld: no response to 'get_mode' within 500 ms.");
         }
     }

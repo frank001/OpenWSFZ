@@ -45,12 +45,18 @@ public sealed partial class RigctldConnection : IRadioConnection, IRigControl, I
 
     // ── Internal constructor (test use) ──────────────────────────────────────
 
-    internal RigctldConnection(string host, int port, ITcpConnection tcpConnection)
+    internal RigctldConnection(string host, int port, ITcpConnection tcpConnection,
+        TimeSpan? commandTimeout = null, TimeSpan? reconnectAttemptTimeout = null)
     {
         _host = host;
         _port = port;
         _tcp  = tcpConnection;
+        _commandTimeout          = commandTimeout ?? ExtraCommandTimeout;
+        _reconnectAttemptTimeout = reconnectAttemptTimeout ?? ReconnectAttemptTimeout;
     }
+
+    private readonly TimeSpan _commandTimeout;
+    private readonly TimeSpan _reconnectAttemptTimeout;
 
     // ── IRadioConnection ─────────────────────────────────────────────────────
 

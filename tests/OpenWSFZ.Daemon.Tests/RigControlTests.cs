@@ -140,11 +140,12 @@ public sealed class RigControlTests
         await Poll.UntilAsync(() => h.Service.RigReadFailureCount >= 1,
             timeoutMessage: () => "the power read never timed out");
 
+        var opened = DateTimeOffset.UtcNow;
         gate.SetResult();   // the late reply is now sent, on the old connection
 
-        // The next polls read the frequency and power correctly: the late line must not be seen.
-        var t = h.RigState.Reading!.AtUtc;
-        await h.WaitForReadingAsync(after: t, where: r => r.PowerFraction == 0.5);
+        // A positive condition, not a wall: a reading taken AFTER the gate opened with the right power.
+        // (The reading of the poll that timed out may or may not exist yet, so nothing dereferences it.)
+        await h.WaitForReadingAsync(after: opened, where: r => r.PowerFraction == 0.5);
         h.State.Status.Should().Be(CatConnectionStatus.Connected);
         h.State.DialFrequencyMHz.Should().BeApproximately(14.074, 1e-9);
         h.Log.Entries.Should().NotContain(e => e.Message.Contains("connection lost"));
