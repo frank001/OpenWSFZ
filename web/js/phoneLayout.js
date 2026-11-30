@@ -54,6 +54,21 @@ export function isTap(g) {
     && g.ms < TAP_MAX_MS;
 }
 
+/**
+ * A real touch tap is followed by a compatibility `click` at the same spot. A sheet opened on
+ * `pointerup` has its backdrop under that click, which would close it at once. The backdrop therefore
+ * ignores clicks for this long after the sheet opened.
+ */
+export const SHEET_OPEN_GRACE_MS = 400;
+
+/**
+ * Whether a backdrop click closes the sheet: not while the tap that opened it is still delivering its click.
+ * @param {number} openedAtMs @param {number} nowMs
+ */
+export function backdropShouldClose(openedAtMs, nowMs) {
+  return nowMs - openedAtMs >= SHEET_OPEN_GRACE_MS;
+}
+
 /** Highest audio frequency the waterfall shows (the desktop's own scale). */
 export const MAX_FREQ_HZ = 3000;
 

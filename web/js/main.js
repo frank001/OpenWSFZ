@@ -17,7 +17,7 @@ import { getConfig, getFrequencies, postTune, postAudioOffset,
 import { radioButtonState }                                                  from './radioLogic.js';
 import { createDecodeHold }                                                  from './decodeHold.js';
 import { PORTRAIT_QUERY, LANDSCAPE_QUERY, phoneLayout, isTouchPointer, isTap, tapToHz,
-         waterfallSheetActions, rowSheetActions, readCollapsed, writeCollapsed,
+         waterfallSheetActions, rowSheetActions, readCollapsed, writeCollapsed, backdropShouldClose,
          WATERFALL_COLLAPSED_KEY, TRANSCRIPT_COLLAPSED_KEY,
          defaultWaterfallCollapsed, defaultTranscriptCollapsed }             from './phoneLayout.js';
 import { stateLineText, resendButtonState, shouldAppendPartnerChange,
@@ -928,7 +928,11 @@ function openTouchSheet(opts) {
     btn.addEventListener('click', () => { close(); b.run(); });
     sheet.append(btn);
   }
-  backdrop.addEventListener('click', close);
+  // The tap that opened a sheet is followed by a compatibility click on the new backdrop: ignore it.
+  const openedAt = performance.now();
+  backdrop.addEventListener('click', () => {
+    if (backdropShouldClose(openedAt, performance.now())) close();
+  });
   document.body.append(backdrop, sheet);
   opts.onOpen?.();
   /** @type {HTMLElement|null} */ (sheet.querySelector('button'))?.focus();
