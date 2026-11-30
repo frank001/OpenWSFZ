@@ -5,20 +5,20 @@
 
 ## 1. Tests first (Developer; JS unit tests in the repo's runner, `node --test web/js/*.test.js`; no browser; `Q`-prefix calls only, NFR-021; test names `FR-nnn: Tx ...` with the colon right after the ID where a test name carries one)
 
-- [ ] 1.1 The sheet's action list per row kind: a CQ row, a directed-to-us row, a responder row, a row with no action (no sheet).
-- [ ] 1.2 The waterfall tap to Hz conversion, with Hold TX Freq on and off.
-- [ ] 1.3 The touch gate and the tap-versus-drag rule (D2, D3): a touch under 10 px and under 500 ms is a tap; a drag, a long press and a mouse click are not.
-- [ ] 1.4 The hold predicate on touch (M5): state × finger down × sheet open, plus the existing pointer hold unchanged; the 15 s cap and the release at Idle.
-- [ ] 1.5 The phone-layout `matchMedia` helper (portrait width rule; landscape height rule requires a coarse pointer, D1).
-- [ ] 1.6 The waterfall collapse state: stored and restored through `localStorage`, working when storage throws.
+- [x] 1.1 The sheet's action list per row kind: a CQ row, a directed-to-us row, a responder row, a row with no action (no sheet).
+- [x] 1.2 The waterfall tap to Hz conversion, with Hold TX Freq on and off.
+- [x] 1.3 The touch gate and the tap-versus-drag rule (D2, D3): a touch under 10 px and under 500 ms is a tap; a drag, a long press and a mouse click are not.
+- [x] 1.4 The hold predicate on touch (M5): state × finger down × sheet open, plus the existing pointer hold unchanged; the 15 s cap and the release at Idle.
+- [x] 1.5 The phone-layout `matchMedia` helper (portrait width rule; landscape height rule requires a coarse pointer, D1).
+- [x] 1.6 The waterfall collapse state: stored and restored through `localStorage`, working when storage throws.
 - [ ] 1.7 Regression: the existing web and WebApp suites unchanged and green (state each "Passed: N"), including the desktop page tests (`qsoControls`, `decodeHold`, `qsoTranscript`).
 
 ## 2. Implementation (Developer; two commits are fine)
 
-- [ ] 2.1 Commit A, main page and touch (M1 to M5): the two media queries in `app.css`, the portrait one-column layout with the compact header, the collapsible waterfall and transcript, the sticky QSO bar (state and partner, Enable TX, Call CQ, Resend last, Abort rightmost and distinct), the TX 1 to 3 rows moved into the transcript section, the landscape two columns; the touch gate, the two sheets (row and waterfall) and the touch hold in `main.js` and new pure modules; every desktop handler untouched.
-- [ ] 2.2 Commit B, windows and pages (M6, M7, M8): full-screen Settings, Radio, log-QSO dialog and filter popup; Settings reworked to one column; horizontally scrolling tab rows; sticky bottom bars; Radio sliders; Logs and login; every new colour as a custom property.
-- [ ] 2.3 Docs and governance: `REQUIREMENTS.md` FR-127 to FR-129 and a changelog row; `VERSION`; the traceability anchors; the operator guide only if it documents the page layout.
-- [ ] 2.4 No change to the daemon, the API, the WebSocket, `native/` or the decoder.
+- [x] 2.1 Commit A, main page and touch (M1 to M5): the two media queries in `app.css`, the portrait one-column layout with the compact header, the collapsible waterfall and transcript, the sticky QSO bar (state and partner, Enable TX, Call CQ, Resend last, Abort rightmost and distinct), the TX 1 to 3 rows moved into the transcript section, the landscape two columns; the touch gate, the two sheets (row and waterfall) and the touch hold in `main.js` and new pure modules; every desktop handler untouched.
+- [x] 2.2 Commit B, windows and pages (M6, M7, M8): full-screen Settings, Radio, log-QSO dialog and filter popup; Settings reworked to one column; horizontally scrolling tab rows; sticky bottom bars; Radio sliders; Logs and login; every new colour as a custom property.
+- [x] 2.3 Docs and governance: `REQUIREMENTS.md` FR-127 to FR-129 and a changelog row; `VERSION`; the traceability anchors; the operator guide only if it documents the page layout.
+- [x] 2.4 No change to the daemon, the API, the WebSocket, `native/` or the decoder.
 
 ## 3. Verification
 

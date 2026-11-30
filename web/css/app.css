@@ -1599,3 +1599,50 @@ select#dial-freq {
   #tx-panel { flex: 1 1 0; min-width: 0; overflow-y: auto; }
   #waterfall-panel { flex: 0 0 25vh; flex-basis: 25dvh; }
 }
+
+/* ── Issue #309 (M6, M7): the windows and pages on a phone ─────────────────────────────────────── */
+@media (max-width: 600px), (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  /* M6: Settings, Radio, the log-QSO dialog and the filter popup are full screen. */
+  #settings-dialog, #radio-dialog, #qso-log-dialog {
+    width: 100vw; max-width: 100vw; height: 100vh; height: 100dvh; max-height: none;
+    margin: 0; border-radius: 0; border: none;
+  }
+  #settings-dialog-close, #radio-dialog-close { min-width: 44px; min-height: 44px; }
+  #qso-log-dialog { overflow-y: auto; }
+  #qso-log-dialog .dialog-field-row { display: block; }
+  #qso-log-dialog .dialog-input, #qso-log-dialog .dialog-select { width: 100%; }
+  #qso-log-dialog .dialog-button-row {
+    position: sticky; bottom: 0; z-index: 2; padding: 0.5rem 0 calc(0.5rem + env(safe-area-inset-bottom));
+    background: var(--color-sticky-bar-bg);
+  }
+  .decode-filter-popup {
+    position: fixed; inset: 0; z-index: 80; width: auto; max-width: none; max-height: none;
+    border-radius: 0; overflow-y: auto;
+  }
+
+  /* M6 Settings: one column, labels above fields, full-width inputs, tabs scroll sideways. */
+  #settings-main { max-width: 100%; padding: 0 0.75rem; }
+  #settings-form { padding: 0.75rem; }
+  .settings-tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .settings-tab-btn { flex: 0 0 auto; white-space: nowrap; }
+  .field-group label { display: block; margin-bottom: 0.25rem; }
+  .field-group input:not([type="checkbox"]):not([type="radio"]), .field-group select, .field-group textarea { width: 100%; }
+  .input-with-action { flex-wrap: wrap; }
+  .settings-tab-panel table { display: block; max-width: 100%; overflow-x: auto; }
+  .form-footer {
+    position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; flex-wrap: wrap;
+    padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom));
+    background: var(--color-sticky-bar-bg); border-top: 1px solid var(--color-border);
+  }
+  .settings-nav a, #back-link { display: inline-flex; align-items: center; min-height: 44px; }
+
+  /* M6 Radio: full-width sliders with a thumb of at least 44 px; the tab row scrolls sideways. */
+  #radio-main { max-width: 100%; }
+  #radio-main input[type="range"] { width: 100%; min-height: 44px; }
+  #radio-main input[type="range"]::-webkit-slider-thumb { width: 44px; height: 44px; }
+  #radio-main input[type="range"]::-moz-range-thumb { width: 44px; height: 44px; }
+  .radio-row { flex-wrap: wrap; }
+
+  /* M7 Logs: the lines wrap. */
+  .logs-full-page, #logs-full-output { white-space: pre-wrap; word-break: break-word; overflow-x: hidden; }
+}

@@ -116,4 +116,29 @@ public sealed class MobileLayoutTests : IClassFixture<WebTestFactory>
         html.Should().Contain("<span class=\"nav-label\"> Radio</span>");
         html.Should().Contain("href=\"/settings.html\"");
     }
+
+    [Fact(DisplayName = "FR-128: on a phone Settings, Radio, the log-QSO dialog and the filter popup are full screen, the tab rows scroll sideways and the Settings save bar sticks to the bottom")]
+    public async Task Css_WindowsAreFullScreenOnAPhone()
+    {
+        var css = await PhoneCssAsync();
+
+        css.Should().MatchRegex(@"#settings-dialog,\s*#radio-dialog,\s*#qso-log-dialog\s*\{[^}]*width:\s*100vw");
+        css.Should().MatchRegex(@"#settings-dialog,\s*#radio-dialog,\s*#qso-log-dialog\s*\{[^}]*height:\s*100dvh");
+        css.Should().MatchRegex(@"\.decode-filter-popup\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0");
+        css.Should().MatchRegex(@"\.settings-tabs\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*overflow-x:\s*auto");
+        css.Should().MatchRegex(@"\.form-footer\s*\{[^}]*position:\s*sticky;[^}]*bottom:\s*0");
+        css.Should().MatchRegex(@"#radio-main input\[type=""range""\]::-webkit-slider-thumb\s*\{[^}]*width:\s*44px");
+        css.Should().Contain("#settings-dialog-close, #radio-dialog-close { min-width: 44px; min-height: 44px; }");
+    }
+
+    [Fact(DisplayName = "FR-129: the logs lines wrap on a phone and the login page carries its own phone query with a 16 px gutter")]
+    public async Task LogsAndLogin_FitAPhone()
+    {
+        var css = await PhoneCssAsync();
+        css.Should().MatchRegex(@"\.logs-full-page[^{]*\{[^}]*white-space:\s*pre-wrap");
+
+        var login = await GetAsync("/login.html");
+        login.Should().Contain($"@media {Portrait}, {Landscape}");
+        login.Should().Contain("body { padding: 16px; }");
+    }
 }
