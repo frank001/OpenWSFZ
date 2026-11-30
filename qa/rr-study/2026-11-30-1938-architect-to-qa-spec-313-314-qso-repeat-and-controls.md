@@ -87,8 +87,9 @@ no replay; the live check in §5 is reported, not a gate.
     - the last message we sent (`RR73` or `73`);
     - our TX frequency;
     - whether a record was logged (direct write or a save), and when.
-  - The **base call** strips any `/suffix` or prefix, the same normalisation the engage path uses for our own call
-    (`WebApp.cs`, `ourBase`); QA names the helper in (k).
+  - The **base call** is the part before the first `/`, the same normalisation the engage path uses for our own call
+    (`WebApp.cs:1663`, `ourBase = ourCallsign.Split('/')[0]`). A prefix form (`Q1/QAB1`) is not normalised; the
+    Developer may share one helper with the engage path, and QA confirms it in (k).
   - Entries older than **10 minutes** (D2) are dropped. The register is in memory only (a daemon restart forgets it;
     stated in §6).
   - **Who records:**
