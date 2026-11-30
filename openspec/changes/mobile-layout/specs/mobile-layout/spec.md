@@ -1,0 +1,78 @@
+## ADDED Requirements
+
+### Requirement: The desktop layout and the mouse behaviour are unchanged
+
+Every new CSS rule SHALL sit inside a phone media query: portrait `(max-width: 600px)`, or landscape `(max-height: 500px) and (orientation: landscape) and (pointer: coarse)`. Every new JavaScript behaviour SHALL be gated on a pointer event whose `pointerType` is `"touch"` or on the phone media query. Above the phone queries, and for a mouse on any screen size, the layout, the double-click on a decode row, the click on a responder row and the waterfall modifier clicks SHALL be exactly as before this change.
+
+#### Scenario: Desktop identity
+
+- **WHEN** the main page and the Settings window are laid out at 1280 × 800 and at 1280 × 450 with a mouse, on this change and on `main`
+- **THEN** the bounding boxes of `header`, `#waterfall-panel`, `#decodes-panel`, `#tx-panel`, the Settings tab list and its form SHALL be identical
+
+### Requirement: Phone layouts have tap targets of at least 44 px, no page scroll sideways and zoom allowed
+
+In both phone layouts every visible `button`, `a`, `input`, `select` and `[role=tab]` SHALL be at least 44 × 44 CSS px with 8 px between neighbouring buttons, no page SHALL scroll horizontally (`document.documentElement.scrollWidth <= innerWidth`; a wide table SHALL scroll inside its own container), `user-scalable=no` SHALL NOT be used, and interactive regions SHALL carry `touch-action: manipulation`. Any new colour SHALL be a new custom property defined beside the existing ones, with no literal colour in a new rule.
+
+#### Scenario: Reachable targets
+
+- **WHEN** each page and window is opened in the portrait and the landscape phone layout
+- **THEN** no page SHALL scroll sideways and every interactive element SHALL be at least 44 × 44 CSS px, any exception being listed by id in the report
+
+### Requirement: The main page in portrait is one column with a collapsible waterfall and a sticky QSO bar
+
+In the portrait layout the main page SHALL be one column: a compact header (the cycle timer and the status chips wrap; Settings and Radio become icon buttons with labels for screen readers); a collapsible waterfall (a header bar with a toggle, open at about 20 % of the screen height, closed to its bar, the state kept in `localStorage` inside try/catch so it works without it); the decode list filling the middle and scrolling on its own; and a collapsible transcript, closed by default. A sticky bar at the bottom SHALL hold the STATE and the partner on one line and the buttons Enable TX, Call CQ, Resend last and Abort, Abort being visually distinct and the rightmost. The page SHALL have bottom padding equal to the bar's height and the bar SHALL respect the bottom safe-area inset. The TX 1 to 3 rows SHALL move into the transcript section and be shown when it is open.
+
+#### Scenario: The bar is always reachable
+
+- **WHEN** the decode list is scrolled and a QSO is running
+- **THEN** the sticky bar SHALL stay visible with Abort at its right end, and the last decode row SHALL not be hidden behind it
+
+### Requirement: The main page in landscape has two columns
+
+In the landscape layout the decode list SHALL take about 60 % on the left and the QSO block (state, buttons, transcript) the right; the waterfall SHALL be collapsible as in portrait and closed by default.
+
+#### Scenario: Landscape
+
+- **WHEN** the page is opened at 915 × 412 with a touch pointer
+- **THEN** the decode list and the QSO block SHALL be side by side and the waterfall SHALL be closed
+
+### Requirement: A touch on a row or on the waterfall opens a sheet and only a button in the sheet acts
+
+For a touch pointer, a tap on a decode row SHALL open a bottom sheet showing the row's message text and only the actions that row has on desktop today: **Answer** (the engage-decode of a double-click), **Select** (select-responder) and **Cancel**; a row with no action SHALL get no sheet, and on touch the single tap on a responder row SHALL open the sheet and SHALL NOT transmit. A tap on the waterfall, a touch that moved less than 10 px and lasted less than 500 ms, SHALL open a sheet showing the tapped audio frequency in Hz and the buttons **Set RX**, **Set TX**, **Set both** and **Cancel**, which SHALL call the same functions as the desktop modifier clicks and honour Hold TX Freq; a drag or a long press SHALL do nothing. Labelled buttons (Enable TX, Call CQ, Resend last, Abort and the sheet buttons) SHALL act on one tap, as on desktop.
+
+#### Scenario: A tap sends nothing
+
+- **WHEN** a decode row is tapped, and the waterfall is tapped, with a touch pointer
+- **THEN** each SHALL open its sheet and no network request SHALL be sent; pressing Set RX SHALL send exactly one request that sets the audio offset
+
+#### Scenario: A row with no action
+
+- **WHEN** a row that has no action on desktop is tapped
+- **THEN** no sheet SHALL open
+
+### Requirement: The decode-list hold also works for touch
+
+During a QSO (the state is not Idle), new decode rows SHALL be held while a finger is down on the list or a decode-row sheet is open, with the same badge, the same 15 s cap and the same release when the QSO returns to Idle as the pointer hold; on desktop nothing SHALL change.
+
+#### Scenario: Finger down
+
+- **WHEN** the state is not Idle, a finger is down on the list and a batch arrives, and then the finger lifts with no sheet open
+- **THEN** the batch SHALL be held with the badge and inserted when the finger lifts (or after 15 s, or at Idle)
+
+### Requirement: Settings, Radio, the log-QSO dialog and the filter popup are full screen on a phone
+
+In both phone layouts Settings, Radio, the log-QSO dialog and the decode filter popup SHALL open full screen with a close button at the top right of at least 44 px; the Settings and Radio tab rows SHALL scroll horizontally and not wrap. Settings SHALL be one column with labels above fields, full-width inputs, number and select inputs at least 44 px tall, the tables (frequencies, region data, external programs) scrolling inside their own container and the Save and Close bar sticking to the bottom. Radio sliders SHALL be full width with a thumb of at least 44 px. The log-QSO dialog SHALL show one field per row with Log QSO and Cancel in a sticky bottom bar. A full-screen dialog SHALL scroll its own content so the on-screen keyboard does not cover the field being edited.
+
+#### Scenario: Settings on a phone
+
+- **WHEN** Settings is opened in portrait and each tab is visited
+- **THEN** no tab SHALL scroll sideways, each input SHALL be at least 44 px tall and the Save bar SHALL be visible
+
+### Requirement: Logs and login fit a phone
+
+On a phone the log lines SHALL wrap and the logs controls SHALL stack; the login page SHALL be centred and full width with a 16 px gutter, its own inline style carrying its media query.
+
+#### Scenario: No sideways scroll
+
+- **WHEN** the logs page and the login page are opened in both phone layouts
+- **THEN** neither SHALL scroll horizontally
