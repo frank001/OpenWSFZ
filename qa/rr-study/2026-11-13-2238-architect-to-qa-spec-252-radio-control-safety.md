@@ -1,15 +1,21 @@
-# Architect to Engineer (or QA): issue #252, step 1. Radio power and mode through Hamlib `rigctld`, launched by the daemon (an option, off by default)
+# Architect to QA: issue #252, step 1. Radio power and mode through Hamlib `rigctld`, launched by the daemon (an option, off by default)
 
-**Stamped:** 2026-11-13 22:38Z (`date -u` 22:37:52Z, when drafting began). **To: Engineer, or QA if the Captain assigns it
-there.** The Engineer (or QA) writes the OpenSpec change and the Developer handoff (HK-015, HK-000), and does the HK-039
-review. **Only QA pushes** (the Engineer never pushes). Branch `arch/radio-control-252`, off `origin/main` `cc1a39ad` (local).
+**Stamped:** 2026-11-13 22:38Z (`date -u` 22:37:52Z, when drafting began). **Revised 2026-11-30 16:12Z** (`date -u`
+16:12:03Z): D1 and D2 decided, addressee fixed, §0 citations refreshed. **To: QA.** QA writes the OpenSpec change and
+the Developer handoff (HK-015, HK-000); the Developer implements in a separate session (HK-011); QA does the HK-039
+review and the push. Branch `arch/radio-control-252`, rebased onto `origin/main` `6611c0cd` (local, docs only).
+
+**The Captain, first-hand in the Architect's window, 2026-11-30:** *"go with your recommendations. about who builds it:
+normal way. you spec it for QA. QA writes the change for the developer using Openspec. The developer implements."*
+So D1 = (a) and D2 = (b) (§7), and the Engineer route of 2026-11-13 is withdrawn.
 
 **The Captain, first-hand in the Architect's window, 2026-11-13:**
 - *"lets go with hamlib as an external driver. that is fine by me and the project requirements."*
 - *"1. safety first. 2. the daemon starts it when it is configured and enabled. this is a operator config setting.
   3, it is an option, not a switch over. 4. write the spec. I might assign the engineer to this task as qa is occupied."*
 
-This spec is written. The (k) review may start now. **The handoff waits on the Captain's two decisions in §7.**
+This spec is written and its decisions are made. The (k) review may start now; nothing waits on the Captain except the
+P0-station look and the live checks (§4, §5).
 
 🔴 **NFR-019 (brand neutrality, `REQUIREMENTS.md:335`) binds every artefact of this change.** No transceiver maker or
 model name in code, identifiers, comments, UI text, OpenSpec files or docs. Hamlib may be named, and so may its
@@ -24,7 +30,8 @@ operator config value. A name that slips through is merge-blocking. This spec na
   - **What the comment changed:** the core gets a generic interface, and each radio gets its own driver.
   - **What changes now:** the "add a rig by adding a data profile" acceptance line is **replaced**. Hamlib is the
     driver, so a new rig is one Hamlib supports, and the core does not change (§2 R12).
-- **Product code, on `origin/main` `cc1a39ad`:**
+- **Product code, re-checked 2026-11-30 on `origin/main` `6611c0cd`** (first written against `cc1a39ad`; the rig, CAT,
+  PTT-config and operator-guide files are unchanged between the two; lines that moved are updated below):
   - `IRadioConnection.cs:23`: connect, disconnect, get/set dial frequency, set PTT. `:12-13`: *"No mode-set or other
     rig-altering command beyond frequency-set and PTT-set is defined here."* This change amends that text (R4).
   - `RigctldConnection.cs:28` already talks to `rigctld` over TCP: `\get_freq` (`:84`), `\set_freq` (`:119`), the
@@ -44,23 +51,27 @@ operator config value. A name that slips through is merge-blocking. This spec na
   - **PTT:**
     - `PttConfig.Method` defaults to `"AudioVox"` (`:53`). `"CatCommand"` keys through the CAT link (`CatPttController`).
       `"SerialRtsDtr"` keys a serial control line on a port of its own (`SerialRtsDtrPttController`).
-    - `Program.cs:645` chooses the controller once, at startup (`:639`: a change of method needs a restart).
+    - `Program.cs:621` chooses the controller once, at startup (`PttControllerSelector.Resolve`; `:615`: a change of
+      method needs a restart).
     - Both keying controllers arm a **20 s software watchdog** (`PttConfig.WatchdogTimeoutMs`, `:96`;
       `CatPttController.cs:149`, `SerialRtsDtrPttController.cs:169`).
-  - **Transmissions start at exactly two places:** `QsoAnswererService.cs:1708` and `QsoCallerService.cs:1388`
-    (`KeyDownAsync`).
+  - **Transmissions start at three places** (`KeyDownAsync`): `QsoAnswererService.cs:1713`, `QsoCallerService.cs:1393`,
+    and the operator's PTT test, `POST /api/v1/ptt/test` (`WebApp.cs:1269`). *Correction: the 2026-11-13 text said
+    "exactly two"; the PTT test was already there at `cc1a39ad` (`:1297`). The R9 decorator covers all three anyway.*
   - **The status and tune endpoints:**
-    - `GET /api/v1/status` (`WebApp.cs:351`) reports `DialFrequencyMHz` and `CatConnectionStatus`.
-    - `POST /api/v1/tune` (`:1181`) returns the **requested** frequency (`:1242`), not a read-back.
+    - `GET /api/v1/status` (`WebApp.cs:345`) reports `DialFrequencyMHz` and `CatConnectionStatus` (`:364-365`).
+    - `POST /api/v1/tune` (`:1153`) returns the **requested** frequency (`:1214`), not a read-back.
   - **TX power today is only an annotation:** `QsoRecord.TxPower` (`QsoRecord.cs:54`), written to ADIF `TX_PWR`
-    (`AdifLogWriter.cs:170`) from what the operator typed. Nothing reads it from the rig.
-  - The main page shows the dial through `updateDialFreq` (`web/js/main.js:1911`). The CAT settings are on the
-    Settings page (`web/js/settings.js:36`, `:382`, `:861`).
+    (`AdifLogWriter.cs:170`). It comes from the log-QSO dialog's field (`web/js/main.js:1410`, `dlg-tx-power`), sent as
+    `txPower` (`:1481`) and copied in `WebApp.cs:1926`. The dialog pre-fills the field from `Tx.RetainedTxPower`
+    (`main.js:1420`; `TxConfig.cs:159`) when the operator ticked "retain". Nothing reads it from the rig.
+  - The main page shows the dial through `updateDialFreq` (`web/js/main.js:1351`). The CAT settings are on the
+    Settings page (`web/js/settings.js`; QA re-greps the lines, the file changed since `cc1a39ad`).
 - **Licence (standing policy):** permissive code only in the repo; Hamlib is LGPL.
   - `rigctld` runs as a **separate process** that the daemon talks to over a socket, which is compliant.
   - It is never linked, never vendored, and never shipped in our packages. The operator installs Hamlib.
 
-## 1. Hamlib facts this spec relies on (Hamlib 4.x, as the Architect knows it; QA/Engineer confirms in P0)
+## 1. Hamlib facts this spec relies on (Hamlib 4.x, as the Architect knows it; QA confirms in P0)
 
 - **`rigctld` options:** `-m <model number>`, `-r <rig port>`, `-s <baud>`, `-t <TCP port>`, `-T <listen address>`,
   `-P <PTT type>`, `-p <PTT port>`.
@@ -85,7 +96,7 @@ operator config value. A name that slips through is merge-blocking. This spec na
 **P0 checks every line above** against the installed `rigctld` (its man page and the dummy rig `-m 1`). Any
 contradiction: **stop and come back to me.**
 
-## 2. Requirements (for the Developer, via the Engineer/QA)
+## 2. Requirements (for the Developer, via QA)
 
 - **R1 Launch config: an option, off by default, nothing changes unless the operator turns it on.** Add a new block,
   `cat.rigctldLaunch`, with these fields and defaults:
@@ -170,7 +181,11 @@ contradiction: **stop and come back to me.**
   - **`POST /api/v1/rig/mode` `{ "mode": "<token>" }`:**
     - 422 when the token is not in the rig's mode list;
     - otherwise it sets the mode with the default passband, reads it back, and returns the read-back.
-  - **Sets while transmitting:** per **D1**.
+  - **Sets while transmitting (D1 = (a), Captain 2026-11-30).** "Transmitting" means the selected `IPttController`
+    reports keyed.
+    - **Mode:** refused with **409** and reason `transmitting`; no command is sent.
+    - **Power:** allowed, subject to the cap (422 above it, as always).
+    - Both outcomes get their R8 log line.
 - **R8 Change log, in UTC.** One Information line per event, stamped ISO-8601 UTC with `Z`.
   - **Every set:** the source (`api`), the requested value, the read-back, and the outcome.
   - **Every observed change between polls:**
@@ -187,9 +202,10 @@ contradiction: **stop and come back to me.**
     - the rig state is older than `maxStateAgeSeconds` or unknown;
     - the power in watts is above `cat.maxRfPowerWatts` (watts unknown counts as **unknown**);
     - `requiredMode` is set and the mode differs.
-  - **Where it sits:** a **decorator around the selected `IPttController`** (`Program.cs:645`), so both call sites
-    (`QsoAnswererService.cs:1708`, `QsoCallerService.cs:1388`) and any future one are covered. Nothing is added at the
-    call sites.
+  - **Where it sits:** a **decorator around the selected `IPttController`** (`Program.cs:621`), so all three call sites
+    (`QsoAnswererService.cs:1713`, `QsoCallerService.cs:1393`, the PTT test at `WebApp.cs:1269`) and any future one are
+    covered. Nothing is added at the call sites. The PTT test is refused like any other transmission when the interlock
+    is on and a condition fails (safety first; its 409/Problem response carries the reason).
   - **A refusal:**
     - nothing is keyed;
     - one Warning with the reason;
@@ -205,12 +221,20 @@ contradiction: **stop and come back to me.**
     - the launch state and restart count.
   - **No control window, no new button** in this step.
 - **R11 What stays as it is.** `SerialCat` and the existing `RigCtld` path (frequency, tune and PTT) keep today's behaviour.
-  - **ADIF `TX_PWR` stays the operator's annotation, unless D2 says otherwise.**
+  - **ADIF `TX_PWR` (D2 = (b), Captain 2026-11-30): a typed value wins; an empty one gets the rig's read-back.**
+    - In the log-QSO endpoint (`WebApp.cs:1926`): when `txPower` is null or blank after trimming, **and** the rig's
+      watts are known **and** the rig state is no older than **5 s** (a decision value, the R9 default), `TX_PWR` is the
+      read-back watts **rounded to a whole watt** (invariant culture, e.g. `50`). Otherwise it stays empty, as today.
+    - A non-empty `txPower` (typed, or pre-filled from "retain") is written unchanged.
+    - The dialog shows the rig's reading beside the field ("rig: 50 W") when known, so a stale retained value is
+      visible. It does not overwrite the field.
+    - One Information log line when the read-back is used (UTC, the watts; no call sign).
+    - `SerialCat`, or no reading: byte-for-byte today's ADIF.
   - Decoding is untouched: there is no `native/` change and no shim bump.
 - **R12 Documents.**
   - The OpenSpec change is `radio-control-rigctld`, with a capability spec for R1–R10 and scenarios.
   - `VERSION` is bumped per G9b (user-facing).
-  - `REQUIREMENTS.md` gets new FR numbers, which the Engineer/QA assigns (the last in use is FR-104).
+  - `REQUIREMENTS.md` gets new FR numbers, which QA assigns (the last in use on `6611c0cd` is FR-110).
   - Issue #252's acceptance line is reworded in the OpenSpec proposal: *"a new rig is one Hamlib supports; no core
     change"*.
   - The operator guide gets the launch option, the PTT recommendation and the time-out-timer backstop (R3b). It names
@@ -239,8 +263,11 @@ contradiction: **stop and come back to me.**
 | T12 reconnect unkey | method `CatCommand`; drop and restore the link | the first command after reconnect is `\set_ptt 0`; an in-flight transmission is aborted to idle |
 | T13 regression | the existing CAT, PTT, QSO and WebApp suites | unchanged and green |
 | T14 real rigctld (optional, skipped when Hamlib is not installed) | `rigctld -m 1` through the supervisor | launch, reads, a power set with read-back, stop with no orphan |
+| T15 sets while keyed (D1) | the PTT controller reports keyed; a mode set; a power set below the cap; a power set above it | mode: 409 `transmitting`, **the fake received no command**; power below: 200 with read-back; above: 422, no command |
+| T16 ADIF TX_PWR (D2) | log a QSO with `txPower` "25" and rig 50 W; with `txPower` blank and rig 49.6 W fresh; blank with the state 6 s old; blank with `SerialCat` | `TX_PWR` 25; `50` plus one log line; empty; empty, and the ADIF record byte-identical to today's |
+| T17 interlock covers the PTT test | interlock on, mode wrong; `POST /api/v1/ptt/test` | refused with the reason; the inner controller is never called |
 
-## 4. Engineer/QA steps
+## 4. QA steps
 
 - **P0, in the (k) review, before the handoff:**
   - Check every line of §1 against the installed `rigctld`, using the dummy rig `-m 1`.
@@ -260,30 +287,23 @@ contradiction: **stop and come back to me.**
   - the unfiltered suite;
   - `pre_merge_check.py` before any push (HK-006). The push is QA's.
 
-## 5. Live acceptance (the Captain's station, his go; not while an XC arm runs on the PC)
+## 5. One station walkthrough (reported, not a gate; the Captain's go; not while a replay arm runs on the PC)
 
-The launch block is the station's choice. These checks run on the Captain's go, then he decides whether to keep it on.
+*Revised 2026-11-30 under the minimal-test rule (Captain, 2026-11-24): the four gated live checks L1–L4 of
+2026-11-13 are replaced by this one walkthrough. The unit tests (§3) and QA's review are the acceptance. No
+transmission is needed: the interlock refusal keys nothing.*
 
-- **L1 Reads (the issue's first acceptance line).**
-  - **Setup:** the launch enabled, and power and mode changed **5 times each** on the front panel.
-  - **PASS:** every change appears in `/api/v1/status` within **one poll interval + 1 s**, and each has its R8 log line.
-- **L2 Sets.**
-  - **Setup:** three power values below the cap, one above, and the data mode set once.
-  - **PASS:**
-    - each read-back is within **±1 W** of the front-panel reading;
-    - the value above the cap is rejected and the front panel is unchanged.
-  - The ±1 W is a decision value for display rounding; it is not measured.
-- **L3 Supervisor.**
-  - **Setup:** end the `rigctld` process from Task Manager, while **not** transmitting.
-  - **PASS:**
-    - restarted within 3 s;
-    - CAT is back without operator action;
-    - the dial and power read again.
-  - **Then:** stop the daemon; no `rigctld` is left running.
-- **L4 Interlock** (no RF needed: a refusal keys nothing).
-  - **Setup:** the interlock on, with `requiredMode` set to a mode the rig is **not** in.
-  - **PASS:** an auto-answer transmission is refused, with its Warning and UI reason, and the rig never keys.
-  - **Then:** put the rig in the required mode; the next transmission keys normally (on air, at his usual power).
+When the Captain decides to switch the launch option on, QA walks it once, about 15 minutes, and reports what it saw.
+He then decides whether to keep it on.
+
+- **W1 Reads:** change power and mode a few times on the front panel; each shows in `/api/v1/status` and gets its R8
+  line.
+- **W2 Sets:** one power set below the cap (its read-back against the front panel) and one above it (rejected, the
+  front panel unchanged).
+- **W3 Supervisor:** end `rigctld` in Task Manager while not transmitting; it comes back and CAT recovers by itself.
+  Then stop the daemon; no `rigctld` is left running.
+- **W4 Interlock:** on, with `requiredMode` set to a mode the rig is not in; the PTT test is refused with its reason, and
+  the rig never keys. Then switch the interlock back off (or to his chosen setting).
 
 ## 6. Limits, stated in the report
 
@@ -292,7 +312,9 @@ The launch block is the station's choice. These checks run on the Captain's go, 
   cap cannot be enforced (the interlock treats that as unknown).
 - **T4 and T14 depend on the host OS and on Hamlib being installed.** Which ones ran is stated in the record.
 
-## 7. For the Captain: two decisions before the handoff (data and consequences each)
+## 7. The Captain's two decisions: ✅ DECIDED 2026-11-30, both as recommended
+
+**D1 = (a)** (R7) and **D2 = (b)** (R11). The options as they were put to him are kept below as the record.
 
 - **D1 Sets while the transmitter is keyed.**
   - **Data:** a set during transmission changes the transmitted signal mid-message. Power changes are routine on some
@@ -320,15 +342,16 @@ The launch block is the station's choice. These checks run on the Captain's go, 
 | PR1 | P0 finds no contradiction of §1 on the installed Hamlib | 0.70 | C |
 | PR2 | The transceiver's Hamlib caps list RFPOWER get **and** set, and `power2mW` works for it | 0.75 | C |
 | PR3 | T7 (PTT latency) passes on the Developer's first commit | 0.55 | C |
-| PR4 | L1 passes on the first station run | 0.60 | H |
+| PR4 | W1 (reads) shows every front-panel change on the first walkthrough (was "L1 passes"; same claim) | 0.60 | H |
 
 ⚠️ §1 is from memory of Hamlib 4.x, not from a page read today. P0 exists for exactly that reason.
 
-## 9. For the Engineer/QA, in order
+## 9. For QA, in order
 
-1. The (k) review of this spec, P0 included: FILE:LINE against `origin/main` `cc1a39ad`, and §1 against `rigctld -m 1`.
+1. The (k) review of this spec, P0 included: FILE:LINE against `origin/main` `6611c0cd`, and §1 against `rigctld -m 1`.
 2. P0-station, on the Captain's go.
-3. Wait for D1 and D2 (the Architect puts them to the Captain).
-4. P1, then the Developer, then P2, then L1–L4 on the Captain's go.
+3. P1 (the OpenSpec change `radio-control-rigctld` and the Developer handoff; tell the Developer: do NOT run
+   ASan/UBSan/fuzz locally, though this change has no `native/` part), then the Developer, then P2, then the W1–W4 walkthrough on the
+   Captain's go. One combined PR for the sprint.
 
 *Architect. Docs only; `src/`/`native/` diff empty.*
