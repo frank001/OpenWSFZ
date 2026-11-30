@@ -26,7 +26,7 @@ public sealed class RigControlConfigTests
         }
     }
 
-    [Fact(DisplayName = "FR-111 T19: an absent cat.rigctldLaunch block and absent keys load as the defaults")]
+    [Fact(DisplayName = "FR-111: T19: an absent cat.rigctldLaunch block and absent keys load as the defaults")]
     public void Load_AbsentBlocks_Defaults()
     {
         const string json = """{"cat":{"enabled":true,"rigModel":"RigCtld"},"tx":{"callsign":"Q1OFZ"}}""";
@@ -47,7 +47,7 @@ public sealed class RigControlConfigTests
         interlock.MaxStateAgeSeconds.Should().Be(5);
     }
 
-    [Fact(DisplayName = "FR-111 T19: a present block with absent keys fills each key with its default (not the CLR default)")]
+    [Fact(DisplayName = "FR-111: T19: a present block with absent keys fills each key with its default (not the CLR default)")]
     public void Load_PartialBlocks_AbsentKeysDefault()
     {
         const string json = """
@@ -61,7 +61,7 @@ public sealed class RigControlConfigTests
         config.Tx.RigInterlock.MaxStateAgeSeconds.Should().Be(5, "absent key keeps its default of 5, not 0");
     }
 
-    [Fact(DisplayName = "FR-111 T19: values survive a load, an unrelated save and a reload")]
+    [Fact(DisplayName = "FR-111: T19: values survive a load, an unrelated save and a reload")]
     public async Task Values_SurviveUnrelatedSaveAndReload()
     {
         using var dir = new TempDirectory();

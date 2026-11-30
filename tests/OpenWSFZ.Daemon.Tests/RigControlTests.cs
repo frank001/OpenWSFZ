@@ -21,7 +21,7 @@ public sealed class RigControlTests
 {
     // ── T5: reads ────────────────────────────────────────────────────────────
 
-    [Fact(DisplayName = "FR-113 T5: a rig with RFPOWER and power2mW reports fraction, watts and mode")]
+    [Fact(DisplayName = "FR-113: T5: a rig with RFPOWER and power2mW reports fraction, watts and mode")]
     public async Task Poll_RigWithPowerAndWatts_PopulatesAllFields()
     {
         await using var h = await RigHarness.StartAsync();
@@ -35,7 +35,7 @@ public sealed class RigControlTests
         h.RigState.Capabilities!.PowerSettable.Should().BeTrue();
     }
 
-    [Fact(DisplayName = "FR-113 T5: a rig with only RF gain (RF( token) has no power fields and no RFPOWER read is sent")]
+    [Fact(DisplayName = "FR-113: T5: a rig with only RF gain (RF( token) has no power fields and no RFPOWER read is sent")]
     public async Task Poll_RigWithOnlyRfGain_PowerIsNullAndNeverRead()
     {
         await using var h = await RigHarness.StartAsync(rig => rig.Caps = FakeRigctld.CapsRfGainOnly);
@@ -46,7 +46,7 @@ public sealed class RigControlTests
         h.Rig.Commands.Should().NotContain(c => c.StartsWith(@"\get_level", StringComparison.Ordinal));
     }
 
-    [Fact(DisplayName = "FR-113 T5: a rig without power2mW reports the fraction and null watts")]
+    [Fact(DisplayName = "FR-113: T5: a rig without power2mW reports the fraction and null watts")]
     public async Task Poll_RigWithoutWattsConversion_KeepsFraction()
     {
         await using var h = await RigHarness.StartAsync(rig =>
@@ -57,7 +57,7 @@ public sealed class RigControlTests
         h.Rig.Commands.Should().NotContain(c => c.StartsWith(@"\power2mW", StringComparison.Ordinal));
     }
 
-    [Fact(DisplayName = "FR-113 T5: a connection that is not IRigControl (SerialCat) gives all rig fields null")]
+    [Fact(DisplayName = "FR-113: T5: a connection that is not IRigControl (SerialCat) gives all rig fields null")]
     public async Task Poll_NonRigControlConnection_AllRigFieldsNull()
     {
         var connection = Substitute.For<IRadioConnection>();
@@ -96,7 +96,7 @@ public sealed class RigControlTests
 
     // ── T6: a failed extra read is a null field, never a connection failure ──
 
-    [Fact(DisplayName = "FR-113 T6: RPRT -11 on the power read gives a null power field, counted, link stays up")]
+    [Fact(DisplayName = "FR-113: T6: RPRT -11 on the power read gives a null power field, counted, link stays up")]
     public async Task Poll_PowerReadErrors_FieldNullLinkUp()
     {
         await using var h = await RigHarness.StartAsync(rig =>
@@ -109,7 +109,7 @@ public sealed class RigControlTests
         h.Log.Entries.Should().NotContain(e => e.Message.Contains("connection lost"));
     }
 
-    [Fact(DisplayName = "FR-113 T6: a timeout on the power read gives a null field for that poll; the next poll recovers")]
+    [Fact(DisplayName = "FR-113: T6: a timeout on the power read gives a null field for that poll; the next poll recovers")]
     public async Task Poll_PowerReadTimesOut_NullThenRecovers()
     {
         await using var h = await RigHarness.StartAsync(rig =>
@@ -126,7 +126,7 @@ public sealed class RigControlTests
         h.Log.Entries.Should().NotContain(e => e.Message.Contains("connection lost"));
     }
 
-    [Fact(DisplayName = "FR-113 T6: a power reply that arrives AFTER its timeout is dropped; the next frequency read is correct and the link stays up")]
+    [Fact(DisplayName = "FR-113: T6: a power reply that arrives AFTER its timeout is dropped; the next frequency read is correct and the link stays up")]
     public async Task Poll_LateReplyAfterTimeout_DoesNotCorruptNextRead()
     {
         var gate   = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -152,7 +152,7 @@ public sealed class RigControlTests
 
     // ── T7: PTT waits for at most one command ────────────────────────────────
 
-    [Fact(DisplayName = "FR-113 T7: a PTT request mid-poll reaches the rig right after the in-flight command, before any further extra read")]
+    [Fact(DisplayName = "FR-113: T7: a PTT request mid-poll reaches the rig right after the in-flight command, before any further extra read")]
     public async Task Ptt_DuringPoll_WaitsForAtMostOneCommand()
     {
         var gate    = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -180,7 +180,7 @@ public sealed class RigControlTests
 
     // ── T8: power set, cap and range ─────────────────────────────────────────
 
-    [Fact(DisplayName = "FR-114 T8: 30 W with cap 50 is set and read back")]
+    [Fact(DisplayName = "FR-114: T8: 30 W with cap 50 is set and read back")]
     public async Task SetPower_UnderCap_SetsAndReadsBack()
     {
         await using var h = await RigHarness.StartAsync(cat: Cat(50));
@@ -193,7 +193,7 @@ public sealed class RigControlTests
         h.Rig.Commands.Should().Contain(@"\set_level RFPOWER 0.3");
     }
 
-    [Fact(DisplayName = "FR-114 T8: 60 W with cap 50 is refused with no command at all sent to the rig")]
+    [Fact(DisplayName = "FR-114: T8: 60 W with cap 50 is refused with no command at all sent to the rig")]
     public async Task SetPower_OverCap_RefusedBeforeAnyCommand()
     {
         await using var h = await RigHarness.StartAsync(cat: Cat(50));
@@ -208,7 +208,7 @@ public sealed class RigControlTests
         h.Rig.CommandCount.Should().Be(before, "the cap is enforced before the wire");
     }
 
-    [Fact(DisplayName = "FR-114 T8: a rig without a settable power answers Conflict")]
+    [Fact(DisplayName = "FR-114: T8: a rig without a settable power answers Conflict")]
     public async Task SetPower_NotSettable_Conflict()
     {
         await using var h = await RigHarness.StartAsync(rig => rig.Caps = FakeRigctld.CapsRfGainOnly, cat: Cat(null));
@@ -220,7 +220,7 @@ public sealed class RigControlTests
         h.Rig.Commands.Should().NotContain(c => c.StartsWith(@"\set_level", StringComparison.Ordinal));
     }
 
-    [Fact(DisplayName = "FR-114 T8: a request below the capability minimum is refused and no set command is sent")]
+    [Fact(DisplayName = "FR-114: T8: a request below the capability minimum is refused and no set command is sent")]
     public async Task SetPower_BelowCapabilityRange_UnprocessableNoSet()
     {
         await using var h = await RigHarness.StartAsync(cat: Cat(null));
@@ -234,7 +234,7 @@ public sealed class RigControlTests
 
     // ── T9: mode set ─────────────────────────────────────────────────────────
 
-    [Fact(DisplayName = "FR-114 T9: a token in the mode list (any case) is set and read back")]
+    [Fact(DisplayName = "FR-114: T9: a token in the mode list (any case) is set and read back")]
     public async Task SetMode_InList_SetsAndReadsBack()
     {
         await using var h = await RigHarness.StartAsync();
@@ -247,7 +247,7 @@ public sealed class RigControlTests
         h.Rig.Commands.Should().Contain(@"\set_mode USB 0");
     }
 
-    [Fact(DisplayName = "FR-114 T9: a token outside the list is refused and no command is sent")]
+    [Fact(DisplayName = "FR-114: T9: a token outside the list is refused and no command is sent")]
     public async Task SetMode_NotInList_UnprocessableNoCommand()
     {
         await using var h = await RigHarness.StartAsync();
@@ -261,7 +261,7 @@ public sealed class RigControlTests
 
     // ── T10: change log ──────────────────────────────────────────────────────
 
-    [Fact(DisplayName = "FR-115 T10: one UTC line per set and per observed change; meter jitter writes nothing; no call sign")]
+    [Fact(DisplayName = "FR-115: T10: one UTC line per set and per observed change; meter jitter writes nothing; no call sign")]
     public async Task ChangeLog_OneLinePerSetAndPerObservedChange()
     {
         await using var h = await RigHarness.StartAsync(cat: Cat(null));
@@ -292,7 +292,7 @@ public sealed class RigControlTests
 
     // ── T12: unkey after reconnect ───────────────────────────────────────────
 
-    [Fact(DisplayName = "FR-112 T12: with CatCommand the first command after connect is set_ptt 0, and a keyed session is aborted on reconnect")]
+    [Fact(DisplayName = "FR-112: T12: with CatCommand the first command after connect is set_ptt 0, and a keyed session is aborted on reconnect")]
     public async Task Reconnect_CatCommand_FirstCommandUnkeysAndAbortsSession()
     {
         var qso = Substitute.For<IQsoController>();
@@ -328,7 +328,7 @@ public sealed class RigControlTests
 
     // ── T15: sets while keyed ────────────────────────────────────────────────
 
-    [Fact(DisplayName = "FR-114 T15: while keyed a mode set is Conflict 'transmitting' with no command; a power set under the cap works; above it is refused")]
+    [Fact(DisplayName = "FR-114: T15: while keyed a mode set is Conflict 'transmitting' with no command; a power set under the cap works; above it is refused")]
     public async Task SetsWhileKeyed_ModeRefusedPowerAllowedUpToCap()
     {
         await using var h = await RigHarness.StartAsync(cat: Cat(50));
