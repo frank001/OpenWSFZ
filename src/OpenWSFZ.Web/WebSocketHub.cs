@@ -637,6 +637,18 @@ internal static class WebSocketHub
     /// and <c>tx.qsoConfirmation</c> is <c>true</c>.  The browser opens the confirmation dialog
     /// on receipt (qso-log-dialog).
     /// </summary>
+    internal static void BroadcastQsoResent(WsQsoResentMessage msg)
+    {
+        if (ActiveSockets.IsEmpty) return;
+
+        var json    = JsonSerializer.Serialize(msg, AppJsonContext.Default.WsQsoResentMessage);
+        var bytes   = Encoding.UTF8.GetBytes(json);
+        var segment = new ArraySegment<byte>(bytes);
+
+        foreach (var (ws, _) in ActiveSockets)
+            _ = SendWithTimeoutAsync(ws, segment);
+    }
+
     internal static void BroadcastQsoReview(WsQsoReviewMessage msg)
     {
         if (ActiveSockets.IsEmpty) return;

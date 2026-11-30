@@ -103,6 +103,17 @@ public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExt
     public Task AbortAsync(CancellationToken ct = default)
         => ActiveController.AbortAsync(ct);
 
+    /// <summary>
+    /// Resend last (#314): to the active service while a QSO is in a Wait* state; after a completion (the
+    /// active service Idle) to the answerer, which owns the register's completions.
+    /// </summary>
+    public Task<QsoResendResult> ResendLastAsync(CancellationToken ct = default)
+        => ActiveController.State == QsoState.Idle
+            ? _answerer.ResendLastAsync(ct)
+            : ActiveController.ResendLastAsync(ct);
+
+    public DateTimeOffset? ResendArmedUtc => _answerer.ResendArmedUtc ?? _caller.ResendArmedUtc;
+
     /// <inheritdoc/>
     public Task GracefulStopAsync(CancellationToken ct = default)
         => ActiveController.GracefulStopAsync(ct);

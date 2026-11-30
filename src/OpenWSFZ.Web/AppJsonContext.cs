@@ -57,6 +57,9 @@ namespace OpenWSFZ.Web;
 [JsonSerializable(typeof(LogQsoRequest))]
 [JsonSerializable(typeof(LogQsoResponse))]
 [JsonSerializable(typeof(WsQsoReviewMessage))]
+[JsonSerializable(typeof(WsQsoResentMessage))]
+[JsonSerializable(typeof(LogQsoDuplicateResponse))]
+[JsonSerializable(typeof(ResendLastResponse))]
 [JsonSerializable(typeof(LogTailResponse))]
 [JsonSerializable(typeof(RegionRefreshResponse))]
 [JsonSerializable(typeof(RegionDataStatusResponse))]
@@ -298,7 +301,9 @@ public sealed record LogQsoRequest(
     string? ExchRcvd,
     bool    RetainTxPower,
     bool    RetainComment,
-    bool    RetainPropMode);
+    bool    RetainPropMode,
+    // Issue #313 (FR-124): the operator confirmed saving a second record of an already logged QSO.
+    bool    ConfirmDuplicate = false);
 
 /// <summary>Response body for <c>POST /api/v1/tx/log-qso</c> (qso-log-dialog).</summary>
 internal sealed record LogQsoResponse(bool Logged);
@@ -430,6 +435,15 @@ public sealed record RelayDatagramDto(string Type, string BytesBase64);
 /// {"type":"Decode","bytesBase64":"..."}]}</c>.
 /// </summary>
 public sealed record RelayBatchRequest(string FollowerInstanceId, List<RelayDatagramDto> Datagrams);
+
+internal sealed record WsQsoResentMessage(
+    string Type, string Partner, string Message, string CompletedAtUtc, bool Logged);
+
+/// <summary>409 body of <c>POST /api/v1/tx/log-qso</c> when the QSO was already logged (FR-124).</summary>
+public sealed record LogQsoDuplicateResponse(string Reason, string LoggedAtUtc);
+
+/// <summary>Body of <c>POST /api/v1/tx/resend-last</c> (FR-125): the armed message or the refusal reason.</summary>
+public sealed record ResendLastResponse(string? Message, string? ArmedForUtc, string? Reason);
 
 internal sealed record WsQsoReviewMessage(
     string  Type,

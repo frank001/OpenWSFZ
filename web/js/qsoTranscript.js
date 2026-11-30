@@ -16,7 +16,7 @@
  */
 
 /**
- * @typedef {'sent'|'received'|'abort'|'partner-change'} TranscriptEntryKind
+ * @typedef {'sent'|'received'|'abort'|'partner-change'|'event'} TranscriptEntryKind
  */
 
 /**
