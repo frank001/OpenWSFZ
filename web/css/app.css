@@ -1418,3 +1418,65 @@ select#dial-freq {
 .settings-embedded #settings-page h1 {
   display: none;
 }
+
+/* ── Radio window (issue #252 step 2, FR-122): the Settings panel pattern ─────────────── */
+
+#radio-dialog::backdrop { background: rgba(0, 0, 0, 0.65); }
+
+#radio-dialog {
+  background:    var(--color-bg);
+  color:         var(--color-text);
+  border:        1px solid var(--color-border);
+  border-radius: calc(var(--radius) * 2);
+  padding:       0;
+  width:         min(640px, 96vw);
+  height:        min(80vh, 720px);
+  max-width:     96vw;
+  max-height:    94vh;
+  overflow:      hidden;
+}
+
+#radio-dialog[open] { display: flex; flex-direction: column; }
+
+#radio-dialog-header {
+  display:         flex;
+  align-items:     center;
+  justify-content: space-between;
+  padding:         0.4rem 0.75rem;
+  background:      var(--color-surface);
+  border-bottom:   1px solid var(--color-border);
+  font-weight:     600;
+}
+
+#radio-dialog-close {
+  background:    transparent;
+  color:         var(--color-text);
+  border:        1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding:       0.15rem 0.55rem;
+  cursor:        pointer;
+}
+
+#radio-dialog-close:hover { background: var(--color-border); }
+
+#radio-dialog-body { flex: 1 1 auto; min-height: 0; display: flex; }
+
+#radio-dialog-body iframe { flex: 1 1 auto; width: 100%; border: 0; background: var(--color-bg); }
+
+.settings-embedded #radio-main { padding-top: 0.5rem; }
+
+#radio-link.disabled { opacity: 0.45; cursor: not-allowed; pointer-events: auto; }
+
+#radio-main { padding: 0 1rem 1rem; }
+.radio-row { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.radio-row input[type="number"] { width: 5.5rem; }
+.radio-msg { min-height: 1em; }
+.radio-banner {
+  margin: 0.5rem 0; padding: 0.4rem 0.6rem;
+  border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface);
+}
+.radio-indicator { padding: 0.15rem 0.6rem; border-radius: var(--radius); border: 1px solid var(--color-border); }
+.radio-indicator.on { background: #b3261e; color: #fff; font-weight: 700; }
+.radio-meters th { text-align: left; font-weight: 400; padding-right: 1rem; }
+.radio-meters.greyed, .greyed { opacity: 0.45; }
+.radio-main-hidden { display: none; }

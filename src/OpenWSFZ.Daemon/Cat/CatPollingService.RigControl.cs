@@ -108,6 +108,9 @@ public partial class CatPollingService
         _baselinePower = null;
         _baselineMode  = null;
         _rigState.SetConnected(canReport: true, capabilities: caps);
+        ResetControls();
+        foreach (var warning in caps.Warnings)
+            _logger.LogWarning("CAT: capability dump — {Warning}", warning);
     }
 
     // ── Per-poll reads (FR-113) ───────────────────────────────────────────────
@@ -164,6 +167,9 @@ public partial class CatPollingService
         _rigState.SetReading(reading);
         LogObservedChange(reading);
         EmitRigIfChanged();
+
+        // Step 2: the extra controls, only under a lease (nothing is sent without one).
+        await PollWindowAsync(rig, caps, freqMHz, mode, ct).ConfigureAwait(false);
     }
 
     private void EmitRigIfChanged()

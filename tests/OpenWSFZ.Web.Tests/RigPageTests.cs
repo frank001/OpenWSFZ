@@ -53,4 +53,21 @@ public sealed class RigPageTests : IClassFixture<WebTestFactory>
                  })
             html.Should().Contain($"id=\"{id}\"");
     }
+
+    [Fact(DisplayName = "FR-122: the main page has a Radio link beside Settings and its own modal dialog, and the Radio page has role=tab Transmit and Receiver tabs")]
+    public async Task RadioWindow_LinkDialogAndTabs()
+    {
+        var index = await GetAsync("/index.html");
+        index.Should().MatchRegex("""<a[^>]*id="radio-link"[^>]*href="/radio.html"|<a[^>]*href="/radio.html"[^>]*id="radio-link""");
+        index.IndexOf("id=\"radio-link\"", StringComparison.Ordinal)
+            .Should().BeLessThan(index.IndexOf("href=\"/settings.html\"", StringComparison.Ordinal), "the Radio link sits beside Settings");
+        index.Should().Contain("<dialog id=\"radio-dialog\"");
+        index.Should().Contain("id=\"radio-dialog-close\"");
+
+        var radio = await GetAsync("/radio.html");
+        radio.Should().MatchRegex("""<button[^>]*role="tab"[^>]*id="radio-tab-btn-transmit""");
+        radio.Should().MatchRegex("""<button[^>]*role="tab"[^>]*id="radio-tab-btn-receiver""");
+        radio.Should().Contain("id=\"radio-banner\"");
+        radio.Should().Contain("src=\"js/radio.js\"");
+    }
 }

@@ -77,6 +77,9 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
     /// </summary>
     protected virtual TimeSpan PostConnectSettleDelay => TimeSpan.FromMilliseconds(150);
 
+    /// <summary>The wait between two polls; a test seam (a test replaces it with a gate it opens per poll).</summary>
+    protected virtual Task PollDelayAsync(TimeSpan delay, CancellationToken ct) => Task.Delay(delay, ct);
+
     private readonly CatState                   _catState;
     private readonly IConfigStore               _configStore;
     private readonly CatEventBus                _catEventBus;
@@ -573,7 +576,7 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
                     continue;
                 }
 
-                await Task.Delay(TimeSpan.FromSeconds(interval), ct).ConfigureAwait(false);
+                await PollDelayAsync(TimeSpan.FromSeconds(interval), ct).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -630,7 +633,7 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
     private void EmitIfChanged(double? newFreq, CatConnectionStatus newStatus)
     {
         // The link is down or not yet up: forget the rig reading (issue #252).
-        if (newStatus != CatConnectionStatus.Connected) _rigState?.Clear();
+        if (newStatus != CatConnectionStatus.Connected) { _rigState?.Clear(); ResetControls(); }
 
         var freqChanged   = HasFreqChanged(_lastBroadcastFreq, newFreq);
         var statusChanged = _lastBroadcastStatus != newStatus;

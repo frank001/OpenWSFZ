@@ -44,14 +44,37 @@ internal sealed class RigCapturingLogger<T> : ILogger<T>
 internal sealed class RigTestService : CatPollingService
 {
     private readonly Func<int> _port;
+    private readonly SemaphoreSlim? _ticks;
+    private int _pollsCompleted;
+
+    /// <summary>Polls that have finished and reached the delay (manual mode only).</summary>
+    public int PollsCompleted => Volatile.Read(ref _pollsCompleted);
+
+    /// <summary>Lets exactly one more poll run (manual mode only).</summary>
+    public void Tick() => _ticks!.Release();
 
     public RigTestService(
         CatState state, IConfigStore store, ILogger<CatPollingService> logger,
         RigState rig, PttKeyTracker tracker, IServiceProvider? services, Func<int> port,
-        IRigctldLaunchState? launch = null)
+        IRigctldLaunchState? launch = null, bool manualPolls = false)
         : base(state, store, new CatEventBus(Guid.NewGuid()), logger, NullLoggerFactory.Instance,
                rig, tracker, services, launch)
-        => _port = port;
+    {
+        _port = port;
+        if (manualPolls) _ticks = new SemaphoreSlim(0);
+    }
+
+    /// <summary>In manual mode each poll waits for <see cref="Tick"/>: no real delay, exact poll counts.</summary>
+    protected override async Task PollDelayAsync(TimeSpan delay, CancellationToken ct)
+    {
+        if (_ticks is null)
+        {
+            await base.PollDelayAsync(delay, ct).ConfigureAwait(false);
+            return;
+        }
+        Interlocked.Increment(ref _pollsCompleted);
+        await _ticks.WaitAsync(ct).ConfigureAwait(false);
+    }
 
     protected override TimeSpan PostConnectSettleDelay => TimeSpan.Zero;
 
@@ -73,7 +96,7 @@ internal sealed class RigHarness : IAsyncDisposable
 {
     public FakeRigctld                    Rig      { get; }
     public CatState                       State    { get; } = new();
-    public RigState                       RigState { get; } = new();
+    public RigState                       RigState { get; }
     public PttKeyTracker                  Tracker  { get; } = new();
     public RigTestConfigStore             Store    { get; }
     public RigCapturingLogger<CatPollingService> Log  { get; } = new();
@@ -81,12 +104,13 @@ internal sealed class RigHarness : IAsyncDisposable
     public int                            Port     { get; set; }
 
     private RigHarness(FakeRigctld rig, RigTestConfigStore store, IServiceProvider? services,
-        IRigctldLaunchState? launch)
+        IRigctldLaunchState? launch, TimeProvider? clock, bool manualPolls)
     {
         Rig     = rig;
         Store   = store;
         Port    = rig.Port;
-        Service = new RigTestService(State, store, Log, RigState, Tracker, services, () => Port, launch);
+        RigState = new RigState(clock);
+        Service = new RigTestService(State, store, Log, RigState, Tracker, services, () => Port, launch, manualPolls);
     }
 
     public static async Task<RigHarness> StartAsync(
@@ -95,7 +119,9 @@ internal sealed class RigHarness : IAsyncDisposable
         string               pttMethod = "AudioVox",
         RigInterlockConfig?  interlock = null,
         IServiceProvider?    services  = null,
-        IRigctldLaunchState? launch    = null)
+        IRigctldLaunchState? launch    = null,
+        TimeProvider?        clock     = null,
+        bool                 manualPolls = false)
     {
         var rig = new FakeRigctld();
         script?.Invoke(rig);
@@ -105,7 +131,7 @@ internal sealed class RigHarness : IAsyncDisposable
             Ptt = new PttConfig { Method = pttMethod },
             Tx  = new TxConfig { RigInterlock = interlock ?? new RigInterlockConfig() },
         };
-        var h = new RigHarness(rig, new RigTestConfigStore(config), services, launch);
+        var h = new RigHarness(rig, new RigTestConfigStore(config), services, launch, clock, manualPolls);
         await h.Service.StartAsync(CancellationToken.None);
         return h;
     }
@@ -116,6 +142,20 @@ internal sealed class RigHarness : IAsyncDisposable
             () => RigState.Reading is { } r && (after is null || r.AtUtc > after) && (where?.Invoke(r) ?? true),
             timeout: TimeSpan.FromSeconds(8),
             timeoutMessage: () => "no rig reading arrived");
+
+    /// <summary>Manual mode: runs exactly one more poll and waits until it has finished.</summary>
+    public async Task StepAsync()
+    {
+        var before = Service.PollsCompleted;
+        Service.Tick();
+        await Poll.UntilAsync(() => Service.PollsCompleted > before, timeout: TimeSpan.FromSeconds(8),
+            timeoutMessage: () => "the poll did not finish");
+    }
+
+    /// <summary>Manual mode: waits for the first poll (made at connect).</summary>
+    public Task WaitFirstPollAsync()
+        => Poll.UntilAsync(() => Service.PollsCompleted >= 1, timeout: TimeSpan.FromSeconds(8),
+            timeoutMessage: () => "the first poll did not finish");
 
     public async ValueTask DisposeAsync()
     {

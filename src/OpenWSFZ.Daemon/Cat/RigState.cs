@@ -40,6 +40,9 @@ public sealed class RigState : IRigState
     /// <summary>The clock this state stamps readings with.</summary>
     internal DateTimeOffset UtcNow => _time.GetUtcNow();
 
+    /// <summary>The time source, also used for the monotonic lease of the Radio window.</summary>
+    internal TimeProvider Clock => _time;
+
     internal void SetConnected(bool canReport, RigCapabilities? capabilities)
     {
         _canReport    = canReport;

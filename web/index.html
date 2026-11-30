@@ -35,6 +35,8 @@
     </span>
 
     <nav>
+      <a href="/radio.html" id="radio-link" data-href="/radio.html" aria-disabled="true"
+         title="Radio control needs CAT enabled with the rigctld link (Settings, Radio Hardware)">📻 Radio</a>
       <a href="/settings.html">⚙ Settings</a>
     </nav>
   </header>
@@ -250,6 +252,19 @@
     running. main.js creates the iframe on open and removes it on close. The link keeps its real
     href, so middle-click, Ctrl-click and "open in new tab" still open Settings as a normal page.
   -->
+  <!--
+    The Radio window (issue #252 step 2): the same modal-iframe pattern as Settings, through the same
+    code path in main.js (initEmbeddedPanel). The link is enabled only with CAT enabled and the
+    rigctld link.
+  -->
+  <dialog id="radio-dialog" aria-label="Radio">
+    <div id="radio-dialog-header">
+      <span id="radio-dialog-title">Radio</span>
+      <button type="button" id="radio-dialog-close" aria-label="Close Radio">&#x2715;</button>
+    </div>
+    <div id="radio-dialog-body"></div>
+  </dialog>
+
   <dialog id="settings-dialog" aria-label="Settings">
     <div id="settings-dialog-header">
       <span id="settings-dialog-title">Settings</span>

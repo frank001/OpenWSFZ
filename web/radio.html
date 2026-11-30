@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenWSFZ — Radio</title>
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+
+  <header id="settings-page">
+    <nav class="settings-nav" aria-label="Breadcrumb">
+      <a id="back-link" href="/">← Back to main</a>
+      <span aria-hidden="true">/</span>
+      <span>Radio</span>
+    </nav>
+    <h1>Radio</h1>
+  </header>
+
+  <main id="radio-main">
+
+    <p id="radio-banner" class="radio-banner" role="status" hidden></p>
+
+    <div class="settings-tabs" role="tablist" aria-label="Radio control sections">
+      <button type="button" class="settings-tab-btn active" role="tab" aria-selected="true"
+              aria-controls="radio-tab-transmit" id="radio-tab-btn-transmit">Transmit</button>
+      <button type="button" class="settings-tab-btn" role="tab" aria-selected="false"
+              aria-controls="radio-tab-receiver" id="radio-tab-btn-receiver">Receiver</button>
+    </div>
+
+    <!-- ── Transmit ─────────────────────────────────────────────────────── -->
+    <section id="radio-tab-transmit" class="settings-tab-panel active" role="tabpanel"
+             aria-labelledby="radio-tab-btn-transmit">
+
+      <p><span id="radio-tx-indicator" class="radio-indicator">Receiving</span></p>
+
+      <div class="field-group">
+        <label for="radio-power-range">RF power (W)</label>
+        <div class="radio-row">
+          <input type="range" id="radio-power-range" step="1" disabled />
+          <input type="number" id="radio-power-number" step="1" disabled />
+          <span class="field-hint radio-msg" id="radio-power-msg"></span>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <label for="radio-mode">Mode</label>
+        <div class="radio-row">
+          <select id="radio-mode" disabled></select>
+          <span class="field-hint radio-msg" id="radio-mode-msg"></span>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <label>Meters</label>
+        <table class="radio-meters">
+          <tr><th scope="row">Output power</th><td id="radio-meter-output">&mdash;</td></tr>
+          <tr><th scope="row">SWR</th><td id="radio-meter-swr">&mdash;</td></tr>
+          <tr><th scope="row">ALC</th><td id="radio-meter-alc">&mdash;</td></tr>
+        </table>
+        <p class="field-hint" id="radio-meter-hint">shown while transmitting</p>
+      </div>
+    </section>
+
+    <!-- ── Receiver ─────────────────────────────────────────────────────── -->
+    <section id="radio-tab-receiver" class="settings-tab-panel" role="tabpanel"
+             aria-labelledby="radio-tab-btn-receiver">
+
+      <div class="field-group" id="radio-field-smeter">
+        <label>S-meter</label>
+        <div class="radio-row">
+          <meter id="radio-smeter" min="-54" max="60" value="-54"></meter>
+          <span id="radio-smeter-text">&mdash;</span>
+          <span class="field-hint" id="radio-smeter-hint"></span>
+        </div>
+      </div>
+
+      <div class="field-group" id="radio-field-preamp">
+        <label for="radio-preamp">Preamp</label>
+        <div class="radio-row"><select id="radio-preamp" disabled></select>
+          <span class="field-hint radio-msg" id="radio-preamp-msg"></span></div>
+      </div>
+
+      <div class="field-group" id="radio-field-att">
+        <label for="radio-att">Attenuator</label>
+        <div class="radio-row"><select id="radio-att" disabled></select>
+          <span class="field-hint radio-msg" id="radio-att-msg"></span></div>
+      </div>
+
+      <div class="field-group" id="radio-field-nb">
+        <label for="radio-nb"><input type="checkbox" id="radio-nb" disabled /> Noise blanker</label>
+        <span class="field-hint radio-msg" id="radio-nb-msg"></span>
+      </div>
+
+      <div class="field-group" id="radio-field-nr">
+        <label for="radio-nr"><input type="checkbox" id="radio-nr" disabled /> Noise reduction</label>
+        <span class="field-hint radio-msg" id="radio-nr-msg"></span>
+      </div>
+
+      <div class="field-group" id="radio-field-af">
+        <label for="radio-af">AF gain</label>
+        <div class="radio-row"><input type="range" id="radio-af" step="0.01" disabled />
+          <span class="field-hint radio-msg" id="radio-af-msg"></span></div>
+      </div>
+
+      <div class="field-group" id="radio-field-rf">
+        <label for="radio-rf">RF gain</label>
+        <div class="radio-row"><input type="range" id="radio-rf" step="0.01" disabled />
+          <span class="field-hint radio-msg" id="radio-rf-msg"></span></div>
+      </div>
+    </section>
+
+  </main>
+
+  <script type="module" src="js/radio.js"></script>
+</body>
+</html>

@@ -30,6 +30,31 @@ internal sealed class StubRigController : IRigController
         LastMode = mode;
         return Task.FromResult(ModeResult);
     }
+
+    public RigSetResult LevelResult { get; set; } = new(RigSetOutcome.Ok, ReadBackLevel: 10);
+    public RigSetResult FuncResult  { get; set; } = new(RigSetOutcome.Ok, ReadBackFunc: true);
+    public (string Name, double Value)? LastLevel { get; private set; }
+    public (string Name, bool On)?      LastFunc  { get; private set; }
+
+    public Task<RigSetResult> SetLevelAsync(string name, double value, CancellationToken ct = default)
+    {
+        LastLevel = (name, value);
+        return Task.FromResult(LevelResult);
+    }
+
+    public Task<RigSetResult> SetFuncAsync(string name, bool on, CancellationToken ct = default)
+    {
+        LastFunc = (name, on);
+        return Task.FromResult(FuncResult);
+    }
+}
+
+/// <summary>Fixed <see cref="IRigControlsView"/> that counts its calls (each one renews the lease).</summary>
+internal sealed class StubRigControlsView : IRigControlsView
+{
+    public int Calls;
+    public RigControlsSnapshot Snapshot { get; set; } = new() { Connected = true, CanReport = false };
+    public RigControlsSnapshot GetControls() { Interlocked.Increment(ref Calls); return Snapshot; }
 }
 
 /// <summary>Fixed <see cref="IRigState"/>.</summary>
@@ -47,6 +72,7 @@ public sealed class RigApiFixture : IAsyncLifetime
     internal readonly TestConfigStore      ConfigStore = new();
     internal readonly StubRigController    Controller  = new();
     internal readonly StubRigState         RigState    = new();
+    internal readonly StubRigControlsView  Controls    = new();
     internal readonly SpyAdifLogWriter     AdifSpy     = new();
     internal readonly TestPttController    Ptt         = new();
     internal readonly TestKeyingQsoController Qso      = new();
@@ -63,6 +89,7 @@ public sealed class RigApiFixture : IAsyncLifetime
             configureServices: services => services
                 .AddSingleton<IRigController>(Controller)
                 .AddSingleton<IRigState>(RigState)
+                .AddSingleton<IRigControlsView>(Controls)
                 .AddSingleton<IQsoController>(Qso)
                 .AddSingleton<IPttController>(Ptt));
         await _app.StartAsync();
@@ -292,5 +319,92 @@ public sealed class RigConfigOverlayTests
         merged.Cat.RigctldLaunch.ModelNumber.Should().Be(5);
         merged.Cat.RigctldLaunch.ExtraArguments.Should().Equal("-v");
         merged.Tx!.RigInterlock.Should().Be(new RigInterlockConfig(true, "PKTUSB", 7));
+    }
+}
+
+/// <summary>The Radio window's HTTP surface (issue #252 step 2, FR-121).</summary>
+[Trait("Category", "Integration")]
+public sealed class RigWindowEndpointTests : IClassFixture<RigApiFixture>
+{
+    private readonly RigApiFixture _f;
+    public RigWindowEndpointTests(RigApiFixture fixture) => _f = fixture;
+
+    private async Task<(HttpStatusCode Status, JsonElement Body)> PostAsync(string url, string json)
+    {
+        var r = await _f.Client.PostAsync(url, new StringContent(json, Encoding.UTF8, "application/json"));
+        var text = await r.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(text) || text[0] != '{' ? "{}" : text);
+        return (r.StatusCode, doc.RootElement.Clone());
+    }
+
+    [Fact(DisplayName = "FR-121: GET /api/v1/rig/controls serves the last readings (one view call = one lease renewal) with the documented members")]
+    public async Task Controls_ServesSnapshot()
+    {
+        _f.Controls.Snapshot = new RigControlsSnapshot
+        {
+            Connected = true, CanReport = true, Keyed = false, StateAgeMs = 120, CapWatts = 50,
+            Power = new RigPowerView(30, 0.3, 5, 100), Mode = "PKTUSB", Modes = new[] { "USB", "PKTUSB" },
+            Meters = new RigMetersView(null, null, null, null, -12),
+            Receiver = new RigReceiverView(10, new[] { 10, 20 }, 0, new[] { 12 }, true, false,
+                0.5, new RigRangeView(0, 1), 1.0, new RigRangeView(0, 1)),
+        };
+        var before = _f.Controls.Calls;
+
+        using var doc = JsonDocument.Parse(await _f.Client.GetStringAsync("/api/v1/rig/controls"));
+        var root = doc.RootElement;
+
+        _f.Controls.Calls.Should().Be(before + 1);
+        root.GetProperty("canReport").GetBoolean().Should().BeTrue();
+        root.GetProperty("capWatts").GetDouble().Should().Be(50);
+        root.GetProperty("power").GetProperty("maxWatts").GetDouble().Should().Be(100);
+        root.GetProperty("meters").GetProperty("strengthDb").GetDouble().Should().Be(-12);
+        root.GetProperty("receiver").GetProperty("preampOptions").GetArrayLength().Should().Be(2);
+        root.GetProperty("receiver").GetProperty("afRange").GetProperty("max").GetDouble().Should().Be(1);
+        root.GetProperty("modes").GetArrayLength().Should().Be(2);
+    }
+
+    [Fact(DisplayName = "FR-121: a link that cannot report answers canReport false and no other member except connected")]
+    public async Task Controls_CannotReport_NothingElse()
+    {
+        _f.Controls.Snapshot = new RigControlsSnapshot { Connected = true, CanReport = false };
+
+        using var doc = JsonDocument.Parse(await _f.Client.GetStringAsync("/api/v1/rig/controls"));
+
+        doc.RootElement.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("connected", "canReport");
+        doc.RootElement.GetProperty("canReport").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact(DisplayName = "FR-121: POST /api/v1/rig/level answers 200 with the read-back, 422 not-allowed for a name off the allow-list, 400 for a malformed body")]
+    public async Task Level_Mapping()
+    {
+        _f.Controller.LevelResult = new(RigSetOutcome.Ok, ReadBackLevel: 10);
+        var (ok, body) = await PostAsync("/api/v1/rig/level", """{"name":"PREAMP","value":10}""");
+        ok.Should().Be(HttpStatusCode.OK);
+        body.GetProperty("name").GetString().Should().Be("PREAMP");
+        body.GetProperty("readBack").GetDouble().Should().Be(10);
+
+        _f.Controller.LevelResult = new(RigSetOutcome.Unprocessable, "not-allowed");
+        var (denied, err) = await PostAsync("/api/v1/rig/level", """{"name":"MICGAIN","value":0.5}""");
+        denied.Should().Be(HttpStatusCode.UnprocessableEntity);
+        err.GetProperty("reason").GetString().Should().Be("not-allowed");
+
+        _f.Controller.LevelResult = new(RigSetOutcome.Unprocessable, "not-a-step");
+        (await PostAsync("/api/v1/rig/level", """{"name":"PREAMP","value":15}""")).Status
+            .Should().Be(HttpStatusCode.UnprocessableEntity);
+
+        (await PostAsync("/api/v1/rig/level", "{}")).Status.Should().Be(HttpStatusCode.BadRequest);
+        (await PostAsync("/api/v1/rig/level", "nope")).Status.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact(DisplayName = "FR-121: POST /api/v1/rig/func answers 200 with the read-back; a non-boolean on is 400")]
+    public async Task Func_Mapping()
+    {
+        _f.Controller.FuncResult = new(RigSetOutcome.Ok, ReadBackFunc: true);
+        var (ok, body) = await PostAsync("/api/v1/rig/func", """{"name":"NB","on":true}""");
+        ok.Should().Be(HttpStatusCode.OK);
+        body.GetProperty("readBack").GetBoolean().Should().BeTrue();
+
+        (await PostAsync("/api/v1/rig/func", """{"name":"NB","on":"yes"}""")).Status.Should().Be(HttpStatusCode.BadRequest);
+        (await PostAsync("/api/v1/rig/func", """{"name":"NB"}""")).Status.Should().Be(HttpStatusCode.BadRequest);
     }
 }

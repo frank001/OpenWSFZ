@@ -14,6 +14,7 @@ import { getConfig, getFrequencies, postTune, postAudioOffset,
          getPropModes, postLogQso,
          postTxEngageDecode,
          getDecodeFilter, postDecodeFilter }                                 from './api.js';
+import { radioButtonState }                                                  from './radioLogic.js';
 import { WaterfallRenderer }                                                 from './spectrum.js';
 import { readStoredLinesPerRow, writeStoredLinesPerRow, historySpanText }     from './waterfallScale.js';
 import { normaliseLinesPerRow }                                            from './waterfallHistory.js';
@@ -1047,6 +1048,7 @@ const cycleTimer = createCycleTimer({ tick: tickCycleTimer });
  * @param {any} config
  */
 function applyConfig(config) {
+  applyRadioButton(config.cat);
   // FR-036: the hidden attribute is never used; CSS provides the default (visibility: hidden).
   const visible = cycleTimer.apply(!!config.showCycleCountdown);
   cycleTimerEl.style.visibility = visible ? 'visible' : '';
@@ -1993,7 +1995,39 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     initSettingsPanel(/** @type {HTMLAnchorElement} */ (settingsNavLink));
   }
+
+  // Issue #252 step 2: the Radio window opens through the very same panel code as Settings.
+  const radioLink = /** @type {HTMLAnchorElement|null} */ (document.getElementById('radio-link'));
+  if (radioLink) {
+    const key = getApiKey();
+    if (key) radioLink.dataset.href = '/radio.html?key=' + encodeURIComponent(key);
+    initEmbeddedPanel({
+      link: radioLink, dialogId: 'radio-dialog', bodyId: 'radio-dialog-body', closeId: 'radio-dialog-close',
+      title: 'Radio', closeMessage: RADIO_CLOSE_MESSAGE,
+    });
+  }
 });
+
+/** `postMessage` type the embedded Radio page sends to ask the main page to close the window. */
+const RADIO_CLOSE_MESSAGE = 'owsfz.radio.close';
+
+/**
+ * Enables or disables the Radio link from the `cat` block of the configuration: enabled only with
+ * CAT enabled and the RigCtld link, otherwise disabled with a tooltip naming the reason. A disabled
+ * link has no href, so a middle click or "open in new tab" cannot reach the page either.
+ * Re-evaluated at page load and after Settings closes (through `refreshConfigDerivedState`).
+ * @param {{enabled?: boolean, rigModel?: string}|null|undefined} cat
+ */
+function applyRadioButton(cat) {
+  const link = document.getElementById('radio-link');
+  if (!link) return;
+  const state = radioButtonState(cat);
+  link.setAttribute('aria-disabled', String(!state.enabled));
+  link.classList.toggle('disabled', !state.enabled);
+  link.title = state.enabled ? 'Open the radio controls' : state.reason;
+  if (state.enabled) link.setAttribute('href', link.dataset.href ?? '/radio.html');
+  else link.removeAttribute('href');
+}
 
 // ── Settings panel (#212, FR-087) ─────────────────────────────────────────
 
@@ -2015,9 +2049,31 @@ const SETTINGS_CLOSE_MESSAGE = 'owsfz.settings.close';
  * @param {HTMLAnchorElement} settingsLink
  */
 function initSettingsPanel(settingsLink) {
-  const dialogEl = /** @type {HTMLDialogElement|null} */ (document.getElementById('settings-dialog'));
-  const bodyEl   = document.getElementById('settings-dialog-body');
-  const closeBtn = document.getElementById('settings-dialog-close');
+  initEmbeddedPanel({
+    link: settingsLink, dialogId: 'settings-dialog', bodyId: 'settings-dialog-body',
+    closeId: 'settings-dialog-close', title: 'Settings', closeMessage: SETTINGS_CLOSE_MESSAGE,
+    // The embedded Settings form may be dirty (FR-040/041): it answers whether the panel may close.
+    guard: (frame) => frame?.contentWindow?.owsfzSettings,
+    // The page reads its configuration at load only and no event reports a change, so re-read it.
+    afterClose: () => refreshConfigDerivedState(),
+  });
+}
+
+/**
+ * The modal-iframe panel shared by Settings and the Radio window (one code path, not a fork): a
+ * fresh iframe on every open, four close paths into ONE close function, focus to the active tab,
+ * the iframe removed on close.
+ *
+ * @param {{link: HTMLAnchorElement, dialogId: string, bodyId: string, closeId: string, title: string,
+ *          closeMessage: string,
+ *          guard?: (frame: HTMLIFrameElement|null) => ({requestClose: () => boolean}|undefined),
+ *          afterClose?: () => void}} opts
+ */
+function initEmbeddedPanel(opts) {
+  const settingsLink = opts.link;
+  const dialogEl = /** @type {HTMLDialogElement|null} */ (document.getElementById(opts.dialogId));
+  const bodyEl   = document.getElementById(opts.bodyId);
+  const closeBtn = document.getElementById(opts.closeId);
   if (!dialogEl || !bodyEl || !closeBtn) return;
 
   /** @type {HTMLIFrameElement|null} */
@@ -2027,10 +2083,12 @@ function initSettingsPanel(settingsLink) {
     if (dialogEl.open) return;
     // A fresh iframe on every open: Settings always shows the daemon's current configuration and no
     // second set of Settings timers runs while the panel is closed.
-    const url = new URL(settingsLink.href, location.href);
+    // A disabled link has no href: its target is kept in data-href.
+    const url = new URL(settingsLink.getAttribute('href') ?? settingsLink.dataset.href ?? '', location.href);
+    if (!settingsLink.hasAttribute('href') && opts.dialogId === 'radio-dialog') return;   // disabled
     url.searchParams.set('embedded', '1');
     const iframe = document.createElement('iframe');
-    iframe.title = 'Settings';
+    iframe.title = opts.title;
     iframe.addEventListener('load', () => {
       // Focus moves into the panel: the active tab button.
       const tab = iframe.contentDocument?.querySelector('[role="tab"][aria-selected="true"]');
@@ -2050,7 +2108,7 @@ function initSettingsPanel(settingsLink) {
   function requestCloseSettings() {
     if (!dialogEl.open) return false;
     // The page is absent while the iframe is still loading: nothing can be dirty before the form exists.
-    const guard = frameEl?.contentWindow?.owsfzSettings;
+    const guard = opts.guard?.(frameEl);
     if (guard && !guard.requestClose()) return false;
     dialogEl.close();
     return true;
@@ -2061,8 +2119,7 @@ function initSettingsPanel(settingsLink) {
     frameEl?.remove();
     frameEl = null;
     settingsLink.focus();
-    // The page reads its configuration at load only and no event reports a change, so re-read it.
-    refreshConfigDerivedState();
+    opts.afterClose?.();
   });
 
   settingsLink.addEventListener('click', (ev) => {
@@ -2091,6 +2148,6 @@ function initSettingsPanel(settingsLink) {
   window.addEventListener('message', (ev) => {
     if (ev.origin !== location.origin) return;
     if (!frameEl || ev.source !== frameEl.contentWindow) return;
-    if (ev.data?.type === SETTINGS_CLOSE_MESSAGE) requestCloseSettings();
+    if (ev.data?.type === opts.closeMessage) requestCloseSettings();
   });
 }

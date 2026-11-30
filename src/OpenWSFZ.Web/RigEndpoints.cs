@@ -19,6 +19,18 @@ public sealed record RigPowerResponse(double RequestedWatts, double? ReadBackWat
 /// <summary>200 body of <c>POST /api/v1/rig/mode</c>.</summary>
 public sealed record RigModeResponse(string? ReadBackMode);
 
+/// <summary>Body of <c>POST /api/v1/rig/level</c> (step 2).</summary>
+public sealed record RigLevelRequest(string? Name, double? Value);
+
+/// <summary>Body of <c>POST /api/v1/rig/func</c> (step 2); <c>on</c> must be a JSON boolean.</summary>
+public sealed record RigFuncRequest(string? Name, bool? On);
+
+/// <summary>200 body of <c>POST /api/v1/rig/level</c>.</summary>
+public sealed record RigLevelResponse(string Name, double ReadBack);
+
+/// <summary>200 body of <c>POST /api/v1/rig/func</c>.</summary>
+public sealed record RigFuncResponse(string Name, bool ReadBack);
+
 /// <summary>Error body of the rig endpoints: a machine-readable reason (and no command was sent for 4xx).</summary>
 public sealed record RigErrorResponse(string Reason);
 
@@ -29,8 +41,59 @@ public sealed record RigErrorResponse(string Reason);
 /// </summary>
 internal static class RigEndpoints
 {
-    internal static void Map(WebApplication app, IRigController? controller)
+    internal static void Map(WebApplication app, IRigController? controller, IRigControlsView? controls = null)
     {
+        // Step 2 (FR-121): served from the last readings, no CAT command; it only renews the lease.
+        app.MapGet("/api/v1/rig/controls", () =>
+            Results.Json(controls?.GetControls() ?? new RigControlsSnapshot { Connected = false, CanReport = false },
+                AppJsonContext.Default.RigControlsSnapshot));
+
+        app.MapPost("/api/v1/rig/level", async (HttpRequest request, CancellationToken ct) =>
+        {
+            RigLevelRequest? body;
+            try
+            {
+                body = await request.ReadFromJsonAsync(AppJsonContext.Default.RigLevelRequest, ct);
+            }
+            catch (JsonException)
+            {
+                return Results.BadRequest("Malformed JSON.");
+            }
+            if (string.IsNullOrWhiteSpace(body?.Name) || body.Value is not { } value)
+                return Results.BadRequest("Body must be {\"name\": \"<NAME>\", \"value\": <number>}.");
+            if (controller is null)
+                return Error(StatusCodes.Status409Conflict, "not-connected");
+
+            var r = await controller.SetLevelAsync(body.Name!, value, ct).ConfigureAwait(false);
+            return r.Outcome == RigSetOutcome.Ok
+                ? Results.Json(new RigLevelResponse(body.Name!, r.ReadBackLevel ?? double.NaN),
+                    AppJsonContext.Default.RigLevelResponse)
+                : Map(r);
+        });
+
+        app.MapPost("/api/v1/rig/func", async (HttpRequest request, CancellationToken ct) =>
+        {
+            RigFuncRequest? body;
+            try
+            {
+                body = await request.ReadFromJsonAsync(AppJsonContext.Default.RigFuncRequest, ct);
+            }
+            catch (JsonException)
+            {
+                return Results.BadRequest("Malformed JSON.");
+            }
+            if (string.IsNullOrWhiteSpace(body?.Name) || body.On is not { } on)
+                return Results.BadRequest("Body must be {\"name\": \"<NAME>\", \"on\": <true|false>}.");
+            if (controller is null)
+                return Error(StatusCodes.Status409Conflict, "not-connected");
+
+            var r = await controller.SetFuncAsync(body.Name!, on, ct).ConfigureAwait(false);
+            return r.Outcome == RigSetOutcome.Ok
+                ? Results.Json(new RigFuncResponse(body.Name!, r.ReadBackFunc ?? false),
+                    AppJsonContext.Default.RigFuncResponse)
+                : Map(r);
+        });
+
         app.MapPost("/api/v1/rig/power", async (HttpRequest request, CancellationToken ct) =>
         {
             RigPowerRequest? body;

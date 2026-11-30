@@ -1083,7 +1083,7 @@ public static class WebApp
         var pttController = app.Services.GetService<IPttController>();
 
         // Rig set endpoints (issue #252, FR-114).
-        RigEndpoints.Map(app, app.Services.GetService<IRigController>());
+        RigEndpoints.Map(app, app.Services.GetService<IRigController>(), app.Services.GetService<IRigControlsView>());
         var rigStateForLog = app.Services.GetService<IRigState>();
         var rigLogLogger   = app.Services.GetRequiredService<ILoggerFactory>()
                                          .CreateLogger("OpenWSFZ.Web.RigApi");
