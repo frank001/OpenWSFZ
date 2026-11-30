@@ -101,7 +101,7 @@ public sealed class CrossCyclePriorTests
         var bare = new Ft8Decoder(new FakeClock(T0));
         bare.CrossCyclePrior.Should().BeFalse("the decoder object starts false");
         bare.CrossCyclePriorShadow.Should().BeFalse();
-        bare.CrossCyclePriorThreshold.Should().Be(Ft8Decoder.CrossCyclePriorThresholdDefault, "the read-back of an object nobody has set is the shipped T_E (the frozen value, pinned by its own test)");
+        bare.CrossCyclePriorThreshold.Should().Be(Ft8Decoder.CrossCyclePriorThresholdDefault, "the read-back of an object nobody has set is the shipped T_E (pinned by its own test)");
         bare.CrossCyclePriorProbe.Should().BeNull("the shipped build has no subscriber");
 
         bare.SetCrossCyclePrior(true); bare.SetCrossCyclePriorShadow(true); bare.SetCrossCyclePriorThreshold(3.25);
@@ -385,15 +385,16 @@ public sealed class CrossCyclePriorTests
         Ft8Decoder.PathTemplate.Should().Be(OpenWSFZ.Abstractions.DecodeResult.PathTemplate).And.Be(3);
     }
 
-    [Fact(DisplayName = "FR-105: XC-BUILD R6/R15: the shipped T_E and T_P are the values QA's TR2 froze on the TRAIN night (3.076041980658299 and 2.2220253019230114): a later edit cannot move them unnoticed")]
-    public void ShippedThresholds_AreTheFrozenTr2Values()
+    [Fact(DisplayName = "FR-105: XC-BUILD R6/R15: the shipped T_E is 2.1532 (XC-TE, the te70 replay value) and T_P is the value QA's TR2 froze on the TRAIN night (2.2220253019230114): a later edit cannot move them unnoticed")]
+    public void ShippedThresholds_AreTheRatifiedValues()
     {
-        // Source of both literals: qa/xc-build/results/xc_te_v2_full_2026-11-14.json (QA's TR2: T_E from the shadow null at FA* = 0.021 / K, K = 36; T_P the 10th percentile of the corroborated detections' S_P),
-        // frozen on TRAIN before any acceptance arm. Spec R6 and Amendment 6 A6.3. Do not re-point these to make a check pass; a new value needs a new TR and a ruling.
-        Ft8Decoder.CrossCyclePriorThresholdDefault.Should().Be(3.076041980658299);
+        // T_P: qa/xc-build/results/xc_te_v2_full_2026-11-14.json (QA's TR2: the 10th percentile of the corroborated detections' S_P), frozen on TRAIN before any acceptance arm. Spec R6 and Amendment 6 A6.3.
+        // T_E: 2.1532, ratified by the Captain on 2026-11-30 ("ship x0.7"; docs/decoder-rebuild/spec-xc-te.md section 2, the te70 replay in qa/rr-study/results/2026-11-29-ap-playback/ap-playback.md section 8);
+        // it replaced TR2's 3.076041980658299 (shadow null at FA* = 0.021 / K, K = 36). Do not re-point either to make a check pass; a new value needs a new measurement and a ruling.
+        Ft8Decoder.CrossCyclePriorThresholdDefault.Should().Be(2.1532);
         Ft8Decoder.CrossCyclePriorParityThresholdDefault.Should().Be(2.2220253019230114);
         var bare = new Ft8Decoder(new FakeClock(T0));
-        bare.CrossCyclePriorThreshold.Should().Be(3.076041980658299, "the product read-back (xcte)");
+        bare.CrossCyclePriorThreshold.Should().Be(2.1532, "the product read-back (xcte)");
         bare.CrossCyclePriorParityThreshold.Should().Be(2.2220253019230114, "the product read-back (xctp)");
     }
 }

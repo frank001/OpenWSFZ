@@ -235,10 +235,11 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     internal const int LeanFreqOsr = 4;
 
     /// <summary>
-    /// XC-BUILD R6: T_E, the shipped threshold on S_E* above which a template is detected: 3.076041980658299, frozen on the TRAIN night by QA's TR2 (T_E from the shadow null at FA* = 0.021 / K with K = 36, T_P the 10th percentile of the corroborated detections' S_P), committed before any acceptance arm; qa/xc-build/results/xc_te_v2_full_2026-11-14.json.
+    /// XC-TE: T_E, the shipped threshold on S_E* above which a template is detected: 2.1532 (about 0.7 times the earlier 3.076041980658299), the value the <c>te70</c> replay ran (<c>--xc-te 2.1532</c>). Source: docs/decoder-rebuild/spec-xc-te.md, QA's T_E sweep against the shadow null and the te70 replay (qa/rr-study/results/2026-11-29-ap-playback/ap-playback.md section 8): on block NB at the earlier value 3 of 28,000 shadow templates were detected, at this value 4; the Captain said ship x0.7 on 2026-11-30.
+    /// The earlier value, 3.076041980658299, was frozen on the TRAIN night of 2026-11-14 by QA's TR2 (the shadow null at FA* = 0.021 / K with K = 36; T_P the 10th percentile of the corroborated detections' S_P); qa/xc-build/results/xc_te_v2_full_2026-11-14.json. T_P is unchanged.
     /// Replay can set it (for example <see cref="double.PositiveInfinity"/>, which detects nothing) through <see cref="SetCrossCyclePriorThreshold"/>.
     /// </summary>
-    internal const double CrossCyclePriorThresholdDefault = 3.076041980658299;
+    internal const double CrossCyclePriorThresholdDefault = 2.1532;
 
     /// <summary>
     /// XC-BUILD R1: sets <c>decoder.crossCyclePrior</c>. <c>false</c> (the start value, and the configured default when the key is absent) leaves every code path as it was: no store write, no log line, no new
