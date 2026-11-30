@@ -150,6 +150,41 @@ public sealed class RigControlTests
         h.Log.Entries.Should().NotContain(e => e.Message.Contains("connection lost"));
     }
 
+    // ── Recovery after a rigctld restart (W3) ────────────────────────────────
+
+    [Fact(DisplayName = "FR-111: after the supervisor restarts rigctld the CAT link reconnects by itself, with no manual retry")]
+    public async Task ChildRestarted_SuspendedLink_ReconnectsWithoutManualRetry()
+    {
+        var launch = new StubLaunchState();
+        await using var h = await RigHarness.StartAsync(launch: launch);
+        await h.WaitForReadingAsync();
+
+        await h.Rig.DisposeAsync();   // rigctld dies; the link is lost and CAT suspends
+        await Poll.WaitForEqualAsync(() => h.State.Status, CatConnectionStatus.Error);
+
+        await using var second = new FakeRigctld();   // the supervisor's new child
+        h.Port = second.Port;
+        launch.Raise();
+
+        await Poll.WaitForEqualAsync(() => h.State.Status, CatConnectionStatus.Connected);
+        await Poll.UntilAsync(() => second.CommandCount > 0, timeoutMessage: () => "no traffic on the new rigctld");
+    }
+
+    [Fact(DisplayName = "FR-111: a restart event on a healthy link does not reset it")]
+    public async Task ChildRestarted_HealthyLink_NotReset()
+    {
+        var launch = new StubLaunchState();
+        await using var h = await RigHarness.StartAsync(launch: launch);
+        await h.WaitForReadingAsync();
+
+        launch.Raise();
+        var t = h.RigState.Reading!.AtUtc;
+        await h.WaitForReadingAsync(after: t);
+
+        h.State.Status.Should().Be(CatConnectionStatus.Connected);
+        h.Rig.Commands.Count(c => c == @"\dump_caps").Should().Be(1, "no reconnect happened");
+    }
+
     // ── T7: PTT waits for at most one command ────────────────────────────────
 
     [Fact(DisplayName = "FR-113: T7: a PTT request mid-poll reaches the rig right after the in-flight command, before any further extra read")]
@@ -279,6 +314,7 @@ public sealed class RigControlTests
         await h.WaitForReadingAsync(after: t0, where: r => r.PowerFraction == 0.9);
         var observed = Lines(h, "rig change observed");
         observed.Should().ContainSingle();
+        observed[0].Should().Contain("power").And.NotContain("mode", "only the field that changed is logged");
         observed[0].Should().MatchRegex(@"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z");
 
         // Jitter of 0.005 writes nothing.

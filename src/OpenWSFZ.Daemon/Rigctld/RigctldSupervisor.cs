@@ -83,6 +83,35 @@ public sealed class RigctldSupervisor : IHostedService, IAsyncDisposable, IRigct
     public int RestartCount => Volatile.Read(ref _restartCount);
 
     /// <inheritdoc/>
+    public event Action? ChildRestarted;
+
+    private bool _everStarted;
+
+    /// <summary>Longest wait for a restarted child to listen before the event is given up on.</summary>
+    private const int ListenWaitPolls = 50;
+
+    private async Task RaiseWhenListeningAsync(string host, int port, CancellationToken ct)
+    {
+        try
+        {
+            for (var i = 0; i < ListenWaitPolls && !ct.IsCancellationRequested; i++)
+            {
+                if (_isPortListening(host, port))
+                {
+                    ChildRestarted?.Invoke();
+                    return;
+                }
+                await _delay(PollInterval, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            _logger.LogDebug("rigctld restart notification failed: {Message}", ex.Message);
+        }
+    }
+
+    /// <inheritdoc/>
     public Task StartAsync(CancellationToken cancellationToken)
     {
         var cts = new CancellationTokenSource();
@@ -220,6 +249,11 @@ public sealed class RigctldSupervisor : IHostedService, IAsyncDisposable, IRigct
                             runningCat  = cat;
                             startedAt   = _time.GetUtcNow();
                             _state = "Running";
+                            // A start after the first one: tell the CAT link, which died with the
+                            // old child, once the new child listens. The first start never does.
+                            if (_everStarted)
+                                _ = RaiseWhenListeningAsync(cat.RigctldHost, cat.RigctldPort, ct);
+                            _everStarted = true;
                             _logger.LogInformation("rigctld started (model {Model}, port {Port}).",
                                 cat.RigctldLaunch.ModelNumber, cat.RigctldPort);
                             continue;
