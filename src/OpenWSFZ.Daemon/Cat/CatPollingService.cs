@@ -138,6 +138,22 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
         _keyTracker    = keyTracker;
         _services      = services;
         _launchState   = launchState;
+        if (launchState is not null) launchState.ChildRestarted += OnChildRestarted;
+    }
+
+    /// <summary>
+    /// The supervised rigctld was restarted and listens again: ask the poll loop to reconnect, exactly
+    /// as POST /api/v1/cat/retry does. Only for an enabled RigCtld transport. A healthy link is not
+    /// touched: the request is consumed only by the suspended state, and a successful connect clears it.
+    /// </summary>
+    private void OnChildRestarted()
+    {
+        var cat = _configStore.Current.Cat;
+        if (cat is { Enabled: true } && string.Equals(cat.RigModel, "RigCtld", StringComparison.Ordinal))
+        {
+            _logger.LogInformation("CAT: rigctld was restarted by the daemon — reconnecting.");
+            _retryRequested = true;
+        }
     }
 
     // ── IHostedService ────────────────────────────────────────────────────────
@@ -433,6 +449,7 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
                     {
                         await connection.ConnectAsync(ct).ConfigureAwait(false);
                         _activeConnection = connection; // expose to SetDialFrequencyAsync
+                        _retryRequested   = false;      // a pending reconnect request is now satisfied
                         _logger.LogInformation(
                             "CAT connected via {RigModel}.", config.RigModel);
 

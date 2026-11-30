@@ -47,15 +47,25 @@ internal sealed class RigTestService : CatPollingService
 
     public RigTestService(
         CatState state, IConfigStore store, ILogger<CatPollingService> logger,
-        RigState rig, PttKeyTracker tracker, IServiceProvider? services, Func<int> port)
+        RigState rig, PttKeyTracker tracker, IServiceProvider? services, Func<int> port,
+        IRigctldLaunchState? launch = null)
         : base(state, store, new CatEventBus(Guid.NewGuid()), logger, NullLoggerFactory.Instance,
-               rig, tracker, services)
+               rig, tracker, services, launch)
         => _port = port;
 
     protected override TimeSpan PostConnectSettleDelay => TimeSpan.Zero;
 
     protected override IRadioConnection? CreateConnection(CatConfig config)
         => new RigctldConnection("127.0.0.1", _port());
+}
+
+/// <summary>A launch state a test can fire the restart event of.</summary>
+internal sealed class StubLaunchState : IRigctldLaunchState
+{
+    public string State => "Running";
+    public int RestartCount => 0;
+    public event Action? ChildRestarted;
+    public void Raise() => ChildRestarted?.Invoke();
 }
 
 /// <summary>A running <see cref="CatPollingService"/> over a <see cref="FakeRigctld"/>.</summary>
@@ -70,12 +80,13 @@ internal sealed class RigHarness : IAsyncDisposable
     public RigTestService                 Service  { get; }
     public int                            Port     { get; set; }
 
-    private RigHarness(FakeRigctld rig, RigTestConfigStore store, IServiceProvider? services)
+    private RigHarness(FakeRigctld rig, RigTestConfigStore store, IServiceProvider? services,
+        IRigctldLaunchState? launch)
     {
         Rig     = rig;
         Store   = store;
         Port    = rig.Port;
-        Service = new RigTestService(State, store, Log, RigState, Tracker, services, () => Port);
+        Service = new RigTestService(State, store, Log, RigState, Tracker, services, () => Port, launch);
     }
 
     public static async Task<RigHarness> StartAsync(
@@ -83,7 +94,8 @@ internal sealed class RigHarness : IAsyncDisposable
         CatConfig?           cat      = null,
         string               pttMethod = "AudioVox",
         RigInterlockConfig?  interlock = null,
-        IServiceProvider?    services  = null)
+        IServiceProvider?    services  = null,
+        IRigctldLaunchState? launch    = null)
     {
         var rig = new FakeRigctld();
         script?.Invoke(rig);
@@ -93,7 +105,7 @@ internal sealed class RigHarness : IAsyncDisposable
             Ptt = new PttConfig { Method = pttMethod },
             Tx  = new TxConfig { RigInterlock = interlock ?? new RigInterlockConfig() },
         };
-        var h = new RigHarness(rig, new RigTestConfigStore(config), services);
+        var h = new RigHarness(rig, new RigTestConfigStore(config), services, launch);
         await h.Service.StartAsync(CancellationToken.None);
         return h;
     }

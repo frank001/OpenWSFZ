@@ -156,6 +156,26 @@ public sealed class RigctldSupervisorTests
         Volatile.Read(ref probes).Should().Be(2);
     }
 
+    [Fact(DisplayName = "FR-111: the restart event is raised once the restarted child listens, and never for the first start")]
+    public async Task Supervisor_RestartEvent_NotOnFirstStart_OnRestart()
+    {
+        var events = 0;
+        Harness? hh = null;
+        hh = new Harness(ValidCat(), portProbe: () => hh!.Starter.StartCount >= 2);
+        await using var h = hh;
+        h.Supervisor.ChildRestarted += () => Interlocked.Increment(ref events);
+        await h.StartAsync();
+        await Poll.UntilAsync(() => h.Starter.StartCount == 1);
+        await h.WaitForPollsAsync(20);
+        Volatile.Read(ref events).Should().Be(0, "the first start never notifies");
+
+        h.Starter.Processes[0].Exit(1);
+        var delay = await h.NextBackoffAsync();
+        h.Release(delay);
+        await Poll.UntilAsync(() => h.Starter.StartCount == 2);
+        await Poll.UntilAsync(() => Volatile.Read(ref events) == 1, timeoutMessage: () => "no restart event");
+    }
+
     // ── T18: launch change while keyed ───────────────────────────────────────
 
     [Fact(DisplayName = "FR-111: T18: a launch-field change while keyed waits for the unkey, then restarts")]

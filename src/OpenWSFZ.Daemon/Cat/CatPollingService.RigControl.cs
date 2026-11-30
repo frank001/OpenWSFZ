@@ -185,13 +185,16 @@ public partial class CatPollingService
 
         if (modeChanged || powerChanged)
         {
+            // Only the field that changed is named, with its old and new value.
+            var parts = new List<string>();
+            if (modeChanged)
+                parts.Add($"mode {_baselineMode} -> {reading.Mode}");
+            if (powerChanged)
+                parts.Add(string.Create(CultureInfo.InvariantCulture,
+                    $"power fraction {_baselinePower:0.###} -> {reading.PowerFraction:0.###} (now {reading.PowerWatts?.ToString("0.#", CultureInfo.InvariantCulture) ?? "unknown"} W)"));
             _logger.LogInformation(
-                "CAT: rig change observed at {Utc} (source rig) — mode {OldMode} -> {NewMode}, " +
-                "power fraction {OldPower} -> {NewPower}, now {Watts} W.",
-                UtcStamp(), _baselineMode, reading.Mode,
-                _baselinePower?.ToString("0.###", CultureInfo.InvariantCulture),
-                reading.PowerFraction?.ToString("0.###", CultureInfo.InvariantCulture),
-                reading.PowerWatts?.ToString("0.#", CultureInfo.InvariantCulture) ?? "unknown");
+                "CAT: rig change observed at {Utc} (source rig) — {Change}.",
+                UtcStamp(), string.Join("; ", parts));
         }
 
         if (modeChanged || _baselineMode is null) _baselineMode = reading.Mode ?? _baselineMode;

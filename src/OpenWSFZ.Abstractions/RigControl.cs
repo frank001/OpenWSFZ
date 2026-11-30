@@ -125,6 +125,13 @@ public interface IRigctldLaunchState
 
     /// <summary>Number of restarts since the daemon started.</summary>
     int RestartCount { get; }
+
+    /// <summary>
+    /// Raised when the child has been started AGAIN (after a crash or a launch-field change) and
+    /// its port is listening: the CAT link, which died with the old child, may reconnect. Never
+    /// raised for the first start of the daemon's life.
+    /// </summary>
+    event Action? ChildRestarted;
 }
 
 /// <summary>Thrown by the PTT decorator when the interlock refuses a key-down (FR-116).</summary>
