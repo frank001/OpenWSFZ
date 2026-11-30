@@ -77,6 +77,17 @@ public interface IQsoController
     Task AbortAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// Arms the last transmitted message for the start of the next own-phase slot (issue #314,
+    /// FR-125). Never late: armed 0.5 s or more into an own slot it waits for the next one. The
+    /// default refuses, for controllers that cannot resend.
+    /// </summary>
+    Task<QsoResendResult> ResendLastAsync(CancellationToken ct = default)
+        => Task.FromResult(new QsoResendResult(false, "nothing-to-resend"));
+
+    /// <summary>The start of the own slot an armed resend will go out in, or null when none is armed.</summary>
+    DateTimeOffset? ResendArmedUtc => null;
+
+    /// <summary>
     /// Requests a graceful stop of the current CQ caller session
     /// (f-004-operator-visibility-improvements, design.md Decision 2b).
     /// Distinct from <see cref="AbortAsync"/>: this SHALL NOT invoke

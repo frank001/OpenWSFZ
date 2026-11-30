@@ -52,6 +52,20 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
     // overridden by the internal test constructor so tests can control "seconds into window"
     // deterministically, mirroring QsoAnswererService's identical _timeProvider field.
     private readonly TimeProvider                                _timeProvider;
+
+    // Issues #313 and #314: the shared register, the resend scheduler, the phase of our last TX.
+    private RecentQsoRegister  _register;
+    private ResendScheduler?   _resendSched;
+    private bool?              _lastOwnPhaseIsA;
+
+    /// <summary>Test seam: the wait before an armed resend fires.</summary>
+    internal Func<TimeSpan, CancellationToken, Task>? ResendDelay { get; set; }
+
+    private ResendScheduler Resend
+        => _resendSched ??= new ResendScheduler(_timeProvider, (d, ct) => (ResendDelay ?? Task.Delay)(d, ct));
+
+    /// <summary>The register shared with the answerer and the save endpoint (set by the DI wiring).</summary>
+    internal RecentQsoRegister Register { get => _register; set => _register = value; }
     private readonly IAdifLogWriter                              _adifLog;
     private readonly IApConstraintSink?                         _decoder;
     // D-013: live CAT state for resolving the true dial frequency at QSO-completion time
@@ -202,6 +216,7 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
         _decodeFilterStore   = decodeFilterStore;
         _engagementValidator = engagementValidator;
         _timeProvider        = TimeProvider.System;
+        _register            = new RecentQsoRegister(BandTable.DeriveBand, _timeProvider);
     }
 
     /// <summary>
@@ -231,6 +246,7 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
     {
         _watchdogDurationOverride = watchdogDurationOverride;
         _timeProvider             = timeProvider ?? TimeProvider.System;
+        _register                 = new RecentQsoRegister(BandTable.DeriveBand, _timeProvider);
     }
 
     // ── IQsoController ───────────────────────────────────────────────────────
@@ -267,6 +283,7 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
     /// <inheritdoc/>
     public async Task AbortAsync(CancellationToken ct = default)
     {
+        _resendSched?.Cancel();   // abort also cancels an armed Resend last (#314)
         if (_callerState == CallerState.Idle) return;
 
         _logger.LogInformation(
@@ -1258,15 +1275,61 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
         SetStateAndNotify(CallerState.QsoComplete);
         _logger.LogInformation("QsoCallerService: QSO with {Partner} complete!", partner);
 
+        // Issues #313/#314 (FR-123): record the completion; the save may already have arrived (the
+        // dialog above is published BEFORE RR73), and the register keeps both times either way.
+        var band = _register.BandOf(record.DialFrequencyMHz);
+        _register.RecordCompletion(partner, band, rr73Message, _lastTxFreqHz);
+
         // Write ADIF log entry.
         // When qsoConfirmation is enabled the browser sends the record via POST /api/v1/tx/log-qso;
         // the daemon must NOT also write it here (double-entry prevention — qso-log-dialog D3).
         if (!tx.QsoConfirmation)
         {
-            await _adifLog.AppendQsoAsync(record).ConfigureAwait(false);
+            if (_register.RecentlyLoggedAt(partner, band) is { } loggedAt)
+            {
+                _logger.LogInformation(
+                    "QsoCallerService: QSO with {Partner} was already logged at {LoggedAt:HH:mm:ss}Z — not writing a second record.",
+                    partner, loggedAt.UtcDateTime);
+            }
+            else
+            {
+                await _adifLog.AppendQsoAsync(record).ConfigureAwait(false);
+                _register.RecordLogged(partner, band);
+            }
         }
 
         await SafeAbortToIdleAsync(stoppingToken).ConfigureAwait(false);
+    }
+
+    // ── Resend last (#314, FR-125) ────────────────────────────────────────────
+
+    /// <inheritdoc/>
+    public DateTimeOffset? ResendArmedUtc => _resendSched?.ArmedSlot;
+
+    /// <inheritdoc/>
+    public Task<QsoResendResult> ResendLastAsync(CancellationToken ct = default)
+    {
+        var tx = _configStore.Current.Tx ?? new TxConfig();
+        if (!tx.AutoAnswer) return Task.FromResult(new QsoResendResult(false, "tx-disabled"));
+        if (_keying || _callerState is CallerState.TxCq or CallerState.TxReport or CallerState.TxRr73)
+            return Task.FromResult(new QsoResendResult(false, "transmitting"));
+        // Only a Wait* state resends here; after a completion the router sends the request to the answerer.
+        if (_callerState is not (CallerState.WaitAnswer or CallerState.WaitRr73)
+            || string.IsNullOrEmpty(_lastTxMessage) || _lastOwnPhaseIsA is not { } phaseA)
+            return Task.FromResult(new QsoResendResult(false, "nothing-to-resend"));
+
+        var message = _lastTxMessage;
+        var freq    = _lastTxFreqHz;
+        var slot = Resend.Arm(phaseA, async token =>
+        {
+            if (_keying) return;
+            _retryCount++;   // it replaces the automatic retry of this slot and counts as one retry (C4)
+            await TransmitAsync(message, freq, token).ConfigureAwait(false);
+        }, _logger);
+        _logger.LogInformation(
+            "QsoCallerService: Resend last armed for the own slot at {Slot:HH:mm:ss}Z (\"{Message}\").",
+            slot.UtcDateTime, message);
+        return Task.FromResult(new QsoResendResult(true, null, message, slot));
     }
 
     // ── Retry / abort ─────────────────────────────────────────────────────────
@@ -1275,6 +1338,17 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
     {
         _retryCount++;
         var maxRetries = tx.RetryCount;
+
+        // QA amendment C4: an armed (or just fired) Resend last has this own slot; the automatic retry
+        // of the slot is skipped, so exactly one transmission goes out (the resend counted as the retry).
+        if (_resendSched is { } sched && sched.OccupiesSlot(ResendScheduler.SlotStart(_timeProvider.GetUtcNow())))
+        {
+            _retryCount--;   // FireResendAsync counts the resend
+            _logger.LogInformation(
+                "QsoCallerService: the automatic retry for this slot is replaced by Resend last.");
+            _skipNextRetry = true;
+            return;
+        }
 
         if (_callerState == CallerState.WaitAnswer)
         {
@@ -1348,6 +1422,7 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
         // search), and the new start is faded in over 5 ms. No start at or after 11.25 s. The time
         // comes from _timeProvider (one read, used for the skip and the safety-net clamp).
         var now  = _timeProvider.GetUtcNow();
+        _lastOwnPhaseIsA = ResendScheduler.SlotStart(now).Second % 30 == 0;   // the phase Resend last goes out in
         var late = Ft8TimeHelper.ApplyLateStart(now, samples, Ft8AudioSynthesiser.SampleRateHz);
         var align = late.Alignment;
         if (!align.ShouldKey)
