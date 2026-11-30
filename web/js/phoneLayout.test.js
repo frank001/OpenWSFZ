@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {
   PORTRAIT_QUERY, LANDSCAPE_QUERY, phoneLayout, isTouchPointer, isTap, tapToHz,
   waterfallSheetActions, rowSheetActions, readCollapsed, writeCollapsed,
+  backdropShouldClose, SHEET_OPEN_GRACE_MS,
   WATERFALL_COLLAPSED_KEY, defaultWaterfallCollapsed, defaultTranscriptCollapsed,
 } from './phoneLayout.js';
 
@@ -87,4 +88,21 @@ test('FR-127: the waterfall starts open in portrait and closed in landscape; the
   assert.equal(defaultWaterfallCollapsed('portrait'), false);
   assert.equal(defaultWaterfallCollapsed('landscape'), true);
   assert.equal(defaultTranscriptCollapsed(), true);
+});
+
+test('FR-127: the sheet survives the compatibility click that follows the tap that opened it, and a later backdrop click closes it', () => {
+  // A real touch tap: pointerup opens the sheet, then the browser delivers a click at the same spot,
+  // which lands on the new backdrop. Model the page's backdrop handler with the pure rule it uses.
+  let open = false;
+  const openedAt = 10_000;
+  open = true;                                                      // pointerup: the sheet opens
+  const clickOnBackdrop = (nowMs) => { if (backdropShouldClose(openedAt, nowMs)) open = false; };
+
+  clickOnBackdrop(openedAt + 5);                                    // the compatibility click, milliseconds later
+  assert.equal(open, true, 'the sheet is still open after the click of the opening tap');
+
+  clickOnBackdrop(openedAt + SHEET_OPEN_GRACE_MS - 1);
+  assert.equal(open, true);
+  clickOnBackdrop(openedAt + SHEET_OPEN_GRACE_MS);                  // a deliberate tap outside, later
+  assert.equal(open, false, 'a later tap on the backdrop cancels');
 });
