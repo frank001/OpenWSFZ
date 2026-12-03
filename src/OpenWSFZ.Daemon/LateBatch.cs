@@ -63,11 +63,11 @@ internal static class LateBatch
     public const int BatchesPerCycleFallbackOff = 3;
 
     /// <summary>
-    /// Batches a cycle can deliver with the flag ON: the three above, the fallback's own batch 4 (Deep), the LATE-SUB late round's batch 5 and the XC-BUILD template stage's batch 6
-    /// (COH-FALLBACK step 4, R14, was 4; raised to 6 for XC-BUILD, so two queued cycles fit: 6 x 2 + 2 = 14). Every batch with at least one row reaches both QSO channels
-    /// (<c>DecodePump.PublishSecondAsync</c>), so all six count.
+    /// Batches a cycle can deliver with the flag ON: the partial pass's batch (FR-127), the three above, the fallback's own batch 4 (Deep), the LATE-SUB late round's batch 5 and the XC-BUILD template stage's batch 6
+    /// (COH-FALLBACK step 4, R14, was 4; raised to 6 for XC-BUILD, and to 7 for the partial batch, so two queued cycles fit: 7 x 2 + 2 = 16). Every batch with at least one row reaches both QSO channels
+    /// (<c>DecodePump.PublishSecondAsync</c>), so all seven count.
     /// </summary>
-    public const int BatchesPerCycleFallbackOn = 6;
+    public const int BatchesPerCycleFallbackOn = 7;
 
     /// <summary>The channel capacity for a given number of batches per cycle: batches x <see cref="QsoCyclesQueued"/> cycles + <see cref="QsoChannelSpare"/> spare.</summary>
     public static int QsoCapacityFor(int batchesPerCycle) => batchesPerCycle * QsoCyclesQueued + QsoChannelSpare;
@@ -79,7 +79,7 @@ internal static class LateBatch
     /// </summary>
     public const int QsoChannelCapacity = BatchesPerCycleFallbackOff * QsoCyclesQueued + QsoChannelSpare;
 
-    /// <summary>6 batches x 2 cycles + 2 spare = 14, in force only while the coherent-fallback flag is ON (it was 4 x 2 + 2 = 10 before batches 5 and 6 existed).</summary>
+    /// <summary>7 batches x 2 cycles + 2 spare = 16, in force only while the coherent-fallback flag is ON.</summary>
     public const int QsoChannelCapacityFallbackOn = BatchesPerCycleFallbackOn * QsoCyclesQueued + QsoChannelSpare;
 
     /// <summary>The bounded DropOldest channel Program.cs gives each QSO service (one writer: the pump; one reader).</summary>
@@ -173,7 +173,7 @@ internal sealed class QsoBatchQueue
     /// <summary>The pump's end of the queue: DropOldest at the effective capacity.</summary>
     public System.Threading.Channels.ChannelWriter<DecodeBatch> Writer { get; }
 
-    /// <summary>The capacity in force now: 8 with the flag OFF, 14 with it ON.</summary>
+    /// <summary>The capacity in force now: 8 with the flag OFF, 16 with it ON.</summary>
     public int EffectiveCapacity => _fallbackOn() ? LateBatch.QsoChannelCapacityFallbackOn : LateBatch.QsoChannelCapacity;
 
     private sealed class TrimmingWriter(QsoBatchQueue queue) : System.Threading.Channels.ChannelWriter<DecodeBatch>

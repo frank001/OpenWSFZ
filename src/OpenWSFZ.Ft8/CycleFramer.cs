@@ -5,6 +5,15 @@ using OpenWSFZ.Abstractions;
 namespace OpenWSFZ.Ft8;
 
 /// <summary>
+/// decodes-before-slot-end (FR-127): the framer's second output, a copy of the window being captured, cut before the slot ends.
+/// </summary>
+/// <param name="Pcm">A new 180 000-sample buffer: the first <paramref name="CapturedSamples"/> samples of the window, zeros after them.</param>
+/// <param name="CapturedSamples">How many samples of <paramref name="Pcm"/> are captured audio.</param>
+/// <param name="CycleStart">The window's start, as the full window will carry it.</param>
+/// <param name="DialFrequencyMHz">The window's dial-frequency snapshot.</param>
+public sealed record PartialWindow(float[] Pcm, int CapturedSamples, DateTime CycleStart, double? DialFrequencyMHz);
+
+/// <summary>
 /// Accumulates PCM chunks from <see cref="ICaptureSource"/> and emits exactly one
 /// 180 000-sample buffer per 15-second FT8 cycle, aligned to UTC even-second boundaries.
 ///
@@ -78,17 +87,32 @@ public sealed class CycleFramer
     private readonly IClock                  _clock;
     private readonly ILogger<CycleFramer>?   _logger;
     private readonly Func<double?>?          _dialFreqProvider;
+    private readonly Func<(bool Enabled, double AtSeconds)>? _partialPassProvider;
+
+    /// <summary>
+    /// The number of captured samples at which the partial window is cut: <c>180 000 - round(12 000 x (15.0 - atSeconds))</c>, with
+    /// <paramref name="atSeconds"/> clamped to the setting's range (<see cref="DecoderConfig.ClampPartialPassAtSeconds"/>).
+    /// </summary>
+    internal static int PartialTriggerSamples(double atSeconds)
+        => SamplesPerCycle - (int)Math.Round(SampleRate * (CycleDurationSecs - DecoderConfig.ClampPartialPassAtSeconds(atSeconds)));
 
     /// <param name="source">Capture chunks.</param>
     /// <param name="clock">The UTC clock.</param>
     /// <param name="logger">Optional logger.</param>
     /// <param name="dialFreqProvider">Optional dial-frequency snapshot provider.</param>
+    /// <param name="partialPassProvider">
+    /// Optional (FR-127): read once per window, where the dial frequency is snapshotted. When it reports enabled and a partial output was given to
+    /// <see cref="RunAsync(ChannelWriter{ValueTuple{float[], DateTime, double?}}, ChannelWriter{PartialWindow}?, CancellationToken)"/>, one partial window
+    /// per window is written there.
+    /// </param>
     public CycleFramer(
         ChannelReader<float[]>  source,
         IClock                  clock,
         ILogger<CycleFramer>?   logger           = null,
-        Func<double?>?          dialFreqProvider = null)
+        Func<double?>?          dialFreqProvider = null,
+        Func<(bool Enabled, double AtSeconds)>? partialPassProvider = null)
     {
+        _partialPassProvider = partialPassProvider;
         _source              = source;
         _clock               = clock;
         _logger              = logger;
@@ -101,8 +125,19 @@ public sealed class CycleFramer
     /// frequency snapshot) to <paramref name="output"/>.
     /// Returns when the source channel completes or <paramref name="ct"/> is cancelled.
     /// </summary>
+    public Task RunAsync(
+        ChannelWriter<(float[] Pcm, DateTime CycleStart, double? DialFrequencyMHz)> output,
+        CancellationToken ct)
+        => RunAsync(output, partialOutput: null, ct);
+
+    /// <summary>
+    /// As <see cref="RunAsync(ChannelWriter{ValueTuple{float[], DateTime, double?}}, CancellationToken)"/>, with the optional second output (FR-127):
+    /// the first time a window holds the trigger number of samples, a zero-filled COPY of them is written to <paramref name="partialOutput"/>. The full
+    /// window is untouched. With no partial output, no provider, or the provider reporting disabled, nothing is emitted there.
+    /// </summary>
     public async Task RunAsync(
         ChannelWriter<(float[] Pcm, DateTime CycleStart, double? DialFrequencyMHz)> output,
+        ChannelWriter<PartialWindow>? partialOutput,
         CancellationToken ct)
     {
         try
@@ -145,6 +180,9 @@ public sealed class CycleFramer
             // snapshot against the live frequency at decode time and discards the cycle if
             // they differ (audio spans two bands).
             double? windowDialFreq = _dialFreqProvider?.Invoke();
+
+            // FR-127: this window's trigger in samples, or -1 for none. Read where the dial frequency is snapshotted; written once per window.
+            int partialTrigger = ReadPartialTrigger(partialOutput);
 
             // DEFECT-capture-clock-drift-silent-decode-loss.md: set the instant a window
             // closes, consumed (and cleared) the next time this loop is about to accumulate
@@ -300,6 +338,7 @@ public sealed class CycleFramer
                         // is actually open when it happens, not the one that just closed.
                         // Do not move this back to the emission block "for tidiness".
                         windowDialFreq = _dialFreqProvider?.Invoke();
+                        partialTrigger = ReadPartialTrigger(partialOutput);
 
                         needsResync = false;
                     }
@@ -326,6 +365,14 @@ public sealed class CycleFramer
                             Array.Copy(chunk, chunkPos, window, filled, store);
                             filled += store;
 
+                            if (partialTrigger >= 0 && filled >= partialTrigger)
+                            {
+                                var partial = new float[SamplesPerCycle];
+                                Array.Copy(window, 0, partial, 0, partialTrigger);   // exactly the trigger length: a chunk that overshoots is not copied
+                                if (!partialOutput!.TryWrite(new PartialWindow(partial, partialTrigger, cycleStart, windowDialFreq)))
+                                    _logger?.LogDebug("Partial window dropped (channel full), cycle {CycleStart:HH:mm:ss}.", cycleStart);
+                                partialTrigger = -1;
+                            }
                         }
 
                         chunkPos  += want;
@@ -374,6 +421,13 @@ public sealed class CycleFramer
             // ApplicationStopping. The decode pump must survive the restart.
             _logger?.LogDebug("CycleFramer cancelled (device restart or shutdown).");
         }
+    }
+
+    private int ReadPartialTrigger(ChannelWriter<PartialWindow>? partialOutput)
+    {
+        if (partialOutput is null || _partialPassProvider is null) return -1;
+        var (enabled, atSeconds) = _partialPassProvider();
+        return enabled ? PartialTriggerSamples(atSeconds) : -1;
     }
 
     /// <summary>

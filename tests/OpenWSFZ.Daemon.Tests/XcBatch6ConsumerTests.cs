@@ -28,24 +28,24 @@ public sealed class XcBatch6ConsumerTests
 
     // ── D1 ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-    [Fact(DisplayName = "FR-105: XC-BUILD D1: the QSO queue holds two full cycles of six batches (14) while the service is blocked and drops nothing; a third cycle drops the OLDEST; the flag-OFF capacity is still 8")]
-    public void QsoQueue_HoldsTwoSixBatchCycles_ThirdDropsOldest()
+    [Fact(DisplayName = "FR-105: XC-BUILD D1: the QSO queue holds two full cycles of seven batches (16) while the service is blocked and drops nothing; a third cycle drops the OLDEST; the flag-OFF capacity is still 8")]
+    public void QsoQueue_HoldsTwoSevenBatchCycles_ThirdDropsOldest()
     {
-        LateBatch.BatchesPerCycleFallbackOn.Should().Be(6, "batches 1 to 5 and the template stage's batch 6");
-        LateBatch.QsoChannelCapacityFallbackOn.Should().Be(14).And.Be(6 * 2 + 2);
+        LateBatch.BatchesPerCycleFallbackOn.Should().Be(7, "the partial batch (0), batches 1 to 5 and the template stage's batch 6");
+        LateBatch.QsoChannelCapacityFallbackOn.Should().Be(16).And.Be(7 * 2 + 2);
         LateBatch.QsoChannelCapacity.Should().Be(8, "flag OFF: unchanged");
 
         var queue = LateBatch.CreateQsoQueue(() => true);   // the service is blocked: nothing reads
         for (int cycle = 0; cycle < 2; cycle++)
-            for (int n = 1; n <= 6; n++) queue.Writer.TryWrite(B(cycle, n));
-        queue.Reader.Count.Should().Be(12, "two full cycles of six batches: nothing dropped");
+            for (int n = DecodeBatch.PartialBatch; n <= 6; n++) queue.Writer.TryWrite(B(cycle, n));
+        queue.Reader.Count.Should().Be(14, "two full cycles of seven batches: nothing dropped");
 
-        for (int n = 1; n <= 6; n++) queue.Writer.TryWrite(B(2, n));   // the third cycle
-        queue.Reader.Count.Should().Be(14, "the channel holds exactly 14");
+        for (int n = DecodeBatch.PartialBatch; n <= 6; n++) queue.Writer.TryWrite(B(2, n));   // the third cycle
+        queue.Reader.Count.Should().Be(16, "the channel holds exactly 16");
         var read = new List<string>();
         while (queue.Reader.TryRead(out var b)) read.Add(Tag(b));
-        read.Should().Equal(new[] { "0.5", "0.6" }.Concat(Enumerable.Range(1, 2).SelectMany(c => Enumerable.Range(1, 6).Select(n => $"{c}.{n}"))),
-            "the four OLDEST (cycle 0's batches 1 to 4) were dropped, the rest kept in order");
+        read.Should().Equal(new[] { "0.5", "0.6" }.Concat(Enumerable.Range(1, 2).SelectMany(c => Enumerable.Range(0, 7).Select(n => $"{c}.{n}"))),
+            "the five OLDEST (cycle 0's batches 0 to 4) were dropped, the rest kept in order");
 
         var off = LateBatch.CreateQsoQueue(() => false);
         for (int i = 0; i < 20; i++) off.Writer.TryWrite(B(i, 1));
