@@ -301,3 +301,23 @@ the OpenSpec change `decodes-before-slot-end` and the Developer task.
   report as limits, not changes.
 
 *Architect. Docs only; `git diff --stat -- src/ native/` is empty.*
+
+## 11. Ruling on the replay (§4)
+
+**Stamped:** 2026-12-03 21:26Z (`date -u` 21:26:01Z). QA's report: `qa/rr-study/results/2026-12-03-decodes-327-replay/report.md`
+(`qa/327-decodes-before-slot-end` `79ff1c09`; build `d3fe8979`, HK-039 APPROVED, `pre_merge_check` PASS).
+**Accepted as reported; descriptive, no bar.**
+
+- **Full-window decode unchanged:** 400/400 cycles identical at 12, 13 and 14 s, cross-cycle stage included. R3/R4 hold.
+- **At 13 s:** 99.1 % of the full window's first-round rows, **64.3 % of all its rows**, are on screen before the slot
+  ends. The other third (later rounds and the cross-cycle stage) arrive after the slot, as today: R3 made the pass
+  round 0 only. Partial-only rows 0.10 per 100; pass wall median 158 ms, max 211 ms (7800X3D).
+- **The cut stays 13.0 s.** 14 s adds 0.1 points and costs a second; 12 s loses 2.6 points (first round 94.9 %).
+- **Predictions:** DP1 MISS (64.3 % against ≥ 90 %: I priced it against all rows when the design caps it at the
+  first round's share), DP2, DP3, DP4 HIT, DP5 open (no live re-measure specified; it can be read later from the
+  `partial:` lines and `ALL.TXT` times).
+- **Not proposed now:** running later rounds in the partial pass to lift the 64 %. There is time on this machine
+  (13.0 s + 0.16 s leaves about 1.6 s), but it needs tier A bounded (C5) and its own spec. The Captain's call after he
+  has used it.
+
+*Architect. Docs only; `git diff --stat -- src/ native/` is empty.*
