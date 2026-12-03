@@ -277,3 +277,27 @@ mechanism and (d) are the Architect's.
 | DP6 | R12(b): the answerer today can hold a CQ target and a jump-in at the same time (the Developer confirms or refutes from the code before changing it) | 0.60 | H |
 
 *Architect. Docs only; `git diff --stat -- src/ native/` is empty.*
+
+## 10. Ruling on QA's (k) review (C1 to C6)
+
+**Stamped:** 2026-12-03 19:51Z (`date -u` 19:51:59Z). QA's review: `qa/rr-study/2026-12-03-1950-qa-k-review-327-decodes-before-slot-end.md`
+(`qa/327-decodes-before-slot-end` `9f2e0bf5`), ACCEPTED with C1 to C6. **All six accepted as QA wrote them**; they bind
+the OpenSpec change `decodes-before-slot-end` and the Developer task.
+
+- **C1, accepted; checked in the code.** `_skipNextRetry` is set after our transmission to skip our own TX slot
+  (`QsoAnswererService.cs:1027`) and consumed by the next cycle-path batch (`:1230`). With R12's timer the batch 1 of
+  the partner's slot is read after our transmission and takes that guard; our own slot then counts as a miss. Rule:
+  a batch 1 whose `CycleStart` is not later than the cycle of the last transition never enters the cycle paths, in both
+  services. The tests run on through our own slot and show no retransmission. My test 3 would have missed it.
+- **C2, accepted.** The timer's wake-up names the target slot; time and phase from `_timeProvider`; an early fire re-arms.
+- **C3, accepted.** The partial pass publishes everything before releasing the gate (single-writer channels).
+- **C4, accepted.** `HashStateCompletenessTests` scans the included lean source with the lean entry points as roots.
+- **C5, accepted.** The budget does not bound tier A; no native change for it; the 200 ms margin is not a guarantee
+  and `gateWait_ms` shows the cost.
+- **C6, accepted, including QA's call** that an armed Resend last joins the one queue (a row click cancels it; arming it
+  clears a queued row reply). It is the Captain's own "latest wins" rule applied to the third queued transmission;
+  open to his veto. **DP6 HIT** (ledger).
+- QA's four stated limits (hashed-row renderings, the snapshot window, UDP capacity 2, the #309 rebase) go into the
+  report as limits, not changes.
+
+*Architect. Docs only; `git diff --stat -- src/ native/` is empty.*
