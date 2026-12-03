@@ -179,9 +179,10 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
     /// without waiting for the next regular <see cref="_decodeChannel"/> batch (D-TX-UI-007).
     /// Exposed as <c>internal</c> so unit tests can drain it to avoid phase-dependent races.
     /// </summary>
+    // Writers: the HTTP/UDP threads and the queued reply's timer (FR-128), so the channel is not single-writer.
     internal readonly Channel<DecodeBatch> _wakeupChannel =
         Channel.CreateUnbounded<DecodeBatch>(
-            new UnboundedChannelOptions { SingleWriter = true, SingleReader = true });
+            new UnboundedChannelOptions { SingleWriter = false, SingleReader = true });
 
     // ── Constructors ──────────────────────────────────────────────────────────
 
@@ -298,13 +299,44 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
             _jumpSetAt      = DateTimeOffset.UtcNow;
             _jumpRawPayload = rawPayload;
             _jumpSnr        = snr;
+            _pendingTargetCallsign = null;   // FR-128: the latest click wins, across kinds
         }
 
-        // Push a wakeup so the background loop fires within the current cycle window,
-        // matching the pattern used by AnswerCqAsync (_wakeupChannel push).
-        var wakeupCycleStart = RoundDownTo15s(DateTimeOffset.UtcNow) - TimeSpan.FromSeconds(15);
-        _wakeupChannel.Writer.TryWrite(new DecodeBatch(wakeupCycleStart, []));
+        QueueReply(!IsAPhase(theirCycleStart));
         return Task.CompletedTask;
+    }
+
+    // ── The queued row reply (FR-128) ─────────────────────────────────────────
+
+    private QueuedReplyTimer? _queuedReplyTimer;
+    private QueuedReplyTimer QueuedReply => _queuedReplyTimer ??= new QueuedReplyTimer(_timeProvider);
+
+    /// <summary>
+    /// A row reply has just been armed (the pending target or the jump-in): it replaces every other queued transmission (an armed Resend last
+    /// included), wakes the loop now (a click in the right phase fires at once) and, when the current slot is not the reply's phase, arms the timer that
+    /// wakes it at the start of the next slot of that phase, whether or not any decode batch has arrived.
+    /// </summary>
+    private void QueueReply(bool replyIsAPhase)
+    {
+        _resendSched?.CancelArmed();
+
+        // The wake-up's CycleStart is (current slot - 15 s), so that IsAPhase(CycleStart + 15 s) is the phase of the slot starting now.
+        var slot = RoundDownTo15s(_timeProvider.GetUtcNow());
+        PostReplyWakeUp(slot);
+        if (IsAPhase(slot) == replyIsAPhase)
+            QueuedReply.Cancel();
+        else
+            QueuedReply.Arm(slot + TimeSpan.FromSeconds(15), PostReplyWakeUp);
+    }
+
+    /// <summary>Wakes the loop for the slot starting at <paramref name="slot"/> (the timer names its target slot; it is never recomputed).</summary>
+    private void PostReplyWakeUp(DateTimeOffset slot)
+        => _wakeupChannel.Writer.TryWrite(new DecodeBatch(slot - TimeSpan.FromSeconds(15), []) { IsReplyWakeUp = true });
+
+    /// <summary>True while a clicked row's reply is waiting to be sent.</summary>
+    private bool HasQueuedReply
+    {
+        get { lock (_stateLock) return _pendingTargetCallsign is not null || _jumpPartner is not null; }
     }
 
     /// <inheritdoc/>
@@ -327,6 +359,7 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
             _pendingTargetSetAt       = default;
             _jumpPartner              = null;
         }
+        _queuedReplyTimer?.Cancel();
         _resendSched?.Cancel();   // abort also cancels an armed Resend last (#314)
 
         if (_state == QsoState.Idle) return;
@@ -482,17 +515,11 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
             _pendingTargetFrequencyHz = frequencyHz;
             _pendingTargetIsAPhase    = !cqIsAPhase;   // opposite phase
             _pendingTargetSetAt       = DateTimeOffset.UtcNow;
+            _jumpPartner              = null;   // FR-128: the latest click wins, across kinds
         }
 
-        // Push a wakeup batch so the background loop can fire TX in the CURRENT cycle window
-        // if the click arrives while the correct phase is active (D-TX-UI-007).
-        //
-        // The wakeup batch's CycleStart is set to (currentCycleStart − 15 s) so that the
-        // phase check IsAPhase(batch.CycleStart + 15 s) evaluates to the phase of the
-        // cycle that is STARTING NOW — consistent with how regular decode batches are
-        // evaluated (see HandleIdleAsync phase check below).
-        var wakeupCycleStart = RoundDownTo15s(DateTimeOffset.UtcNow) - TimeSpan.FromSeconds(15);
-        _wakeupChannel.Writer.TryWrite(new DecodeBatch(wakeupCycleStart, []));
+        // Fires in the CURRENT window if the click arrives while the correct phase is active (D-TX-UI-007), else at the next slot of that phase.
+        QueueReply(!IsAPhase(cqCycleStart));
         return true;
     }
 
@@ -597,6 +624,7 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
             }
         }
 
+        _queuedReplyTimer?.Cancel();
         _logger.LogInformation("QsoAnswererService stopped.");
     }
 
@@ -656,6 +684,17 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
     {
         var tx = _configStore.Current.Tx ?? new TxConfig();
 
+        // decodes-before-slot-end (FR-127): the partial pass's rows are heard, never acted on. Tested before the "> 1" dispatch: its number is 0.
+        if (batch.IsPartial)
+        {
+            if (_state == QsoState.Idle) MergeIntoSnapshot(batch);
+            _logger.LogDebug("QsoAnswererService: partial batch heard ({Count} row(s)); nothing is done with it.", batch.Results.Count);
+            return;
+        }
+
+        // FR-128: a wake-up for a reply that has already been sent, replaced or aborted does nothing.
+        if (batch.IsReplyWakeUp && !HasQueuedReply) return;
+
         // late-batches-in-qso: a supplementary batch never takes the cycle paths below (no retry, no skip guard).
         if (batch.BatchNumber > 1)
         {
@@ -663,6 +702,15 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
             return;
         }
         if (batch.CycleStart > _lastBatch1Cycle) _lastBatch1Cycle = batch.CycleStart;
+
+        // decodes-before-slot-end (C1): a batch 1 from before our transmission is never a cycle. The queued reply goes out at the start of slot N+1,
+        // so batch 1 of N is read AFTER it; taken as a cycle it would eat the skip guard and retransmit in the partner's slot.
+        if (!batch.IsReplyWakeUp && batch.CycleStart <= _transitionCycle)
+        {
+            if (_state == QsoState.Idle) _lastIdleDecodeBatch = batch;   // still the newest decodes an external reply is checked against
+            _logger.LogDebug("QsoAnswererService: batch of a cycle not later than the last transition; not counted as a cycle.");
+            return;
+        }
 
         switch (_state)
         {
@@ -736,6 +784,7 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
                         "QsoAnswererService: jump-in target '{Partner}' expired — discarding.",
                         jumpPartner);
                     lock (_stateLock) { _jumpPartner = null; }
+                    _queuedReplyTimer?.Cancel();
                     return;
                 }
 
@@ -761,6 +810,7 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
                 // seconds into the window this cycle is (D-CALLER-021: no lateness rejection;
                 // TransmitAsync truncates the audio buffer to fit the remaining window instead).
                 lock (_stateLock) { _jumpPartner = null; }
+                _queuedReplyTimer?.Cancel();   // FR-128: a reply sent from a decode batch leaves no timer behind
                 MarkTransition(batch);
 
                 _logger.LogInformation(
@@ -807,6 +857,7 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
                     "QsoAnswererService: pending target '{Callsign}' expired after 60 s — discarding.",
                     pendingCallsign);
                 lock (_stateLock) { _pendingTargetCallsign = null; }
+                _queuedReplyTimer?.Cancel();
                 return;
             }
 
@@ -848,6 +899,7 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
                 pendingCallsign, (int)Math.Round(pendingFrequencyHz),
                 pendingIsAPhase ? "A" : "B");
             lock (_stateLock) { _pendingTargetCallsign = null; }
+            _queuedReplyTimer?.Cancel();   // FR-128: a reply sent from a decode batch leaves no timer behind
             MarkTransition(batch);
             await ExecuteTxAnswerAsync(pendingCallsign, pendingFrequencyHz, null, tx, stoppingToken)
                 .ConfigureAwait(false);
@@ -1729,6 +1781,14 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
             return Task.FromResult(new QsoResendResult(false, "nothing-to-resend"));
         }
 
+        // FR-128: one queued transmission: arming Resend last clears a queued row reply.
+        lock (_stateLock)
+        {
+            _pendingTargetCallsign = null;
+            _jumpPartner           = null;
+        }
+        _queuedReplyTimer?.Cancel();
+
         var slot = Resend.Arm(phaseA, token => FireResendAsync(message, freq, afterCompletion, token), _logger);
         _logger.LogInformation(
             "QsoAnswererService: Resend last armed for the own slot at {Slot:HH:mm:ss}Z (\"{Message}\").",
@@ -1974,6 +2034,7 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
             _pendingTargetSetAt       = default;
             _jumpPartner              = null;   // D-CALLER-012: clear any pending jump-in
         }
+        _queuedReplyTimer?.Cancel();
 
         var wasPartner = _partner;
         _partner        = null;

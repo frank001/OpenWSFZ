@@ -91,9 +91,8 @@ public sealed class QsoAnswererServiceTests : IAsyncLifetime
         // (second = 0 → 0 s into the window) so TransmitAsync's window-boundary truncation
         // (Ft8TimeHelper.ClampSampleCountToWindowBoundary) always sees a full 15 s remaining
         // and never truncates the shared SUT's transmissions.
-        // Tests that determine phase from the real clock (D-TX-UI-007 wakeup tests)
-        // use DateTimeOffset.UtcNow directly inside AnswerCqAsync — they are not
-        // affected by this override.
+        // The D-TX-UI-007 wakeup tests take their phase from this clock too: arming a reply
+        // computes the current slot from the service's TimeProvider (FR-128, design C2).
         var earlyInWindow = new FakeTimeProvider(
             new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)); // :00 = A-phase, 0 s in
         _recordingLogger = new RecordingLogger<QsoAnswererService>();
@@ -1796,15 +1795,9 @@ public sealed class QsoAnswererServiceTests : IAsyncLifetime
     [Fact(DisplayName = "D-TX-UI-007: wakeup batch fires TX in the current cycle window (no main-channel batch needed)")]
     public async Task HandleIdle_PendingTarget_Wakeup_FiresInCurrentCycle()
     {
-        // Determine the current FT8 cycle phase at test time.
-        // Set the pending phase to MATCH so the wakeup (which carries the current phase) fires TX.
-        //
-        // Phase-boundary caveat: if the test thread is pre-empted for ~100 ms between computing
-        // nowIsAPhase and AnswerCqAsync writing the wakeup, a 15-second cycle boundary may cross,
-        // making the wakeup carry the FOLLOWING phase and causing this test to time out.  The
-        // probability is ≈ 0.67 % per run (100 ms / 15 000 ms).  If this test becomes flaky,
-        // add a short delay after the phase sample to step clear of the boundary.
-        bool nowIsAPhase = (DateTimeOffset.UtcNow.Second / 15 * 15) % 30 == 0;
+        // The current phase is the SUT's fake clock's (:00, A phase): arming computes the current slot from the service's TimeProvider
+        // (FR-128, design C2). Set the pending phase to MATCH so the wakeup (which carries the current phase) fires TX.
+        const bool nowIsAPhase = true;
 
         // CQ is at the OPPOSITE phase so that AnswerCqAsync sets pendingIsAPhase = nowIsAPhase.
         var cqCycleStart = nowIsAPhase
@@ -1821,7 +1814,8 @@ public sealed class QsoAnswererServiceTests : IAsyncLifetime
     public async Task HandleIdle_PendingTarget_Wakeup_SkipsWrongPhase()
     {
         // Pending phase = OPPOSITE of current phase → wakeup is wrong phase → skips.
-        bool nowIsAPhase = (DateTimeOffset.UtcNow.Second / 15 * 15) % 30 == 0;
+        // The current phase is the SUT's fake clock's (:00, A phase), as in the test above.
+        const bool nowIsAPhase = true;
         // CQ is at the SAME phase as now → answer = opposite = !nowIsAPhase.
         var cqCycleStart = nowIsAPhase
             ? new DateTimeOffset(2026, 6, 22, 17, 30, 0,  TimeSpan.Zero) // A-phase CQ → B-phase answer

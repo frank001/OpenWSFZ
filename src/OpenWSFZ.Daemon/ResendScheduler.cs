@@ -100,6 +100,21 @@ internal sealed class ResendScheduler
     }
 
     /// <summary>
+    /// Cancels a resend that is armed and has not fired (a row click replaces it, FR-128). One already going out is left alone: cancelling it would cut a
+    /// transmission off.
+    /// </summary>
+    public void CancelArmed()
+    {
+        lock (_gate)
+        {
+            if (_armedSlot is null) return;
+            _cts?.Cancel();
+            _cts       = null;   // the waiting task's reference check then refuses to fire, even if it is already past the cancellation check
+            _armedSlot = null;
+        }
+    }
+
+    /// <summary>
     /// <c>true</c> when a resend is armed for, or has gone out in, the slot starting at
     /// <paramref name="slotStart"/>: the automatic retry of that slot must then be skipped.
     /// </summary>
