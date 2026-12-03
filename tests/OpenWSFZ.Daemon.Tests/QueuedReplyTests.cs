@@ -217,6 +217,53 @@ public sealed class QueuedReplyTests
         rig.RetryCount.Should().Be(1);
     }
 
+    // ── External reply on a row of the slot still running (QA review RC1) ─────────
+
+    /// <summary>The caller awaiting answers, with a responder known only from the partial batch of cycle 2 (the partner's slot).</summary>
+    private static async Task<CallerRig> CallerWithPartialResponderAsync()
+    {
+        var rig = await CallerRig.CreateAsync(retryCount: 3, mode: CallerPartnerSelectMode.None);
+        await rig.ReachWaitAnswerAsync();
+        await rig.FeedAsync(Cy.At(2).AddSeconds(13.3), new DecodeBatch(Cy.At(2),
+            [QsoRigBase.Make($"{QsoRigBase.Ours} {QsoRigBase.Partner} {QsoRigBase.PartnerGrid}", -12, 1100) with { Time = "00:00:30" }],
+            DecodeBatch.PartialBatch));
+        return rig;
+    }
+
+    [Fact(DisplayName = "FR-128: an external reply 13.5 s into the slot of a partial-only responder sends exactly once, at the start of our next slot")]
+    public async Task ExternalReply_InsideThePartnersSlot_SendsInOurNextSlot()
+    {
+        await using var rig = await CallerWithPartialResponderAsync();
+        rig.Clock.Now = ClickTime(2);
+
+        (await rig.Sut.TryEngageExternalResponder(QsoRigBase.Partner)).Should().BeTrue();
+
+        rig.Clock.ArmedTimers.Should().Equal(new[] { Cy.At(3) }, "the reply's slot is the one after the row's, not the row's own phase");
+        rig.Clock.FireDueTimers(Cy.At(3));
+        await SendsAsync(rig, 2);
+        await Poll.WaitForEqualAsync(() => rig.Sut.State, QsoState.WaitRr73, timeout: TimeSpan.FromSeconds(3));
+        await rig.Batch1Async(2);
+        await rig.Batch1Async(3);
+
+        rig.Tx.Should().HaveCount(2, "the CQ and one report");
+        rig.Tx[1].At.Should().Be(Cy.At(3));
+    }
+
+    [Fact(DisplayName = "FR-128: the same external reply 2 s into our own slot sends at once, in that slot")]
+    public async Task ExternalReply_InOurSlot_SendsAtOnce()
+    {
+        await using var rig = await CallerWithPartialResponderAsync();
+        rig.Clock.Now = Cy.At(3).AddSeconds(2);
+
+        (await rig.Sut.TryEngageExternalResponder(QsoRigBase.Partner)).Should().BeTrue();
+
+        await SendsAsync(rig, 2);
+        await Poll.WaitForEqualAsync(() => rig.Sut.State, QsoState.WaitRr73, timeout: TimeSpan.FromSeconds(3));
+        rig.Tx[1].At.Should().Be(Cy.At(3).AddSeconds(2));
+        rig.TxMessages[1].Should().Be($"{QsoRigBase.Partner} {QsoRigBase.Ours} -12");
+        rig.Clock.ArmedTimers.Should().BeEmpty();
+    }
+
     // ── 3.3: C6, one queued transmission ────────────────────────────────────────
 
     [Fact(DisplayName = "FR-128: a row click cancels an armed Resend last")]

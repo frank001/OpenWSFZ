@@ -3,6 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   stateLineText, resendButtonState, shouldAppendPartnerChange, resentTranscriptText,
   duplicateDialogText, RESEND_LINGER_MS,
@@ -65,4 +66,23 @@ test('FR-126: the transcript line of a re-send says whether the QSO was logged',
 
 test('FR-124: the duplicate question names the time of the first record', () => {
   assert.equal(duplicateDialogText('2026-11-30T12:00:45.0000000Z'), 'Already logged at 12:00:45Z. Save another record?');
+});
+
+// FR-128: a row reply replaces an armed resend on the daemon, so the page must drop its "armed hh:mm:ss" label too. main.js has no DOM-free
+// seam, so these read its source: the wiring is what can be lost.
+const main = readFileSync(new URL('./main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+
+test('FR-128: dropping the armed resend clears the remembered time and redraws the button', () => {
+  assert.match(main, /function clearArmedResend\(\) \{\n  resendArmedForMs = null;\n  updateResendButton\(\);\n\}/);
+});
+
+test('FR-128: an accepted responder click drops the armed label, and a refused one does not', () => {
+  const click = main.slice(main.indexOf('await postTxSelectResponder('), main.indexOf('// \u2500\u2500 D-CALLER-012'));
+  const [accepted, refused] = click.split('} catch (err) {');
+  assert.match(accepted, /clearArmedResend\(\);/);
+  assert.doesNotMatch(refused, /clearArmedResend/);
+});
+
+test('FR-128: a double-click engage drops the armed label whatever the outcome (the server aborts first)', () => {
+  assert.match(main, /\} finally \{\n        clearArmedResend\(\);[^\n]*\n        engageInFlight = false;/);
 });

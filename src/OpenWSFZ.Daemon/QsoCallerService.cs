@@ -157,6 +157,10 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
     private readonly Dictionary<string, DecodeResult> _recentResponderDecodes =
         new(StringComparer.OrdinalIgnoreCase);
 
+    // The slot each of those decodes was heard in, by the same key (FR-128). A row of the partial pass exists INSIDE its slot, so "the last
+    // completed slot" computed from the clock is not it.
+    private readonly Dictionary<string, DateTimeOffset> _recentResponderCycles = new(StringComparer.OrdinalIgnoreCase);
+
     private volatile CancellationTokenSource _txCts = new();
     private volatile bool _operatorAbortRequested;
 
@@ -481,6 +485,7 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
     internal Task<bool> TryEngageExternalResponder(string callsign, CancellationToken ct = default)
     {
         DecodeResult? recent;
+        DateTimeOffset heardIn;
         lock (_stateLock)
         {
             if (_callerState != CallerState.WaitAnswer)
@@ -491,6 +496,7 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
                 return Task.FromResult(false);
             }
             _recentResponderDecodes.TryGetValue(callsign, out recent);
+            _recentResponderCycles.TryGetValue(callsign, out heardIn);
         }
 
         if (recent is null)
@@ -515,11 +521,11 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
             }
         }
 
-        // Approximate the response cycle as the most recently completed 15 s FT8 window: the
-        // observed decode was necessarily seen within that window or the current one. Unlike the
-        // HTTP select-responder endpoint (which receives the exact cycle timestamp from the
-        // browser's own WS-delivered decode data), an external command only carries a callsign.
-        var responseCycleStart = RoundDownTo15s(_timeProvider.GetUtcNow()) - TimeSpan.FromSeconds(15);
+        // The response's slot is the one its decode was recorded from, never one computed from the clock: a row of the partial pass is replied to
+        // while its slot is still running, and "the last completed slot" would then name the partner's phase as ours (FR-128). Every recorded decode
+        // has its slot (RecordResponder writes both).
+        var responseCycleStart = heardIn;
+
         var armed = SelectResponderCore(callsign, recent.FreqHz, responseCycleStart, recent);
         if (!armed)
         {
@@ -760,6 +766,16 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
         }
     }
 
+    /// <summary>Records a responder's latest decode, and the start of the slot it was heard in (an external reply takes its phase from that).</summary>
+    private void RecordResponder(string responder, DecodeResult decode, DateTimeOffset cycleStart)
+    {
+        lock (_stateLock)
+        {
+            _recentResponderDecodes[responder] = decode;
+            _recentResponderCycles[responder]  = cycleStart;
+        }
+    }
+
     /// <summary>
     /// FR-127: while we await answers, a responder seen only in the partial batch is recorded, so that a click on its row carries that row's SNR and grid.
     /// Record only: nothing is selected, sent or counted.
@@ -773,7 +789,7 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
         foreach (var r in batch.Results)
         {
             if (TryParseResponder(r.Message, ours, out var responder, out _, out _, _logger))
-                lock (_stateLock) { _recentResponderDecodes[responder] = r; }
+                RecordResponder(responder, r, batch.CycleStart);
         }
     }
 
@@ -981,7 +997,7 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
                     continue;
 
                 sawResponse = true;
-                lock (_stateLock) { _recentResponderDecodes[responder] = r; }
+                RecordResponder(responder, r, batch.CycleStart);
             }
 
             if (sawResponse) return; // responses present — hold in WaitAnswer
@@ -1217,7 +1233,7 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
             {
                 if (!TryParseResponder(r.Message, ours, out var responder, out _, out _, _logger))
                     continue;
-                lock (_stateLock) { _recentResponderDecodes[responder] = r; }
+                RecordResponder(responder, r, batch.CycleStart);
             }
         }
         return LateOutcome.NoMatch;
@@ -1647,6 +1663,7 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
             // future WaitAnswer session never evaluates SelectResponderAsync against a
             // previous session's decode.
             _recentResponderDecodes.Clear();
+            _recentResponderCycles.Clear();
         }
 
         var wasPartner = _partner;
