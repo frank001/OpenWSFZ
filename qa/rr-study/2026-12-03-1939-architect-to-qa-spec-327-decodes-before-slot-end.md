@@ -219,4 +219,61 @@ setting table, `config.example.json`, `VERSION` 1.6 → 1.7 (or the next free mi
 | DP4 | §4 replay: partial-pass median `wall_ms` below 1,000 ms on the replay machine | 0.80 | C |
 | DP5 | Re-measured as in #327 (one signal per slot), first `ALL.TXT` line at a median ≤ 13.6 s after slot start | 0.75 | C |
 
+## 9. Amendment 1: a click queues the reply for the next TX window (Captain, 2026-12-03)
+
+**Stamped:** 2026-12-03 19:46Z (`date -u` 19:46:04Z). **The Captain, first-hand, after reading §7's R6 call:**
+*"my expectation as an operator would be that when a 'early' row is clicked that the reply is queued for the next tx
+window. when another row is clicked before the next tx window the queue is cleared and replaced with the new row."*
+
+R6 stands for the **automation** (it still does not act on these rows by itself). This amendment is about **clicks**,
+and it applies to **every** click, whichever pass found the row, so a click behaves the same way all the time.
+
+**What the code does today (`origin/main` `37897ef3`):**
+- A click arms a held reply and posts one wake-up at click time: answerer CQ click `ArmPendingTarget`
+  (`QsoAnswererService.cs:472`, wake-up `:495`), answerer click on another row `EngageAtAsync` (`:279`, wake-up `:306`),
+  caller responder click `SelectResponderCore` (`QsoCallerService.cs:381`, wake-up `:414`). If the click lands in
+  the wrong phase, the reply fires on the **next decode batch** whose following slot has the right phase (`:823`).
+  For a click at 13.5 s that is batch 1 of the same cycle, at about 15.3 s on a quiet band. On a busy band, later, and
+  a reply starting after 17.36 s is cut (`Ft8TimeHelper.cs:114`). If that cycle's decode is discarded (dial change),
+  the reply waits a whole extra pair of slots.
+- A second click **overwrites** the held reply's fields (same lock, same fields), so "replace" already holds **within
+  one kind**. Across kinds it is not established: the answerer keeps a CQ target (`_pendingTarget*`) and a jump-in
+  (`_jump*`) in separate fields.
+- The caller fills in the report's SNR and the partner's grid from `_recentResponderDecodes`
+  (`QsoCallerService.cs:903`, `:1139`), which only full-window batches write. A responder seen only in the partial
+  batch is not in it: the lookup misses and the reply goes out without the SNR/grid the row showed.
+
+**R12. One queued reply per QSO service, sent at the start of the next TX window.**
+- (a) **Timer, not decode batch.** When a click arms a reply whose phase is not the current slot's, the service also
+  schedules a wake-up at the **start of the next slot of that phase** (a timer through the service's `TimeProvider`,
+  posting the same wake-up batch it posts today). The reply then starts at about 0 s into the window, as a whole clip,
+  whatever the decode timing. A click in the right phase fires at once, as today (#259 late-start rules unchanged).
+- (b) **Latest click wins.** Arming any queued reply in a service clears every other queued reply in that service
+  (answerer: CQ target and jump-in; caller: pending responder and jump-in), and cancels the previous timer. A click
+  after the window has started is not changed by this amendment (today's rules apply).
+- (c) **Nothing else fires it twice.** When the timer has fired the reply, the decode batch that arrives later clears
+  nothing and sends nothing extra (the held fields are already empty). Abort clears the queue and cancels the timer.
+- (d) **The partial batch feeds the lookups clicks need.** R6 is extended: while handling a partial batch the caller
+  records responders into `_recentResponderDecodes`, as the full batches do (record only: no automatic selection,
+  no transition). The answerer already gets the snapshot update (R6).
+- (e) **Panel.** No new control. The row clicked is the queued one; if the page already shows what is armed, it shows
+  the latest click.
+
+**Tests (unit):** (1) a click at 13.5 s into the partner's slot sends exactly one whole clip at the next slot start
+with no decode batch arriving; (2) a second click before that start replaces the first (one TX, the second row's call
+and frequency), across kinds (CQ row, then a non-CQ row); (3) the batch 1 that arrives after the timer fired sends
+nothing; (4) abort before the window: nothing sent, timer cancelled; (5) caller: a responder known only from a partial
+batch gets the report with the SNR shown on that row.
+
+**Effect on clicks of ordinary rows** (stated so it is not a surprise): a click at 15.5 s on a batch-1 row in the right
+phase fires at once, as today. A click on a row during the partner's slot now fires at the slot start instead of when
+batch 1 is processed, so about 0.3 s earlier on a quiet band, and whole on a busy one.
+
+**Decision record:** queued-for-next-window and latest-click-wins are **the Captain's**, 2026-12-03. The timer as the
+mechanism and (d) are the Architect's.
+
+| # | prediction | P | class |
+|---|---|---:|:---:|
+| DP6 | R12(b): the answerer today can hold a CQ target and a jump-in at the same time (the Developer confirms or refutes from the code before changing it) | 0.60 | H |
+
 *Architect. Docs only; `git diff --stat -- src/ native/` is empty.*
