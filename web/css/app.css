@@ -1559,7 +1559,18 @@ select#dial-freq {
   #status-bar #dial-freq {
     flex: 1 1 0; min-width: 44px; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  #status-bar #decode-toggle { white-space: nowrap; }
+  /* The decode toggle looks like the desktop pill (1.4rem high) but stays a 44 px target: the button
+     itself paints nothing and ::before draws the fill behind the text. */
+  #status-bar #decode-toggle {
+    position: relative; isolation: isolate; white-space: nowrap; background: transparent; border-color: transparent;
+  }
+  #decode-toggle::before {
+    content: ""; position: absolute; z-index: -1; left: -1px; right: -1px; top: 50%; height: 1.4rem;
+    transform: translateY(-50%); border: 1px solid var(--color-border); border-radius: var(--radius);
+    background: var(--color-surface);
+  }
+  #decode-toggle.decoding-active::before  { background: var(--color-success); border-color: var(--color-success); }
+  #decode-toggle.decoding-stopped::before { background: var(--color-danger);  border-color: var(--color-danger); }
 
   #app { flex: 1 1 0; height: auto; min-height: 0; }
 
