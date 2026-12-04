@@ -649,64 +649,17 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             {
                 Ft8NativeResult nr = results[ri];
                 byte tier = ri < tiers.Length ? tiers[ri] : LeanTier.A;
-                string msg = nr.Message.TrimEnd();                       // D-005: the native buffer is padded with spaces
-                if (!seen.Add(msg)) continue;                            // one text, once per cycle (across the batches)
-                if (!IsPlausibleMessage(msg, _grammarStore))
-                {
-                    _logger?.LogDebug("Cycle {Time}: filtered implausible message '{Message}' (false-positive guard).", timeStr, msg);
-                    continue;
-                }
-
-                RegionInfo? region = null;
-                if (_regionStore is not null)
-                {
-                    try
-                    {
-                        var primaryToken = ExtractPrimaryCallsignToken(msg);
-                        if (primaryToken is not null) region = _regionStore.TryGetRegion(primaryToken);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger?.LogWarning(ex, "Cycle {Time}: region resolution failed for message '{Message}' - defaulting to Unknown.", timeStr, msg);
-                        region = null;
-                    }
-                }
-
-                WorkedBeforeInfo? workedBefore = null;
-                if (_workedBeforeIndex is not null)
-                {
-                    try
-                    {
-                        var primaryToken = ExtractPrimaryCallsignToken(msg);
-                        if (primaryToken is not null) workedBefore = _workedBeforeIndex.Resolve(primaryToken, currentBand);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger?.LogWarning(ex, "Cycle {Time}: worked-before resolution failed for message '{Message}' - defaulting to not-worked-before.", timeStr, msg);
-                        workedBefore = null;
-                    }
-                }
+                var row = MapLeanRow(nr, tier, seen, timeStr, currentBand, pathOverride);
+                if (row is null) continue;
 
                 // XC-BUILD R2: a message PUBLISHED in batch 1 or 2 goes into the prior store (xcBatch 0, the stage's own batch, never does: no chaining).
                 if (xcBatch > 0 && xcPublished is not null)
                 {
-                    xcPublished.Add(msg);
-                    _crossCycleStore.Record(new CrossCyclePriorStore.Prior(msg, nr.FreqHz, nr.Dt, xcBatch));
+                    xcPublished.Add(row.Message);
+                    _crossCycleStore.Record(new CrossCyclePriorStore.Prior(row.Message, nr.FreqHz, nr.Dt, xcBatch));
                 }
 
-                mapped.Add(new DecodeResult(
-                    Time:         timeStr,
-                    Snr:          nr.Snr,
-                    Dt:           Math.Round(nr.Dt, 1),
-                    FreqHz:       nr.FreqHz,
-                    Message:      msg,
-                    Region:       region,
-                    WorkedBefore: workedBefore,
-                    Band:         currentBand)
-                {
-                    Path   = pathOverride ?? (tier == LeanTier.B ? PathFallback : PathOrdinary),   // the provenance tags the classic path gives the same kinds of row
-                    ApKind = LeanTier.ToApKind(tier)
-                });
+                mapped.Add(row);
             }
             return mapped;
         }
@@ -882,6 +835,140 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             "Cycle {Time}: {Count} decode(s) found, elapsed={Elapsed} ms.",
             timeStr, mappedTotal, sw.ElapsedMilliseconds);
         return rest;
+    }
+
+    /// <summary>
+    /// One native lean result as a published row, or <c>null</c> when this cycle has already seen its text (<paramref name="seen"/>, one text once per
+    /// cycle) or the plausibility filter rejects it. Used by the full-window cycle and by the partial pass, so both map by the same rules.
+    /// </summary>
+    private DecodeResult? MapLeanRow(
+        Ft8NativeResult nr, byte tier, HashSet<string> seen, string timeStr, string? currentBand, int? pathOverride)
+    {
+        string msg = nr.Message.TrimEnd();                       // D-005: the native buffer is padded with spaces
+        if (!seen.Add(msg)) return null;                         // one text, once per cycle (across the batches)
+        if (!IsPlausibleMessage(msg, _grammarStore))
+        {
+            _logger?.LogDebug("Cycle {Time}: filtered implausible message '{Message}' (false-positive guard).", timeStr, msg);
+            return null;
+        }
+
+        RegionInfo? region = null;
+        if (_regionStore is not null)
+        {
+            try
+            {
+                var primaryToken = ExtractPrimaryCallsignToken(msg);
+                if (primaryToken is not null) region = _regionStore.TryGetRegion(primaryToken);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Cycle {Time}: region resolution failed for message '{Message}' - defaulting to Unknown.", timeStr, msg);
+                region = null;
+            }
+        }
+
+        WorkedBeforeInfo? workedBefore = null;
+        if (_workedBeforeIndex is not null)
+        {
+            try
+            {
+                var primaryToken = ExtractPrimaryCallsignToken(msg);
+                if (primaryToken is not null) workedBefore = _workedBeforeIndex.Resolve(primaryToken, currentBand);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Cycle {Time}: worked-before resolution failed for message '{Message}' - defaulting to not-worked-before.", timeStr, msg);
+                workedBefore = null;
+            }
+        }
+
+        return new DecodeResult(
+            Time:         timeStr,
+            Snr:          nr.Snr,
+            Dt:           Math.Round(nr.Dt, 1),
+            FreqHz:       nr.FreqHz,
+            Message:      msg,
+            Region:       region,
+            WorkedBefore: workedBefore,
+            Band:         currentBand)
+        {
+            Path   = pathOverride ?? (tier == LeanTier.B ? PathFallback : PathOrdinary),   // the provenance tags the classic path gives the same kinds of row
+            ApKind = LeanTier.ToApKind(tier)
+        };
+    }
+
+    // ── The partial pass (decodes-before-slot-end, FR-131) ────────────────────
+
+    /// <summary>
+    /// One lean round 0 on the audio captured so far, before the slot ends: no subtract-and-retry round, no residual, no cross-cycle stage and no extra
+    /// round. The cycle's effort, CQ-AP and QSO-AP settings are read once. The input is normalised by the level of the CAPTURED samples only and
+    /// zero-filled afterwards, so the real audio enters at the level the full window gives it. The native process-global decode state (callsign table and
+    /// counters) is saved before the call and restored after it, even when it throws, so the full-window decode of the same cycle starts from the state
+    /// it would have had without this call. Nothing else is written: no cross-cycle store, no <c>lean:</c> log line, no instance field.
+    /// </summary>
+    /// <remarks>
+    /// The caller holds the decode gate (no other native decode runs between the save and the restore). The native budget bounds tier B and CQ-AP;
+    /// it does not bound tier A.
+    /// </remarks>
+    /// <param name="pcm">180 000 samples: the first <paramref name="capturedSamples"/> are audio, the rest zero.</param>
+    /// <param name="capturedSamples">How many samples are captured audio.</param>
+    /// <param name="cycleStart">UTC start of the window.</param>
+    /// <param name="currentBand">The session's current band, or <c>null</c>.</param>
+    /// <param name="budgetMs">The native wall-clock budget.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<PartialDecodeResult> DecodePartialAsync(
+        float[] pcm, int capturedSamples, DateTime cycleStart, string? currentBand, int budgetMs, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(pcm);
+        if (pcm.Length != ExpectedSampleCount)
+            throw new ArgumentException($"PCM buffer must be exactly {ExpectedSampleCount} samples. Got {pcm.Length}.", nameof(pcm));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capturedSamples);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(capturedSamples, ExpectedSampleCount);
+        ct.ThrowIfCancellationRequested();
+
+        float[] captured = pcm[..capturedSamples];
+        if (ComputeRms(captured) < SilenceRmsThreshold) return new PartialDecodeResult([], 0, Failed: false);   // the silence guard, on the captured audio
+
+        var qsoAp = _apConstraints;
+        byte[]? qsoApMycall  = qsoAp is { MycallBits.Length: >= 4, HiscallBits.Length: >= 4 } ? qsoAp.MycallBits[..4] : null;
+        byte[]? qsoApHiscall = qsoApMycall is not null ? qsoAp!.HiscallBits[..4] : null;
+        var effort = (DecoderEffort)_effort;
+        bool bothAudio = _coherentFallbackAudio == CoherentFallbackAudio.Both;
+
+        var input = new float[ExpectedSampleCount];
+        NormalisePcm(captured, PcmNormalisationTargetRms).CopyTo(input, 0);
+
+        var request = new LeanCycleParams(
+            _leanThreads, _cqApEnabled, Math.Max(0, budgetMs),
+            Rounds: false,
+            ResidualUngated: _coherentFallbackResidualUngated && bothAudio, ResidualCandidates: _coherentFallbackResidualCandidates && bothAudio,
+            NoTierB: effort == DecoderEffort.Fast, WantResidual: false, SkipFits: true,
+            Thin: LeanThin, TimeOsr: LeanTimeOsr, FreqOsr: LeanFreqOsr,
+            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall);
+
+        // Save, decode and restore on one flow; the restore runs whatever the decode did.
+        LeanCycleOutcome outcome = await Task.Run(() =>
+        {
+            var state = new byte[_interop.HashStateSize()];
+            _interop.HashStateSave(state);
+            try { return _interop.DecodeLeanCycle(input, request); }
+            finally { _interop.HashStateRestore(state); }
+        }, ct).ConfigureAwait(false);
+
+        string timeStr = cycleStart.ToString("HH:mm:ss");
+        var st = outcome.Stats;
+        if (st.Error != LeanCycleStats.Ok)
+            _logger?.LogWarning("Cycle {Time}: partial pass native error {Error} - publishing the {Count} result(s) it had written.",
+                timeStr, st.Error, outcome.Results.Length);
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var rows = new List<DecodeResult>(outcome.Results.Length);
+        for (int i = 0; i < outcome.Results.Length; i++)
+        {
+            var row = MapLeanRow(outcome.Results[i], i < outcome.Tiers.Length ? outcome.Tiers[i] : LeanTier.A, seen, timeStr, currentBand, pathOverride: null);
+            if (row is not null) rows.Add(row);
+        }
+        return new PartialDecodeResult(rows, st.TotalCpuUs / 1000.0, Failed: st.Error != LeanCycleStats.Ok);
     }
 
     /// <summary>

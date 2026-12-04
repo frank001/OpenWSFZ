@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using OpenWSFZ.Abstractions;
+using OpenWSFZ.Ft8;
 
 namespace OpenWSFZ.Daemon;
 
@@ -31,7 +33,22 @@ internal sealed record DecodePumpDependencies(
     /// pre-change pump, call for call.
     /// </summary>
     public ChannelWriter<DecodeBatch>? PskReporterChannel { get; init; }
+
+    /// <summary>
+    /// decodes-before-slot-end (FR-131): the partial pass, or <c>null</c> (the default; every existing caller): then there is no pass, no gate wait of
+    /// consequence, no filter and no <c>partial:</c> line, and the pump is the pre-change pump, call for call.
+    /// </summary>
+    public PartialPassDependencies? Partial { get; init; }
 }
+
+/// <summary>What the partial pass needs beyond the pump's own delegates.</summary>
+/// <param name="Decode">The partial pass: window audio, captured samples, cycle start, band, native budget in milliseconds.</param>
+/// <param name="CutSeconds">The configured cut, for the log line of a cycle the pass never saw.</param>
+/// <param name="UtcNow">The clock the budget is measured on.</param>
+internal sealed record PartialPassDependencies(
+    Func<float[], int, DateTime, string?, int, CancellationToken, Task<PartialDecodeResult>> Decode,
+    Func<double>                                                                             CutSeconds,
+    Func<DateTime>                                                                           UtcNow);
 
 /// <summary>
 /// The decode pump: reads completed PCM windows, decodes each, and publishes the result to every consumer.
@@ -52,10 +69,30 @@ internal sealed record DecodePumpDependencies(
 /// The services treat such a batch as <i>heard</i> (it may drive a message-driven transition, and the answerer merges it
 /// into its per-cycle snapshot) but never as a <i>cycle</i> (no retry, no CQ-repeat count). NOT the cycle-audio
 /// archive: it enqueues the window once, at batch 1, with the pass-0 count.</para>
+///
+/// <para><b>The partial pass (FR-131).</b> Before the slot ends, <see cref="RunPartialAsync"/> publishes one first-round decode of the audio so far as
+/// ordinary decodes (batch <see cref="DecodeBatch.PartialBatch"/> for the QSO services). The full-window batches then leave out, for every sink but the
+/// QSO channels, the texts already published. The two never decode at once (<see cref="DecodeGate"/>).</para>
 /// </summary>
 internal sealed class DecodePump
 {
+    private const int SampleRate = 12_000;
+    private static readonly TimeSpan SlotLength = TimeSpan.FromSeconds(15);
+
+    /// <summary>FR-131: the partial pass's native budget ends this long before the window closes. It does not bound tier A.</summary>
+    internal static readonly TimeSpan PartialBudgetMargin = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>FR-131: with less budget than this left, the pass is skipped.</summary>
+    internal static readonly TimeSpan PartialMinimumBudget = TimeSpan.FromMilliseconds(100);
+
     private readonly DecodePumpDependencies _d;
+    private readonly PartialPassLedger _ledger = new();
+
+    /// <summary>
+    /// FR-131: one native decode at a time, and one writer of the sinks. The pump holds it around the whole staged decode of a window (all batches); the
+    /// partial pass takes it only if it is free, and publishes everything before releasing it.
+    /// </summary>
+    internal SemaphoreSlim DecodeGate { get; } = new(1, 1);
 
     public DecodePump(DecodePumpDependencies dependencies) => _d = dependencies;
 
@@ -73,6 +110,7 @@ internal sealed class DecodePump
             // (design.md Decision 6 — "the true wall-clock instant the window closed"), before
             // any decode latency below is incurred.
             var windowClosedUtc = DateTime.UtcNow;
+            double gateWaitMs = 0;
             try
             {
                 // Snapshot the live frequency immediately before decoding.
@@ -104,12 +142,22 @@ internal sealed class DecodePump
                 // REMOVE-CLASSIC: every window takes the staged entry. Batch 1 is published as ever; the later batches (the lean engine's rounds, the
                 // cross-cycle stage and its extra round) go to the same sinks (panel, ALL.TXT, filter admission, external reporting and the answerer and
                 // caller as supplementary batches; not the archive), each as soon as it exists.
-                await _d.DecodeStaged(
-                    pcmWindow, cycleStart, currentBand,
-                    (batchNumber, batch) => batchNumber == 1
-                        ? PublishFirstAsync(batch, pcmWindow, cycleStart, windowClosedUtc, dialFreq)
-                        : batch.Count > 0 ? PublishSecondAsync(batch, cycleStart, dialFreq, batchNumber) : Task.CompletedTask,
-                    stoppingToken);
+                var waited = Stopwatch.StartNew();
+                await DecodeGate.WaitAsync(stoppingToken);
+                gateWaitMs = waited.Elapsed.TotalMilliseconds;
+                try
+                {
+                    await _d.DecodeStaged(
+                        pcmWindow, cycleStart, currentBand,
+                        (batchNumber, batch) => batchNumber == 1
+                            ? PublishFirstAsync(batch, pcmWindow, cycleStart, windowClosedUtc, dialFreq)
+                            : batch.Count > 0 ? PublishSecondAsync(batch, cycleStart, dialFreq, batchNumber) : Task.CompletedTask,
+                        stoppingToken);
+                }
+                finally
+                {
+                    DecodeGate.Release();
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -119,8 +167,120 @@ internal sealed class DecodePump
             {
                 _d.Logger.LogError(ex, "Decode error: {Message}", ex.Message);
             }
+            finally
+            {
+                // FR-131: one line per cycle, after its last batch (or its discard or failure).
+                if (_d.Partial is { } partial && !stoppingToken.IsCancellationRequested)
+                    _ledger.Finish(cycleStart, gateWaitMs, partial.CutSeconds(), _d.Logger);
+            }
         }
     }
+
+    // ── The partial pass (decodes-before-slot-end, FR-131) ────────────────────
+
+    /// <summary>Handles the framer's partial windows until <paramref name="windows"/> completes or the daemon stops. Never stops on a fault.</summary>
+    public async Task RunPartialAsync(IAsyncEnumerable<PartialWindow> windows, CancellationToken stoppingToken)
+    {
+        try
+        {
+            await foreach (var window in windows.WithCancellation(stoppingToken))
+                await HandlePartialAsync(window, stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // clean shutdown
+        }
+    }
+
+    /// <summary>
+    /// One partial window: the dial rule, the gate (never waited for), the budget, the pass, and its publishing, all of it before the gate is released.
+    /// Its rows are ordinary decodes for the panel, ALL.TXT, filter admission, external reporting and PSK Reporter; the QSO services get them as a
+    /// <see cref="DecodeBatch.PartialBatch"/>. Not the cycle-audio archive. A failure skips this cycle's pass and nothing else.
+    /// </summary>
+    internal async Task HandlePartialAsync(PartialWindow window, CancellationToken ct = default)
+    {
+        if (_d.Partial is not { } partial) return;
+        double cutSeconds = (double)window.CapturedSamples / SampleRate;
+
+        try
+        {
+            // The same rule as the pump's own: rows must not be labelled with a band the audio was not captured on.
+            if (window.DialFrequencyMHz != _d.CurrentDialFrequency())
+            {
+                _ledger.RecordPass(window.CycleStart, PartialPassLedger.SkippedDial, cutSeconds);
+                return;
+            }
+
+            if (!DecodeGate.Wait(0, ct))
+            {
+                _ledger.RecordPass(window.CycleStart, PartialPassLedger.SkippedBusy, cutSeconds);
+                return;
+            }
+
+            try
+            {
+                var budget = window.CycleStart + SlotLength - partial.UtcNow() - PartialBudgetMargin;
+                if (budget < PartialMinimumBudget)
+                {
+                    _ledger.RecordPass(window.CycleStart, PartialPassLedger.SkippedBudget, cutSeconds);
+                    return;
+                }
+
+                var dialFreq = window.DialFrequencyMHz ?? _d.FallbackDialFrequency();
+                var sw       = Stopwatch.StartNew();
+                var result   = await partial.Decode(
+                    window.Pcm, window.CapturedSamples, window.CycleStart, _d.DeriveBand(dialFreq), (int)budget.TotalMilliseconds, ct);
+                double wallMs = sw.Elapsed.TotalMilliseconds;
+
+                if (result.Rows.Count > 0)
+                    await PublishPartialAsync(result.Rows, window.CycleStart, dialFreq);
+
+                // Recorded after the publishing and before the gate is released, so the full window cannot miss it. If publishing failed half way, the
+                // texts are not recorded: the full window then shows them (twice is better than not at all).
+                _ledger.RecordPass(window.CycleStart, result.Failed ? PartialPassLedger.Error : PartialPassLedger.Ran, cutSeconds,
+                    wallMs, result.CpuMs, result.Rows);
+            }
+            finally
+            {
+                DecodeGate.Release();
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _d.Logger.LogWarning(ex, "Partial pass of cycle {CycleStart:HH:mm:ss} failed: {Message}", window.CycleStart, ex.Message);
+            _ledger.RecordPass(window.CycleStart, PartialPassLedger.Error, cutSeconds);
+        }
+    }
+
+    private async Task PublishPartialAsync(IReadOnlyList<DecodeResult> results, DateTime cycleStart, double dialFreq)
+    {
+        var visibleResults = _d.ApplyNoiseSuppression(results);
+
+        _ = _d.PublishToPanel(visibleResults);
+        await _d.AppendAllTxt(cycleStart, dialFreq, results);
+
+        AdmitAndBroadcastFilterState(visibleResults);
+
+        var batch = new DecodeBatch(new DateTimeOffset(cycleStart, TimeSpan.Zero), visibleResults, DecodeBatch.PartialBatch, KnownDial(dialFreq));
+        _d.AnswererChannel.TryWrite(batch);
+        _d.CallerChannel.TryWrite(batch);
+        _d.ExternalReportingChannel.TryWrite(batch);
+        _d.PskReporterChannel?.TryWrite(batch);
+    }
+
+    /// <summary>
+    /// FR-131: the rows of a full-window batch that the partial pass has not already published for this cycle. Used for the panel, ALL.TXT, filter
+    /// admission, external reporting and PSK Reporter only: the QSO services always get the batch in full. Returns <paramref name="rows"/> itself when
+    /// there is nothing to drop.
+    /// </summary>
+    private static IReadOnlyList<DecodeResult> Unpublished(IReadOnlyList<DecodeResult> rows, IReadOnlySet<string>? published)
+        => published is null || !rows.Any(r => published.Contains(r.Message))
+            ? rows
+            : rows.Where(r => !published.Contains(r.Message)).ToList();
 
     /// <summary>
     /// Publishes a cycle's single batch (flag OFF) or batch 1 (flag ON) to EVERY consumer, in the order the inline
@@ -137,9 +297,12 @@ internal sealed class DecodePump
         // QSO-controller batches below are gated. ALL.TXT (next line) always receives the
         // unfiltered `results`.
         var visibleResults = _d.ApplyNoiseSuppression(results);
+        var shown          = _d.Partial is null ? null : _ledger.NoteFullBatch(cycleStart, results);   // FR-131: what the partial pass published
+        var newResults     = Unpublished(results, shown);
+        var newVisible     = Unpublished(visibleResults, shown);
 
-        _ = _d.PublishToPanel(visibleResults); // fire-and-forget: do not await WebSocket delivery
-        await _d.AppendAllTxt(cycleStart, dialFreq, results); // unfiltered — ALL.TXT unaffected
+        _ = _d.PublishToPanel(newVisible); // fire-and-forget: do not await WebSocket delivery
+        await _d.AppendAllTxt(cycleStart, dialFreq, newResults); // unfiltered by noise suppression — ALL.TXT unaffected
 
         // cycle-audio-archive: non-blocking enqueue; the archive's own dedicated writer
         // task performs all file I/O (design.md Decision 2 — the pump must never await
@@ -148,16 +311,17 @@ internal sealed class DecodePump
         // not what decode-noise-suppression hides from the UI. Runs ONCE per cycle, here (P-6).
         _d.EnqueueArchive(pcmWindow, cycleStart, windowClosedUtc, results.Count, dialFreq);
 
-        AdmitAndBroadcastFilterState(visibleResults);
+        AdmitAndBroadcastFilterState(newVisible);
 
         // Fan-out to both QSO controller channels (non-blocking; DropOldest when full).
         // QsoControllerRouter activates only one service at a time via IsActive flags;
         // the inactive service's HandleIdleAsync is a no-op, so the extra batches are cheap.
         var batch = new DecodeBatch(new DateTimeOffset(cycleStart, TimeSpan.Zero), visibleResults, DialFrequencyMHz: KnownDial(dialFreq));
+        var reported = ReferenceEquals(newVisible, visibleResults) ? batch : batch with { Results = newVisible };
         _d.AnswererChannel.TryWrite(batch);
         _d.CallerChannel.TryWrite(batch);
-        _d.ExternalReportingChannel.TryWrite(batch);
-        _d.PskReporterChannel?.TryWrite(batch);
+        _d.ExternalReportingChannel.TryWrite(reported);
+        _d.PskReporterChannel?.TryWrite(reported);
     }
 
     /// <summary>psk-reporter-upload (#262): the dial frequency a batch carries, or <c>null</c> when the pump had none (a 0 fallback).</summary>
@@ -173,17 +337,21 @@ internal sealed class DecodePump
         IReadOnlyList<DecodeResult> results, DateTime cycleStart, double dialFreq, int batchNumber = 2)
     {
         var visibleResults = _d.ApplyNoiseSuppression(results);
+        var shown          = _d.Partial is null ? null : _ledger.NoteFullBatch(cycleStart, results);
+        var newResults     = Unpublished(results, shown);
+        var newVisible     = Unpublished(visibleResults, shown);
 
-        _ = _d.PublishToPanel(visibleResults);
-        await _d.AppendAllTxt(cycleStart, dialFreq, results);
+        _ = _d.PublishToPanel(newVisible);
+        await _d.AppendAllTxt(cycleStart, dialFreq, newResults);
 
-        AdmitAndBroadcastFilterState(visibleResults);
+        AdmitAndBroadcastFilterState(newVisible);
 
         var batch = new DecodeBatch(new DateTimeOffset(cycleStart, TimeSpan.Zero), visibleResults, batchNumber, KnownDial(dialFreq));
+        var reported = ReferenceEquals(newVisible, visibleResults) ? batch : batch with { Results = newVisible };
         _d.AnswererChannel.TryWrite(batch);
         _d.CallerChannel.TryWrite(batch);
-        _d.ExternalReportingChannel.TryWrite(batch);
-        _d.PskReporterChannel?.TryWrite(batch);
+        _d.ExternalReportingChannel.TryWrite(reported);
+        _d.PskReporterChannel?.TryWrite(reported);
     }
 
     /// <summary>

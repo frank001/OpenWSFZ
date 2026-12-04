@@ -1,0 +1,28 @@
+cycles per arm: {'off': 400, '12': 400, '13': 400, '14': 400}
+full-window rows (off arm): 14524, per cycle median 36, min 20, max 51; batch 1: 9354 (64.4 %)
+
+cut 12 s: identical full output 400 of 400 cycles
+  share of full-window rows already shown: 61.7 % (8961 of 14524)
+  share of batch 1 (first round) rows already shown: 94.9 % (8880 of 9354); later-batch rows shown early: 81 of 5170
+  partial-only rows: 16 = 0.11 per 100 full-window rows
+  partial wall ms: median 154, P90 174, max 209; cpu ms median 1047; failed 0
+  full decode wall ms: median 876 (off arm 893); abandoned 0 (off 0)
+
+cut 13 s: identical full output 400 of 400 cycles
+  share of full-window rows already shown: 64.3 % (9334 of 14524)
+  share of batch 1 (first round) rows already shown: 99.1 % (9267 of 9354); later-batch rows shown early: 67 of 5170
+  partial-only rows: 14 = 0.10 per 100 full-window rows
+  partial wall ms: median 158, P90 176, max 211; cpu ms median 1250; failed 0
+  full decode wall ms: median 877 (off arm 893); abandoned 0 (off 0)
+
+cut 14 s: identical full output 400 of 400 cycles
+  share of full-window rows already shown: 64.4 % (9354 of 14524)
+  share of batch 1 (first round) rows already shown: 99.8 % (9339 of 9354); later-batch rows shown early: 15 of 5170
+  partial-only rows: 6 = 0.04 per 100 full-window rows
+  partial wall ms: median 156, P90 170, max 205; cpu ms median 1297; failed 0
+  full decode wall ms: median 874 (off arm 893); abandoned 0 (off 0)
+
+by density (full-window rows per cycle), cut 13 s:
+   20-29  cycles  52  share 70.8 %  batch-1 share 99.2 %
+   30-39  cycles 231  share 65.4 %  batch-1 share 99.1 %
+   40-+   cycles 117  share 60.7 %  batch-1 share 99.1 %

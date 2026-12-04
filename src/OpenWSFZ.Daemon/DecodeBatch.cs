@@ -22,4 +22,20 @@ public sealed record DecodeBatch(
     DateTimeOffset              CycleStart,
     IReadOnlyList<DecodeResult> Results,
     int                         BatchNumber = 1,
-    double?                     DialFrequencyMHz = null);
+    double?                     DialFrequencyMHz = null)
+{
+    /// <summary>
+    /// decodes-before-slot-end (FR-131): the batch number of the rows the partial pass decoded before the slot ended. NOT a cycle and NOT a late batch:
+    /// the QSO services hear it (external-reply snapshot, caller responder record) and never act on it. Test it before any <c>&gt; 1</c> dispatch.
+    /// </summary>
+    public const int PartialBatch = 0;
+
+    /// <summary>True for the partial pass's batch (<see cref="PartialBatch"/>).</summary>
+    public bool IsPartial => BatchNumber == PartialBatch;
+
+    /// <summary>
+    /// decodes-before-slot-end (FR-132): this batch is a service's own wake-up for an armed reply (a click, or the queued reply's timer), not a decode.
+    /// It does nothing when nothing is queued, and it is not subject to the "batch from before our transmission" rule.
+    /// </summary>
+    internal bool IsReplyWakeUp { get; init; }
+}

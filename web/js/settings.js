@@ -161,6 +161,9 @@ const decoderEffort  = /** @type {HTMLSelectElement} */ (document.getElementById
 const decoderThreads = /** @type {HTMLInputElement}  */ (document.getElementById('decoder-threads'));
 const decoderThreadsHost = /** @type {HTMLElement}    */ (document.getElementById('decoder-threads-host'));
 const decoderThreadsAuto = /** @type {HTMLElement}    */ (document.getElementById('decoder-threads-auto'));
+// decodes-before-slot-end (FR-131): the partial pass switch and its cut (decoder.partialPassEnabled, decoder.partialPassAtSeconds).
+const decoderPartial   = /** @type {HTMLInputElement} */ (document.getElementById('decoder-partial'));
+const decoderPartialAt = /** @type {HTMLInputElement} */ (document.getElementById('decoder-partial-at'));
 /**
  * True while the thread field is automatic: set on load (absent or 0 stored) and by "Reset to defaults"; cleared the moment the operator types or steps
  * the field (the 'input' event, which a programmatic .value assignment does not fire). Automatic posts 0, so a save never freezes the auto value.
@@ -444,6 +447,8 @@ function snapshotForm() {
       osdNhardMax:      decoderNhard.value,
       effort:  decoderEffort.value,
       threads: (_decoderThreadsAuto ? 'auto:' : 'set:') + decoderThreads.value,
+      partialPassEnabled:   decoderPartial.checked,
+      partialPassAtSeconds: decoderPartialAt.value,
     },
     // decode-noise-suppression: include both suppression controls in dirty-state snapshot.
     // suppressUnknownRegion uses the tri-state _suppressUnknownRegionRaw (not the checkbox's
@@ -1007,6 +1012,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     decoderK.value     = String(dec.kMinScorePass2   ?? 10);
     decoderCorr.value  = String(dec.osdCorrThreshold ?? 0.10);
     decoderNhard.value = String(dec.osdNhardMax      ?? 24);
+    decoderPartial.checked = dec.partialPassEnabled   ?? true;
+    decoderPartialAt.value = String(dec.partialPassAtSeconds ?? 13);
     // Effort / threads: an absent key shows the code default; an unknown stored word shows the default too and is not rewritten until the operator changes it.
     _decoderEffortLoadedRaw = typeof dec.effort === 'string' ? dec.effort : null;
     _decoderEffortShown = decoderEffortShown(_decoderEffortLoadedRaw);
@@ -1269,6 +1276,8 @@ decoderReset.addEventListener('click', () => {
   decoderK.value     = '10';
   decoderCorr.value  = '0.10';
   decoderNhard.value = '24';
+  decoderPartial.checked = true;
+  decoderPartialAt.value = '13';
   decoderEffort.value  = 'normal';
   _decoderThreadsAuto = true;   // back to automatic, not to a number
   decoderThreads.value = String(decoderThreadsLoaded(0, _hostProcessorCount).value);
@@ -1544,6 +1553,8 @@ saveBtn.addEventListener('click', async () => {
       // Effort: an unchanged select sends the stored word back as it was (an unknown word is kept), a changed one sends the new choice.
       effort:  decoderChoicePayload(decoderEffort.value, _decoderEffortShown, _decoderEffortLoadedRaw),
       threads: decoderThreadsPayload(decoderThreads.value, _decoderThreadsAuto),
+      partialPassEnabled:   decoderPartial.checked,
+      partialPassAtSeconds: Number.parseFloat(decoderPartialAt.value) || 13,
     };
 
     // Collect decode-noise-suppression config (decode-noise-suppression, design.md Decision 3).

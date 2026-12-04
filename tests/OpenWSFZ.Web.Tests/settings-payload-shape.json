@@ -61,7 +61,9 @@
       "osdCorrThreshold",
       "osdNhardMax",
       "effort",
-      "threads"
+      "threads",
+      "partialPassEnabled",
+      "partialPassAtSeconds"
     ],
     "decodeNoiseSuppression": [
       "suppressUnknownRegion",

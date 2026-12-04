@@ -1072,6 +1072,12 @@ function updateResendButton() {
   txResendBtnEl.title       = s.title;
 }
 
+/** FR-132: a row reply replaces an armed Resend last on the daemon, so the button must stop announcing it. */
+function clearArmedResend() {
+  resendArmedForMs = null;
+  updateResendButton();
+}
+
 txResendBtnEl?.addEventListener('click', async () => {
   txResendBtnEl.disabled = true;
   try {
@@ -1179,6 +1185,7 @@ function handleDecodes(results) {
         try {
           const status = await postTxSelectResponder(
             responderCallsign, r.freqHz, responseCycleStartUtc);
+          clearArmedResend();
           renderTxPanel(
             status.state             ?? currentTxState,
             status.partner           ?? currentTxPartner,
@@ -1288,6 +1295,7 @@ function handleDecodes(results) {
         }
 
       } finally {
+        clearArmedResend();   // engage-decode aborts first on the server, which cancels an armed resend
         engageInFlight = false;
       }
     });
