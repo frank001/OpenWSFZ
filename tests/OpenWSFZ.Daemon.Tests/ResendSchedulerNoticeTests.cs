@@ -34,6 +34,22 @@ public sealed class ResendSchedulerNoticeTests
         _changes.Should().Be(2);
     }
 
+    [Fact(DisplayName = "FR-130: an armed resend replaced by a row reply (FR-132) is reported once; with nothing armed it is not")]
+    public void CancelArmed_IsReported()
+    {
+        var scheduler = Scheduler(new TaskCompletionSource().Task);
+
+        scheduler.CancelArmed();
+        _changes.Should().Be(0);
+
+        scheduler.Arm(ownPhaseIsA: true, _ => Task.CompletedTask, NullLogger.Instance);
+        scheduler.CancelArmed();
+        scheduler.CancelArmed();
+
+        _changes.Should().Be(2, "one for arming, one for the cancel");
+        scheduler.ArmedSlot.Should().BeNull();
+    }
+
     [Fact(DisplayName = "FR-130: a resend that fires is reported before it transmits")]
     public async Task Fire_IsReportedFirst()
     {

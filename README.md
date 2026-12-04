@@ -164,6 +164,12 @@ the correction in issue [#215](https://github.com/frank001/OpenWSFZ/issues/215).
   `earlyDecodeCutSeconds`) and the Settings page's engine select and early-decode controls no longer exist.
   A config file that still holds them starts normally: the keys are ignored, one start-up line names them,
   and the next save writes none of them. The only way back to the classic decoder is an older build.
+- **Decodes before the slot ends (v1.7)** — at 13 s of audio one extra first-round decode shows rows about 2 s
+  before the slot ends. They are ordinary decodes (panel, `ALL.TXT`, UDP, PSK Reporter); the full decode at the end
+  of the slot is unchanged and does not repeat them. A clicked row's reply is queued for your next transmit window,
+  and the latest click wins. Settings: `decoder.partialPassEnabled` (default `true`) and
+  `decoder.partialPassAtSeconds` (default `13.0`, range 12.0 to 14.5), also on the Settings page under Advanced
+  Decoder Settings.
 - **Self-healing audio capture** — capture health is watched by the daemon itself (no browser needed);
   a device whose Windows endpoint ID changed after a replug is re-resolved by its friendly name, and
   automatic restarts back off but never stop. `GET /api/v1/status` reports `dataFlowing`,

@@ -344,14 +344,14 @@ var allTxtWriter = new AllTxtWriter(configStore, loggerFactory.CreateLogger<AllT
 //   avoids the fallback-to-UtcNow bug (D-TX-UI-004).  The decode pump fan-outs to both channels;
 //   QsoControllerRouter activates the appropriate service via IsActive flags.
 // late-batches-in-qso (D1): up to 3 batches per cycle reach each QSO service, so the capacity is 8, not 2 (see LateBatch).
-// COH-FALLBACK step 4 (R14), REMOVE-CLASSIC: a cycle can deliver a 4th batch (the lean engine's XC round), so the capacity in force is 4 x 2 + 2 = 10, always.
+// COH-FALLBACK step 4 (R14), REMOVE-CLASSIC: the larger capacity is always in force: 7 batches per cycle (the partial pass's batch included) x 2 + 2 = 16.
 // It used to follow decoder.coherentFallbackEnabled, which is true under the lean engine with the default config; the setting is gone, so the answer is a constant
 // (see LateBatch.CreateQsoQueue). DropOldest and the single writer are unchanged.
 var qsoAnswererChannel = LateBatch.CreateQsoQueue(() => true);
 var qsoCallerChannel   = LateBatch.CreateQsoQueue(() => true);
 
-// Channel 3d (psk-reporter-upload, #262): decode pump → PskReporterService. ALL SIX batches of a cycle must reach it, so it gets the
-// sizing rule of the QSO queues (14 with the coherent fallback on, 8 off, DropOldest) and NOT the capacity-2 channel above, which
+// Channel 3d (psk-reporter-upload, #262): decode pump → PskReporterService. ALL the batches of a cycle must reach it, so it gets the
+// sizing rule of the QSO queues (16 with the coherent fallback on, 8 off, DropOldest) and NOT the capacity-2 channel above, which
 // would drop batch 1 under the batches that follow it. Reuses QsoBatchQueue (Reader/Writer, trimming writer); separate instance.
 var pskReporterChannel = LateBatch.CreateQsoQueue(() => true);   // R14, REMOVE-CLASSIC: a constant, as the two QSO queues above
 
@@ -367,6 +367,14 @@ var externalReportingChannel = Channel.CreateBounded<DecodeBatch>(new BoundedCha
 });
 
 var framerOutput = Channel.CreateBounded<(float[] Pcm, DateTime CycleStart, double? DialFrequencyMHz)>(new BoundedChannelOptions(2)
+{
+    FullMode     = BoundedChannelFullMode.DropOldest,
+    SingleWriter = true,
+    SingleReader = true,
+});
+
+// decodes-before-slot-end (FR-131): the framer's partial windows. One slot, newest wins: a partial window that could not be taken in time is worthless.
+var partialOutput = Channel.CreateBounded<PartialWindow>(new BoundedChannelOptions(1)
 {
     FullMode     = BoundedChannelFullMode.DropOldest,
     SingleWriter = true,
@@ -390,7 +398,14 @@ var pipeline = PipelineController.Create(
         dataFlowMonitor.Reset();
         spectrumAnalyser.Reset();
     },
-    logger: startupLogger);
+    logger: startupLogger,
+    partialOutput: partialOutput.Writer,
+    // FR-131: read once per window, where the framer snapshots the dial frequency.
+    partialPassProvider: () =>
+    {
+        var decoder = configStore.Current.Decoder ?? new DecoderConfig();
+        return (decoder.PartialPassEnabled, decoder.PartialPassAtSeconds);
+    });
 
 // capture-device-reresolution #187: the one place all three automatic capture-start paths
 // (startup, CaptureFailed, watchdog — the latter two registered just below) converge — see
@@ -910,7 +925,13 @@ app.Lifetime.ApplicationStarted.Register(() =>
         Logger:                   startupLogger)
     {
         PskReporterChannel = pskReporterChannel.Writer,
+        // FR-131: the partial pass shares the pump's sinks and its decode gate.
+        Partial = new PartialPassDependencies(
+            Decode:     (pcm, captured, cycleStart, band, budgetMs, ct) => ft8Decoder.DecodePartialAsync(pcm, captured, cycleStart, band, budgetMs, ct),
+            CutSeconds: () => DecoderConfig.ClampPartialPassAtSeconds((configStore.Current.Decoder ?? new DecoderConfig()).PartialPassAtSeconds),
+            UtcNow:     () => clock.UtcNow),
     });
+    _ = Task.Run(() => decodePump.RunPartialAsync(partialOutput.Reader.ReadAllAsync(stoppingToken), stoppingToken));
     _ = Task.Run(() => decodePump.RunAsync(
         framerOutput.Reader.ReadAllAsync(stoppingToken),
         stoppingToken));
@@ -1018,6 +1039,7 @@ app.Lifetime.ApplicationStopping.Register(() =>
                 await captureManager.DisposeAsync();
             }).GetAwaiter().GetResult();
         framerOutput.Writer.TryComplete();
+        partialOutput.Writer.TryComplete();
 
         // f-005-hash-table-saturation-diagnostic (D2): read the session's final native
         // hash-table reject count once at graceful shutdown and log it, so table
