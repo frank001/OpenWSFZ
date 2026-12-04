@@ -342,6 +342,21 @@ public static class WebApp
         notifierStore.OnSaved += stateNotifier.ConfigSaved;
         app.Lifetime.ApplicationStopping.Register(() => notifierStore.OnSaved -= stateNotifier.ConfigSaved);
 
+        // Every TX action tells the pages, whatever its outcome: the controller may not publish for a
+        // whole slot, the configuration may not change, and a refused engage can already have aborted a QSO.
+        app.Use(async (ctx, next) =>
+        {
+            try
+            {
+                await next(ctx);
+            }
+            finally
+            {
+                if (HttpMethods.IsPost(ctx.Request.Method) && ctx.Request.Path.StartsWithSegments("/api/v1/tx"))
+                    stateNotifier.Changed();
+            }
+        });
+
         // ── REST Endpoints ────────────────────────────────────────────────────
 
         // capture-device-reresolution #187 (FR-072): shared by all three DaemonStatus construction
@@ -1466,7 +1481,6 @@ public static class WebApp
             var result = qsoController is null
                 ? new QsoResendResult(false, "nothing-to-resend")
                 : await qsoController.ResendLastAsync(ct);
-            if (result.Accepted) stateNotifier.Changed();
             return result.Accepted
                 ? Results.Json(
                     new ResendLastResponse(result.Message, result.ArmedForUtc?.UtcDateTime.ToString("O"), null),
@@ -1481,7 +1495,6 @@ public static class WebApp
         {
             if (qsoController is not null)
                 await qsoController.AbortAsync(ct);
-            stateNotifier.Changed();
 
             // D-TX-UI-001: disarm after abort. Idempotent with the save in
             // SafeAbortToIdleAsync — both write the same value; no conflict.
@@ -1511,7 +1524,6 @@ public static class WebApp
                 return Results.Problem("TX controller not available.", statusCode: 503);
 
             await qsoController.GracefulStopAsync(ct);
-            stateNotifier.Changed();
 
             var state               = qsoController.State;
             var partner             = qsoController.Partner;
@@ -1560,7 +1572,6 @@ public static class WebApp
             }
 
             await qsoController.AnswerCqAsync(req.Callsign, req.FrequencyHz, cqCycleStart, ct);
-            stateNotifier.Changed();
 
             var txState             = qsoController.State;
             var txPartner           = qsoController.Partner;
@@ -1901,7 +1912,6 @@ public static class WebApp
                     store.Current with { Tx = currentTx with { AutoAnswer = true } }, ct);
             }
 
-            stateNotifier.Changed();
             var newState            = qsoController.State;
             var newPartner          = qsoController.Partner;
             var callerPartnerSelect = store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First";
@@ -2037,7 +2047,6 @@ public static class WebApp
             await adifLogSvc.AppendQsoAsync(record);
             recentQsos?.RecordLogged(record.PartnerCallsign, recordBand);
             await WebSocketHub.BroadcastQsoLogged(scope, req.Callsign, req.StartUtc);
-            stateNotifier.Changed();
 
             // Update retained fields in config for any field whose retain flag is set.
             var currentTxForRetain = store.Current.Tx ?? new TxConfig();

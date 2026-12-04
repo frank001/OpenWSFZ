@@ -139,6 +139,15 @@ public sealed class StateNoticeTests : IAsyncLifetime
         (await FramesUntilAsync("stateChanged")).Should().NotBeEmpty();
     }
 
+    [Fact(DisplayName = "FR-130: a TX action tells the pages even when it is refused or changes no configuration")]
+    public async Task TxActionWithoutConfigChange_ReachesTheOtherPage()
+    {
+        var response = await _http.PostAsJsonAsync("/api/v1/tx/engage-decode", new { });
+        response.IsSuccessStatusCode.Should().BeFalse();
+
+        (await FramesUntilAsync("stateChanged")).Select(TypeOf).Should().Equal("stateChanged");
+    }
+
     [Fact(DisplayName = "FR-130: a configuration save, the lists and the caller partner selection reach the other page")]
     public async Task ConfigListsAndPartnerSelect_ReachTheOtherPage()
     {
