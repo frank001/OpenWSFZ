@@ -30,6 +30,8 @@ internal sealed class TestKeyingQsoController : IQsoController
 
     public Task<QsoResendResult> ResendLastAsync(CancellationToken ct = default) => Task.FromResult(ResendResult);
 
+    public DateTimeOffset? ResendArmedUtc { get; set; }
+
     public Task GracefulStopAsync(CancellationToken ct = default) => Task.CompletedTask;
 
     public Task AnswerCqAsync(

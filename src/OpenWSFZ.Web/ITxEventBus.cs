@@ -53,6 +53,12 @@ public interface ITxEventBus
     /// </summary>
     void PublishQsoResent(string partner, string message, DateTimeOffset completedAtUtc, bool logged) { }
 
+    /// <summary>
+    /// Publishes the content-free <c>stateChanged</c> notice (FR-130), for changes the daemon makes by itself
+    /// that no other frame carries (an armed Resend last that is cancelled or fires). Default: nothing.
+    /// </summary>
+    void PublishStateChanged() { }
+
     void PublishQsoReview(
         OpenWSFZ.Abstractions.QsoRecord record,
         string retainedTxPower,
