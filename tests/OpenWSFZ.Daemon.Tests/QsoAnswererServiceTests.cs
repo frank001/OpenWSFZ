@@ -91,9 +91,8 @@ public sealed class QsoAnswererServiceTests : IAsyncLifetime
         // (second = 0 → 0 s into the window) so TransmitAsync's window-boundary truncation
         // (Ft8TimeHelper.ClampSampleCountToWindowBoundary) always sees a full 15 s remaining
         // and never truncates the shared SUT's transmissions.
-        // Tests that determine phase from the real clock (D-TX-UI-007 wakeup tests)
-        // use DateTimeOffset.UtcNow directly inside AnswerCqAsync — they are not
-        // affected by this override.
+        // The D-TX-UI-007 wakeup tests take their phase from this clock too: arming a reply
+        // computes the current slot from the service's TimeProvider (FR-132, design C2).
         var earlyInWindow = new FakeTimeProvider(
             new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)); // :00 = A-phase, 0 s in
         _recordingLogger = new RecordingLogger<QsoAnswererService>();
@@ -1137,86 +1136,39 @@ public sealed class QsoAnswererServiceTests : IAsyncLifetime
         await racyPtt.DisposeAsync();
     }
 
-    // ── D-008: watchdog fires before retry count exhaustion ──────────────────
+    // ── D-008: a retry does not reset the watchdog ───────────────────────────
 
-    [Fact(DisplayName = "D-008: Watchdog fires before retry count is exhausted when partner goes silent")]
-    public async Task Watchdog_FiresBeforeRetryExhaustion_WhenPartnerSilent()
+    [Fact(DisplayName = "D-008: A retry does not reset the watchdog, and the watchdog ends a silent QSO however many retries remain")]
+    public async Task Watchdog_NotResetByRetries_AndEndsSilentQso()
     {
-        // Arrange: very short watchdog so the test does not wait 60 s.
-        // RetryCount=100 — if D-008 is present, retries reset the watchdog on every cycle
-        // and Idle is never reached as long as the channel keeps being fed.
-        // If D-008 is fixed, the watchdog fires independently at ~300 ms.
-        var watchdogDuration = TimeSpan.FromMilliseconds(300);
+        // The old version of this test raced a real 300 ms timer against a 1.5 s poll deadline while a
+        // feeder flooded the channel every 10 ms: on a loaded runner Idle arrived after the deadline
+        // ("Expected Idle but was Idle after 1.5s"). The watchdog is a CancellationTokenSource armed with
+        // CancelAfter (a real timer, no clock seam), so the timing is not asserted at all. The two
+        // facts the D-008 bug broke are asserted directly:
+        //   1. D-008 = RetryOrAbortAsync called ResetWatchdog, which REPLACES _txCts with a fresh
+        //      source and so restarts the countdown on every retry. A retry that leaves the very same
+        //      source in place cannot have reset it.
+        //   2. The watchdog "firing" is that source being cancelled: do it by hand (what the timer
+        //      does) and the service must end the QSO although RetryCount is 100, far from exhausted.
+        await using var rig = await AnswererRig.CreateAsync(retryCount: 100);
+        await rig.ReachWaitReportAsync();
+        var armed = rig.TxCts;
 
-        var ptt = Substitute.For<IPttController>();
-        ptt.KeyDownAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
-        ptt.KeyUpAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        // Non-CQ noise: not the partner, not us, so every non-skipped batch is a retry. (A CQ would be
+        // answered again once the service is Idle.) Feed until three retries have happened.
+        var cycle = 2;
+        while (rig.RetryCount < 3 && cycle < 40)
+            await rig.Batch1Async(cycle++, QsoRigBase.Make("Q2NOISE Q3NOISE -10"));
 
-        var store = Substitute.For<IConfigStore>();
-        store.Current.Returns(new AppConfig() with
-        {
-            Tx = new TxConfig
-            {
-                AutoAnswer      = true,
-                Callsign        = OurCallsign,
-                Grid            = OurGrid,
-                RetryCount      = 100,   // enormous — watchdog must fire long before this
-                WatchdogMinutes = 4,     // overridden by watchdogDuration below
-            }
-        });
+        rig.RetryCount.Should().BeGreaterThanOrEqualTo(3, "the retries ran");
+        rig.Sut.State.Should().Be(QsoState.WaitReport, "the QSO is still alive: the watchdog has not fired");
+        rig.TxCts.Should().BeSameAs(armed, "a retry must not replace the watchdog source (the D-008 bug did, by calling ResetWatchdog)");
 
-        var adifLog = new AdifLogWriter(store, NullLogger<AdifLogWriter>.Instance);
-        var channel = ObservedDecodeChannel.Create();
+        armed.Cancel();   // the watchdog fires
 
-        var sut = new QsoAnswererService(channel.Reader, store, ptt, new TxEventBus(),
-                      adifLog, new AudioOffsetEventBus(),
-                      NullLogger<QsoAnswererService>.Instance,
-                      watchdogDurationOverride: watchdogDuration);
-
-        using var stopCts = new CancellationTokenSource();
-        await sut.StartAsync(stopCts.Token);
-
-        // Trigger CQ answer → WaitReport.
-        channel.Writer.TryWrite(new DecodeBatch(DateTimeOffset.UtcNow,
-            [new DecodeResult("12:00:00", -5, 0.1, AudioFreqHz, $"CQ {PartnerCall} {PartnerGrid}")]));
-        await Poll.WaitForEqualAsync(() => sut.State, QsoState.WaitReport, timeout: TimeSpan.FromSeconds(3));
-
-        // Feed non-CQ noise continuously so retries keep cycling without pause.
-        // IMPORTANT: must NOT be a CQ — when the watchdog fires and the service returns to
-        // Idle, a queued CQ would cause HandleIdleAsync to immediately answer it and re-enter
-        // TxAnswer, making Idle invisible to the 10 ms polling loop regardless of wait timeout.
-        // "Q2NOISE Q3NOISE -10" is an FT8 exchange message: TryParseCq returns false → Idle
-        // is stable; TryParseMessage returns a non-partner/non-us decode → retry fires. ✓
-        //
-        // With the D-008 fix:  watchdog fires at ~300 ms → service reaches Idle and stays there.
-        // With the D-008 bug:  every retry resets the watchdog; Idle is never reached while the
-        //                      feeder runs → WaitForStateAsync times out.
-        using var feedCts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        var feedTask = Task.Run(async () =>
-        {
-            while (!feedCts.IsCancellationRequested)
-            {
-                channel.Writer.TryWrite(new DecodeBatch(DateTimeOffset.UtcNow,
-                    [new DecodeResult("12:00:00", -5, 0.1, AudioFreqHz, "Q2NOISE Q3NOISE -10")]));
-                try   { await Task.Delay(10, feedCts.Token); }
-                catch (OperationCanceledException) { break; }
-            }
-        });
-
-        // Deadline distinguishes the two paths (1 500 ms < 2 000 ms feeder window).
-        // Fixed:  watchdog fires → Idle reached and stays Idle (non-CQ noise) → poll catches it.
-        // Buggy:  every retry resets the watchdog; Idle is never reached while feeder runs (2 s) →
-        //         TimeoutException at 1 500 ms (safely below the 2 000 ms feeder window).
-        // WaitForStateAsync throws on timeout, so reaching the next line is the assertion.
-        await Poll.WaitForEqualAsync(() => sut.State, QsoState.Idle, timeout: TimeSpan.FromMilliseconds(1500));
-
-        // Cancel the feeder after confirming Idle.
-        feedCts.Cancel();
-        await feedTask;
-
-        await stopCts.CancelAsync();
-        await sut.StopAsync(CancellationToken.None);
-        await ptt.DisposeAsync();
+        await Poll.WaitForEqualAsync(() => rig.Sut.State, QsoState.Idle, timeout: TimeSpan.FromSeconds(10));   // a bound for a hang, not a timing assertion
+        rig.RetryCount.Should().BeLessThan(100, "the watchdog ended the QSO, not retry exhaustion");
     }
 
     // ── GUI polish batch item 2: retry TX-colour under-report ────────────────
@@ -1796,15 +1748,9 @@ public sealed class QsoAnswererServiceTests : IAsyncLifetime
     [Fact(DisplayName = "D-TX-UI-007: wakeup batch fires TX in the current cycle window (no main-channel batch needed)")]
     public async Task HandleIdle_PendingTarget_Wakeup_FiresInCurrentCycle()
     {
-        // Determine the current FT8 cycle phase at test time.
-        // Set the pending phase to MATCH so the wakeup (which carries the current phase) fires TX.
-        //
-        // Phase-boundary caveat: if the test thread is pre-empted for ~100 ms between computing
-        // nowIsAPhase and AnswerCqAsync writing the wakeup, a 15-second cycle boundary may cross,
-        // making the wakeup carry the FOLLOWING phase and causing this test to time out.  The
-        // probability is ≈ 0.67 % per run (100 ms / 15 000 ms).  If this test becomes flaky,
-        // add a short delay after the phase sample to step clear of the boundary.
-        bool nowIsAPhase = (DateTimeOffset.UtcNow.Second / 15 * 15) % 30 == 0;
+        // The current phase is the SUT's fake clock's (:00, A phase): arming computes the current slot from the service's TimeProvider
+        // (FR-132, design C2). Set the pending phase to MATCH so the wakeup (which carries the current phase) fires TX.
+        const bool nowIsAPhase = true;
 
         // CQ is at the OPPOSITE phase so that AnswerCqAsync sets pendingIsAPhase = nowIsAPhase.
         var cqCycleStart = nowIsAPhase
@@ -1821,7 +1767,8 @@ public sealed class QsoAnswererServiceTests : IAsyncLifetime
     public async Task HandleIdle_PendingTarget_Wakeup_SkipsWrongPhase()
     {
         // Pending phase = OPPOSITE of current phase → wakeup is wrong phase → skips.
-        bool nowIsAPhase = (DateTimeOffset.UtcNow.Second / 15 * 15) % 30 == 0;
+        // The current phase is the SUT's fake clock's (:00, A phase), as in the test above.
+        const bool nowIsAPhase = true;
         // CQ is at the SAME phase as now → answer = opposite = !nowIsAPhase.
         var cqCycleStart = nowIsAPhase
             ? new DateTimeOffset(2026, 6, 22, 17, 30, 0,  TimeSpan.Zero) // A-phase CQ → B-phase answer

@@ -323,6 +323,40 @@ public static class WebApp
         var configApiLogger = app.Services.GetRequiredService<ILoggerFactory>()
                                           .CreateLogger("OpenWSFZ.Web.ConfigApi");
 
+        // ── State notices (FR-130) ────────────────────────────────────────────
+        // Every configuration change passes through the store, so one subscription covers them all,
+        // including the saves the daemon makes by itself.
+        var notifierStore  = app.Services.GetRequiredService<IConfigStore>();
+        var stateNotifier  = new StateNotifier(
+            scope,
+            notifierStore.Current,
+            () => WebSocketHub.BuildStatusMessage(
+                notifierStore, captureHealthMonitor, catState, shimVersion,
+                hashTableRejectCountProvider?.Invoke() ?? 0,
+                cycleArchiveDroppedCyclesProvider?.Invoke() ?? 0,
+                captureLossProvider?.Invoke() ?? default,
+                dataFlowMonitor?.LastChunkAgeMs,
+                captureRecoveryState,
+                notifierStore.Current.AudioDeviceId is not null && notifierStore.Current.DecodingEnabled),
+            app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("OpenWSFZ.Web.StateNotifier"));
+        notifierStore.OnSaved += stateNotifier.ConfigSaved;
+        app.Lifetime.ApplicationStopping.Register(() => notifierStore.OnSaved -= stateNotifier.ConfigSaved);
+
+        // Every TX action tells the pages, whatever its outcome: the controller may not publish for a
+        // whole slot, the configuration may not change, and a refused engage can already have aborted a QSO.
+        app.Use(async (ctx, next) =>
+        {
+            try
+            {
+                await next(ctx);
+            }
+            finally
+            {
+                if (HttpMethods.IsPost(ctx.Request.Method) && ctx.Request.Path.StartsWithSegments("/api/v1/tx"))
+                    stateNotifier.Changed();
+            }
+        });
+
         // ── REST Endpoints ────────────────────────────────────────────────────
 
         // capture-device-reresolution #187 (FR-072): shared by all three DaemonStatus construction
@@ -879,6 +913,7 @@ public static class WebApp
                 return Results.BadRequest("Missing or empty request body.");
 
             await freqStore.SaveAsync(entries, ct);
+            stateNotifier.Changed();
             return TypedResults.Ok(freqStore.Entries.ToList());
         });
 
@@ -907,6 +942,7 @@ public static class WebApp
                 return Results.BadRequest("Missing or empty request body.");
 
             await pmStore.SaveAsync(entries, ct);
+            stateNotifier.Changed();
             return TypedResults.Ok(pmStore.Entries.ToList());
         });
 
@@ -970,6 +1006,7 @@ public static class WebApp
             try
             {
                 await regionStore.SaveAsync(converted, ct);
+                stateNotifier.Changed();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -1404,7 +1441,9 @@ public static class WebApp
             var callerPartnerSelect  = store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First";
             var keying               = qsoController?.Keying ?? false;
             var lastTxMessage        = qsoController?.LastTxMessage;
-            return TypedResults.Ok(new TxStatusResponse(state.ToString(), partner, autoAnswerEnabled, role, callerPartnerSelect, keying, lastTxMessage));
+            var resendArmedFor       = qsoController?.ResendArmedUtc?.UtcDateTime.ToString("O");
+            return TypedResults.Ok(new TxStatusResponse(
+                state.ToString(), partner, autoAnswerEnabled, role, callerPartnerSelect, keying, lastTxMessage, resendArmedFor));
         });
 
         app.MapPost("/api/v1/tx/enable", async (IConfigStore store, CancellationToken ct) =>
@@ -2007,6 +2046,7 @@ public static class WebApp
             // Write ADIF log entry.
             await adifLogSvc.AppendQsoAsync(record);
             recentQsos?.RecordLogged(record.PartnerCallsign, recordBand);
+            await WebSocketHub.BroadcastQsoLogged(scope, req.Callsign, req.StartUtc);
 
             // Update retained fields in config for any field whose retain flag is set.
             var currentTxForRetain = store.Current.Tx ?? new TxConfig();

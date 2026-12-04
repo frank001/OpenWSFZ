@@ -52,8 +52,13 @@ public sealed record DecoderConfig
         // DR-2 step 2a: in the constructor with their defaults (automatic threads), for the same reason as the fields above.
         int threads = DefaultThreads,
         // DR-2 step 2d: in the constructor with its default ("normal"), for the same reason as the fields above.
-        string? effort = DecoderEffortNames.Normal)
+        string? effort = DecoderEffortNames.Normal,
+        // FR-131: in the constructor with their defaults (on, 13.0 s), for the same reason as the fields above.
+        bool partialPassEnabled = true,
+        double partialPassAtSeconds = DefaultPartialPassAtSeconds)
     {
+        PartialPassEnabled = partialPassEnabled;
+        PartialPassAtSeconds = partialPassAtSeconds;
         KMinScorePass2          = kMinScorePass2;
         OsdCorrThreshold        = osdCorrThreshold;
         OsdNhardMax             = osdNhardMax;
@@ -68,6 +73,19 @@ public sealed record DecoderConfig
         Threads = threads;
         Effort = effort ?? DecoderEffortNames.Normal;
     }
+
+    /// <summary>The default of <see cref="PartialPassAtSeconds"/>: seconds of captured audio at which the partial pass runs.</summary>
+    public const double DefaultPartialPassAtSeconds = 13.0;
+
+    /// <summary>The smallest accepted <see cref="PartialPassAtSeconds"/> value.</summary>
+    public const double MinPartialPassAtSeconds = 12.0;
+
+    /// <summary>The largest accepted <see cref="PartialPassAtSeconds"/> value.</summary>
+    public const double MaxPartialPassAtSeconds = 14.5;
+
+    /// <summary><paramref name="seconds"/> clamped to [<see cref="MinPartialPassAtSeconds"/>, <see cref="MaxPartialPassAtSeconds"/>]; not a number reads as the default.</summary>
+    public static double ClampPartialPassAtSeconds(double seconds)
+        => double.IsNaN(seconds) ? DefaultPartialPassAtSeconds : Math.Clamp(seconds, MinPartialPassAtSeconds, MaxPartialPassAtSeconds);
 
     /// <summary>The value of <see cref="Threads"/> that means "automatic": as many workers as the PC has logical processors, up to <see cref="MaxThreads"/>.</summary>
     public const int AutoThreads = 0;
@@ -242,6 +260,26 @@ public sealed record DecoderConfig
     /// read once per window, effective on the next window.
     /// </summary>
     public string Effort { get; init; } = DecoderEffortNames.Normal;
+
+    /// <summary>
+    /// decodes-before-slot-end (FR-131, <c>decoder.partialPassEnabled</c>): one extra first-round decode of the audio so far, before the slot ends; its
+    /// rows are ordinary decodes (panel, ALL.TXT, UDP, PSK Reporter), and the full-window decode is unchanged. <b>Default <c>true</c></b>: an absent key
+    /// reads <c>true</c> (as does a missing <c>decoder</c> section). The POST is an overlay; read once per window. A stored
+    /// <c>earlyDecodeEnabled</c> (removed) switches nothing on.
+    /// </summary>
+    public bool PartialPassEnabled { get; init; } = true;
+
+    /// <summary>
+    /// FR-131 (<c>decoder.partialPassAtSeconds</c>): seconds of captured audio at which the partial pass runs. Default 13.0; range 12.0 to 14.5: a value
+    /// outside it is clamped wherever it comes from (file, POST, code), see <see cref="ClampPartialPassAtSeconds"/>. Read once per window.
+    /// </summary>
+    public double PartialPassAtSeconds
+    {
+        get => _partialPassAtSeconds;
+        init => _partialPassAtSeconds = ClampPartialPassAtSeconds(value);
+    }
+
+    private readonly double _partialPassAtSeconds = DefaultPartialPassAtSeconds;
 
     /// <summary><see cref="Effort"/> as the enum (a method, not a property: the config record's serialiser and its absent-key test enumerate properties): <c>fast</c> only for the word "fast".</summary>
     public DecoderEffort GetEffortKind() => DecoderEffortNames.Parse(Effort);

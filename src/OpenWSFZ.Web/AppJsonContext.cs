@@ -58,6 +58,8 @@ namespace OpenWSFZ.Web;
 [JsonSerializable(typeof(LogQsoResponse))]
 [JsonSerializable(typeof(WsQsoReviewMessage))]
 [JsonSerializable(typeof(WsQsoResentMessage))]
+[JsonSerializable(typeof(WsStateChangedMessage))]
+[JsonSerializable(typeof(WsQsoLoggedMessage))]
 [JsonSerializable(typeof(LogQsoDuplicateResponse))]
 [JsonSerializable(typeof(ResendLastResponse))]
 [JsonSerializable(typeof(LogTailResponse))]
@@ -192,7 +194,8 @@ public sealed record TxStatusResponse(
     string  Role                = "answerer",
     string  CallerPartnerSelect = "First",
     bool    Keying              = false,
-    string? LastTxMessage       = null);
+    string? LastTxMessage       = null,
+    string? ResendArmedForUtc   = null);
 
 /// <summary>
 /// Payload for <c>audioOffset</c> WebSocket push events.
@@ -438,6 +441,12 @@ public sealed record RelayBatchRequest(string FollowerInstanceId, List<RelayData
 
 internal sealed record WsQsoResentMessage(
     string Type, string Partner, string Message, string CompletedAtUtc, bool Logged);
+
+/// <summary>The content-free <c>stateChanged</c> notice (FR-130).</summary>
+internal sealed record WsStateChangedMessage(string Type);
+
+/// <summary>The <c>qsoLogged</c> notice (FR-130): which QSO a page saved.</summary>
+internal sealed record WsQsoLoggedMessage(string Type, string Callsign, string StartUtc);
 
 /// <summary>409 body of <c>POST /api/v1/tx/log-qso</c> when the QSO was already logged (FR-124).</summary>
 public sealed record LogQsoDuplicateResponse(string Reason, string LoggedAtUtc);

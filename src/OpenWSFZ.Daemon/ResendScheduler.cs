@@ -20,15 +20,18 @@ internal sealed class ResendScheduler
 
     private readonly TimeProvider _time;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
+    private readonly Action? _changed;
     private readonly object _gate = new();
     private CancellationTokenSource? _cts;
     private DateTimeOffset? _armedSlot;
     private DateTimeOffset? _firedSlot;
 
-    public ResendScheduler(TimeProvider time, Func<TimeSpan, CancellationToken, Task> delay)
+    /// <param name="changed">Called, outside the lock, when a resend is armed, cancelled or fires (FR-130).</param>
+    public ResendScheduler(TimeProvider time, Func<TimeSpan, CancellationToken, Task> delay, Action? changed = null)
     {
-        _time  = time;
-        _delay = delay;
+        _time    = time;
+        _delay   = delay;
+        _changed = changed;
     }
 
     /// <summary>The own slot start an armed, not yet fired resend will go out in, or null.</summary>
@@ -64,6 +67,7 @@ internal sealed class ResendScheduler
             cts = _cts = new CancellationTokenSource();
             _armedSlot = target;
         }
+        _changed?.Invoke();
 
         _ = Task.Run(async () =>
         {
@@ -78,6 +82,7 @@ internal sealed class ResendScheduler
                     _firedSlot = target;
                     _armedSlot = null;
                 }
+                _changed?.Invoke();
                 await fire(cts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { /* cancelled by an abort or replaced */ }
@@ -92,11 +97,30 @@ internal sealed class ResendScheduler
     /// <summary>Cancels an armed resend (an operator abort).</summary>
     public void Cancel()
     {
+        bool wasArmed;
         lock (_gate)
         {
             _cts?.Cancel();
+            wasArmed = _armedSlot is not null;
             _armedSlot = null;
         }
+        if (wasArmed) _changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Cancels a resend that is armed and has not fired (a row click replaces it, FR-132). One already going out is left alone: cancelling it would cut a
+    /// transmission off.
+    /// </summary>
+    public void CancelArmed()
+    {
+        lock (_gate)
+        {
+            if (_armedSlot is null) return;
+            _cts?.Cancel();
+            _cts       = null;   // the waiting task's reference check then refuses to fire, even if it is already past the cancellation check
+            _armedSlot = null;
+        }
+        _changed?.Invoke();   // FR-130: an external reply comes in without a page asking, so every page must be told
     }
 
     /// <summary>

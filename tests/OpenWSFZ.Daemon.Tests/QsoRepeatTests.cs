@@ -361,6 +361,9 @@ public sealed class QsoRepeatTests
         onTime.Accepted.Should().BeTrue();
         onTime.ArmedForUtc.Should().Be(Cy.At(3));
         await Poll.UntilAsync(() => rig.Tx.Count == 2, timeoutMessage: () => "the on-time resend never fired");
+        // The TX line is logged BEFORE the late-start line, and KeyDown comes after both: wait for the key-down
+        // (the completion's own was the first), so the snapshot below covers every line this transmission writes.
+        await Poll.WaitForCallCountAsync(() => rig.Ptt.ReceivedCalls(), nameof(IPttController.KeyDownAsync), 2);
         rig.Delays.Should().BeEmpty("it fires at once");
         var skipsAfterOnTime = rig.LogLines.Count(l => l.Contains("skipping"));   // at most the 0.2 s of its own start
 
@@ -375,6 +378,7 @@ public sealed class QsoRepeatTests
         rig.Clock.Now = Cy.At(7);       // the slot starts
         rig.ReleaseDelay.SetResult();
         await Poll.UntilAsync(() => rig.Tx.Count == 3, timeoutMessage: () => "the resend never fired");
+        await Poll.WaitForCallCountAsync(() => rig.Ptt.ReceivedCalls(), nameof(IPttController.KeyDownAsync), 3);   // after every log line of this transmission
         rig.LogLines.Count(l => l.Contains("skipping")).Should().Be(skipsAfterOnTime, "the waiting resend starts at 0 ms: no part of its clip is skipped");
     }
 

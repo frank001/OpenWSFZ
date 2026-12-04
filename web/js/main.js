@@ -13,9 +13,15 @@ import { getConfig, getFrequencies, postTune, postAudioOffset,
          postTxCallerPartnerSelect, getApiKey, redirectToLogin,
          getPropModes, postLogQso, postLogQsoRaw, postTxResendLast,
          postTxEngageDecode,
-         getDecodeFilter, postDecodeFilter }                                 from './api.js';
+         getDecodeFilter, postDecodeFilter, getStatus }                      from './api.js';
+import { createCoalescer, createEpoch, applyIfCurrent, isSameQso }           from './stateSync.js';
 import { radioButtonState }                                                  from './radioLogic.js';
 import { createDecodeHold }                                                  from './decodeHold.js';
+import { PORTRAIT_QUERY, LANDSCAPE_QUERY, phoneLayout, isTouchPointer, isTap, tapToHz,
+         waterfallSheetActions, rowSheetActions, readCollapsed, writeCollapsed, backdropShouldClose,
+         WATERFALL_COLLAPSED_KEY, TRANSCRIPT_COLLAPSED_KEY,
+         defaultWaterfallCollapsed, defaultTranscriptCollapsed,
+         waterfallToggleAnchor }                                            from './phoneLayout.js';
 import { stateLineText, resendButtonState, shouldAppendPartnerChange,
          resentTranscriptText, duplicateDialogText }                         from './qsoControls.js';
 import { WaterfallRenderer }                                                 from './spectrum.js';
@@ -54,6 +60,11 @@ let txGrid = 'JO33';
 
 /** Current QSO controller state string (e.g. 'Idle', 'TxAnswer'). */
 let currentTxState = 'Idle';
+
+// FR-130: how often each piece of shared state was applied, so a late re-read can be told apart.
+const txEpoch     = createEpoch();
+const statusEpoch = createEpoch();
+const filterEpoch = createEpoch();
 
 /** Current active partner callsign, or null when Idle. */
 let currentTxPartner = /** @type {string|null} */ (null);
@@ -293,6 +304,7 @@ function renderMessageRows(partner, state, autoAnswerEnabled, role, prevState = 
  *                                                        `null`/undefined if nothing transmitted yet.
  */
 function renderTxPanel(state, partner, autoAnswerEnabled, role, keying, lastTxMessage) {
+  txEpoch.bump();   // FR-130: a re-read that started before this is out of date
   // Capture previous state/partner before overwriting — used below for the D-CALLER-008 sweep
   // and the qso-transcript-panel (FR-062) sent-message/partner-change detection respectively.
   const prevState   = currentTxState;
@@ -828,6 +840,217 @@ decodesPanelEl?.addEventListener('pointerenter', (e) => {
 decodesPanelEl?.addEventListener('pointerleave', () => decodeHold.setPointerOver(false));
 setInterval(() => { decodeHold.tick(Date.now()); updateResendButton(); }, 1000);
 
+// ── Touch input and the phone layout (issue #309, FR-127) ────────────────
+//
+// THE DESKTOP MUST NOT CHANGE: everything here is gated on a touch pointer (design D2: the
+// pointerType of the last pointerdown, never the width and never dblclick) or on a phone layout.
+// A mouse keeps today's handlers on any screen size.
+
+/** pointerType of the last pointerdown on the decode list. */
+let lastListPointerType = 'mouse';
+/** True while a sheet button re-dispatches the desktop handler, so the touch gate lets it through. */
+let sheetDispatching = false;
+
+decodesPanelEl?.addEventListener('pointerdown', (e) => {
+  lastListPointerType = e.pointerType;
+  if (isTouchPointer(e.pointerType)) decodeHold.setFingerDown(true);
+});
+const endListTouch = (e) => {
+  // Released a moment later, so a flush cannot change the row under the finger before its click lands.
+  if (isTouchPointer(e.pointerType)) setTimeout(() => decodeHold.setFingerDown(false), 100);
+};
+decodesPanelEl?.addEventListener('pointerup', endListTouch);
+decodesPanelEl?.addEventListener('pointercancel', endListTouch);
+
+// Capture phase on the tbody: for a touch, a tap on a row opens its sheet and NOTHING is sent (today a
+// tap on a responder row transmits at once); only a sheet button acts. A mouse passes through untouched.
+decodesBody.addEventListener('click', (ev) => {
+  if (sheetDispatching || !isTouchPointer(lastListPointerType)) return;
+  ev.stopPropagation();
+  ev.preventDefault();
+  const tr = /** @type {HTMLElement} */ (ev.target)?.closest?.('tr');
+  const r  = /** @type {any} */ (tr)?.__decode;
+  if (!tr || !r) return;
+  const actions = rowSheetActions(classifyDecodeRow(r.message, decodeRowContext()));
+  if (actions.length === 0) return;   // a row with no action gets no sheet
+  openTouchSheet({
+    title: 'Decode', detail: r.message,
+    buttons: actions.map((a) => ({
+      label: a.label,
+      run: () => {
+        sheetDispatching = true;
+        try {
+          // The same handlers the desktop uses: Answer = the double-click engage, Select = the click.
+          tr.dispatchEvent(new MouseEvent(a.id === 'answer' ? 'dblclick' : 'click', { bubbles: true, cancelable: true }));
+        } finally { sheetDispatching = false; }
+      },
+    })),
+    onOpen: () => decodeHold.setSheetOpen(true),
+    onClose: () => decodeHold.setSheetOpen(false),
+  });
+}, true);
+// A browser may still synthesise a double-click from a touch double-tap: it must not engage.
+decodesBody.addEventListener('dblclick', (ev) => {
+  if (sheetDispatching || !isTouchPointer(lastListPointerType)) return;
+  ev.stopPropagation();
+  ev.preventDefault();
+}, true);
+
+/** @type {(() => void)|null} */
+let closeCurrentSheet = null;
+
+/**
+ * A bottom sheet (touch only): a title, a detail line, one button per action and Cancel. Only a button
+ * acts; the backdrop and Cancel just close it.
+ * @param {{title: string, detail: string, buttons: Array<{label: string, run: () => void}>,
+ *          onOpen?: () => void, onClose?: () => void}} opts
+ */
+function openTouchSheet(opts) {
+  closeCurrentSheet?.();
+  const backdrop = document.createElement('div');
+  backdrop.className = 'touch-sheet-backdrop';
+  const sheet = document.createElement('div');
+  sheet.className = 'touch-sheet';
+  sheet.setAttribute('role', 'dialog');
+  sheet.setAttribute('aria-modal', 'true');
+  sheet.setAttribute('aria-label', opts.title);
+  const title = document.createElement('div');
+  title.className = 'touch-sheet-title';
+  title.textContent = opts.title;
+  const detail = document.createElement('div');
+  detail.className = 'touch-sheet-detail';
+  detail.textContent = opts.detail;   // textContent: an FT8 free-text message may contain markup characters
+  sheet.append(title, detail);
+
+  const close = () => {
+    backdrop.remove();
+    sheet.remove();
+    if (closeCurrentSheet === close) closeCurrentSheet = null;
+    opts.onClose?.();
+  };
+  closeCurrentSheet = close;
+  for (const b of [...opts.buttons, { label: 'Cancel', run: () => {} }]) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = b.label;
+    btn.addEventListener('click', () => { close(); b.run(); });
+    sheet.append(btn);
+  }
+  // The tap that opened a sheet is followed by a compatibility click on the new backdrop: ignore it.
+  const openedAt = performance.now();
+  backdrop.addEventListener('click', () => {
+    if (backdropShouldClose(openedAt, performance.now())) close();
+  });
+  document.body.append(backdrop, sheet);
+  opts.onOpen?.();
+  /** @type {HTMLElement|null} */ (sheet.querySelector('button'))?.focus();
+}
+
+/** localStorage, or null when blocked (private mode, disabled storage). */
+const phoneStorage = (() => { try { return window.localStorage; } catch { return null; } })();
+
+let txRowsMoved = false;
+
+/** The three TX message rows are information on a phone: they move into the transcript section. */
+function setTxRowsInTranscript(inTranscript) {
+  const rows = [1, 2, 3].map((n) => document.getElementById(`tx-msg-${n}`)).filter(Boolean);
+  if (rows.length !== 3) return;
+  if (inTranscript && !txRowsMoved) {
+    document.getElementById('tx-transcript-section')?.prepend(...rows);
+    txRowsMoved = true;
+  } else if (!inTranscript && txRowsMoved) {
+    document.querySelector('.tx-state-row')?.after(...rows);
+    txRowsMoved = false;
+  }
+}
+
+/** Creates (once) a collapsible bar, puts it before `before` (it moves on rotation) and returns its toggle button. */
+function ensurePhoneBar(id, label, before) {
+  let bar = document.getElementById(id);
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = id;
+    bar.className = 'phone-bar';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.label = label;
+    bar.append(btn);
+  }
+  if (before && bar.nextElementSibling !== before) before.before(bar);
+  return /** @type {HTMLButtonElement} */ (bar.querySelector('button'));
+}
+
+function setBarState(btn, collapsed) {
+  btn.setAttribute('aria-expanded', String(!collapsed));
+  btn.textContent = `${btn.dataset.label} ${collapsed ? '\u25B8' : '\u25BE'}`;
+}
+
+/**
+ * The height of the fixed QSO bar, for the portrait page's bottom padding (design D4): it changes
+ * when the buttons wrap or the pile-up row appears. Phone layouts only.
+ */
+function syncPhoneBarHeight() {
+  const app = document.getElementById('app');
+  const bar = document.getElementById('tx-controls-section');
+  if (!app || !bar) return;
+  if (phoneLayout(window.matchMedia.bind(window))) app.style.setProperty('--phone-bar-height', `${bar.offsetHeight}px`);
+  else app.style.removeProperty('--phone-bar-height');
+}
+
+if (window.ResizeObserver) {
+  const bar = document.getElementById('tx-controls-section');
+  if (bar) new ResizeObserver(syncPhoneBarHeight).observe(bar, { box: 'border-box' });
+}
+
+/** Applies (or removes) the phone layout's page structure; called at load and when a query changes. */
+function applyPhoneLayout() {
+  const layout = phoneLayout(window.matchMedia.bind(window));
+  const app = document.getElementById('app');
+  const txPanel = document.getElementById('tx-panel');
+  if (!app || !txPanel) return;
+  syncPhoneBarHeight();
+
+  if (!layout) {
+    document.getElementById('waterfall-bar')?.remove();
+    document.getElementById('transcript-bar')?.remove();
+    app.classList.remove('waterfall-collapsed');
+    txPanel.classList.remove('transcript-collapsed');
+    setTxRowsInTranscript(false);
+    return;
+  }
+
+  setTxRowsInTranscript(true);
+
+  const wfBtn = ensurePhoneBar('waterfall-bar', 'Waterfall', document.querySelector(waterfallToggleAnchor(layout)));
+  const wfCollapsed = readCollapsed(phoneStorage, WATERFALL_COLLAPSED_KEY, defaultWaterfallCollapsed(layout));
+  app.classList.toggle('waterfall-collapsed', wfCollapsed);
+  setBarState(wfBtn, wfCollapsed);
+  wfBtn.onclick = () => {
+    const next = !app.classList.contains('waterfall-collapsed');
+    app.classList.toggle('waterfall-collapsed', next);
+    setBarState(wfBtn, next);
+    writeCollapsed(phoneStorage, WATERFALL_COLLAPSED_KEY, next);
+    window.dispatchEvent(new Event('resize'));   // the canvas sizes itself when it becomes visible
+  };
+
+  const trBtn = ensurePhoneBar('transcript-bar', 'Transcript and messages', document.getElementById('tx-transcript-section'));
+  const trCollapsed = readCollapsed(phoneStorage, TRANSCRIPT_COLLAPSED_KEY, defaultTranscriptCollapsed());
+  txPanel.classList.toggle('transcript-collapsed', trCollapsed);
+  setBarState(trBtn, trCollapsed);
+  trBtn.onclick = () => {
+    const next = !txPanel.classList.contains('transcript-collapsed');
+    txPanel.classList.toggle('transcript-collapsed', next);
+    setBarState(trBtn, next);
+    writeCollapsed(phoneStorage, TRANSCRIPT_COLLAPSED_KEY, next);
+  };
+}
+
+for (const q of [PORTRAIT_QUERY, LANDSCAPE_QUERY]) {
+  try { window.matchMedia(q).addEventListener('change', applyPhoneLayout); } catch { /* old browser: layout at load only */ }
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applyPhoneLayout);
+else applyPhoneLayout();
+
 // ── Resend last (issue #314, FR-125) ─────────────────────────────────────
 
 const txResendBtnEl = /** @type {HTMLButtonElement|null} */ (document.getElementById('tx-resend-btn'));
@@ -847,6 +1070,12 @@ function updateResendButton() {
   txResendBtnEl.disabled    = !s.enabled;
   txResendBtnEl.textContent = s.label;
   txResendBtnEl.title       = s.title;
+}
+
+/** FR-132: a row reply replaces an armed Resend last on the daemon, so the button must stop announcing it. */
+function clearArmedResend() {
+  resendArmedForMs = null;
+  updateResendButton();
 }
 
 txResendBtnEl?.addEventListener('click', async () => {
@@ -956,6 +1185,7 @@ function handleDecodes(results) {
         try {
           const status = await postTxSelectResponder(
             responderCallsign, r.freqHz, responseCycleStartUtc);
+          clearArmedResend();
           renderTxPanel(
             status.state             ?? currentTxState,
             status.partner           ?? currentTxPartner,
@@ -1065,7 +1295,10 @@ function handleDecodes(results) {
         }
 
       } finally {
+        clearArmedResend();   // engage-decode aborts first on the server, which cancels an armed resend
         engageInFlight = false;
+        // FR-130: a refused engage may have left it armed, and the notice for the click may already have been read.
+        refreshConfigDerivedState();
       }
     });
     // ── End D-CALLER-012 ─────────────────────────────────────────────────────
@@ -1174,8 +1407,43 @@ function applyFrequencies(entries) {
   // frequency options appear. It also picks up an edited list after Settings (#212).
   const existing = document.getElementById('dial-freq');
   if (existing?.tagName === 'SELECT') {
-    const currentVal = parseFloat(/** @type {HTMLSelectElement} */ (existing).value);
-    renderDialFreqSelect(isFinite(currentVal) ? currentVal : 0);
+    unlessDialFocused(() => {
+      const currentVal = parseFloat(/** @type {HTMLSelectElement} */ (existing).value);
+      renderDialFreqSelect(isFinite(currentVal) ? currentVal : 0);
+    });
+  }
+}
+
+/** Reads the state again once the operator leaves a control that a change had to skip. */
+function readAfterBlur() {
+  refreshConfigDerivedState();
+}
+
+/**
+ * Applies a change to the dial control, but never under the operator's hand (FR-130): while it has the
+ * focus the change waits until it loses it.
+ * @param {() => void} apply
+ */
+function unlessDialFocused(apply) {
+  const dial = document.getElementById('dial-freq');
+  if (dial?.tagName === 'SELECT' && dial === document.activeElement) {
+    dial.addEventListener('blur', readAfterBlur, { once: true });   // the same listener is added once only
+  } else {
+    apply();
+  }
+}
+
+/**
+ * Apply `GET /api/v1/status`: device, decode button, dial and CAT badge. Idempotent.
+ * @param {any} status
+ */
+function applyDaemonStatus(status) {
+  setAudioDeviceName(status.audioDevice ?? '(no device)');
+  setDecodingState(status.decodingEnabled ?? true, !!status.audioDevice);
+  // With CAT connected the cat_status frames drive the dial and the badge; this answer may be older than they are.
+  if (status.catConnectionStatus !== 'Connected') {
+    unlessDialFocused(() => updateDialFreq(status.catConnectionStatus, status.dialFrequencyMHz));
+    setCatStatus(status.catConnectionStatus);
   }
 }
 
@@ -1188,6 +1456,8 @@ function applyTxStatus(status) {
   if (status.callerPartnerSelect != null) {
     currentCallerPartnerSelect = status.callerPartnerSelect;
   }
+  // FR-130: an armed Resend last shows, and goes, on every page.
+  resendArmedForMs = Date.parse(status.resendArmedForUtc ?? '') || null;
   renderTxPanel(
     status.state             ?? 'Idle',
     status.partner           ?? null,
@@ -1202,29 +1472,34 @@ function applyTxStatus(status) {
  * @param {any} state
  */
 function applyDecodeFilter(state) {
+  filterEpoch.bump();
   currentDecodeFilter = { ...UNFILTERED_DECODE_FILTER, ...state };
   reapplyDecodeFilterToRenderedRows();
 }
 
 /**
- * Re-read the four config-derived sources and apply each on its own: one failing GET leaves the
- * other three applied (and the page keeps whatever it already showed for the failed one).
+ * Re-read the shared state and apply each source on its own: one failing GET leaves the others applied
+ * (and the page keeps what it already showed for the failed one). A source that changed while its GET
+ * was out is not applied; it is read again (FR-130). Nothing here writes to the daemon.
  * @returns {Promise<void>}
  */
-async function readConfigDerivedState() {
+const readConfigDerivedState = createCoalescer(async () => {
+  const again = () => { readConfigDerivedState(); };
   await Promise.all([
     getConfig().then(applyConfig).catch(err =>
       console.warn('GET /api/v1/config failed — config-derived state unchanged:', err)),
     getFrequencies().then(applyFrequencies).catch(() => {
       // Best-effort; the dropdown keeps what it had (or falls back to its single-option display).
     }),
-    getTxStatus().then(applyTxStatus).catch(err =>
+    applyIfCurrent(statusEpoch, getStatus, applyDaemonStatus, again).catch(err =>
+      console.warn('GET /api/v1/status failed:', err)),
+    applyIfCurrent(txEpoch, getTxStatus, applyTxStatus, again).catch(err =>
       // Non-fatal — the TX panel keeps its state.
       console.warn('GET /api/v1/tx/status failed:', err)),
-    getDecodeFilter().then(applyDecodeFilter).catch(err =>
+    applyIfCurrent(filterEpoch, getDecodeFilter, applyDecodeFilter, again).catch(err =>
       console.warn('GET /api/v1/decode-filter failed — filter state unchanged:', err)),
   ]);
-}
+});
 
 /** One-time start-up read (from DOMContentLoaded). */
 function initConfigDerivedState() {
@@ -1236,8 +1511,8 @@ function initConfigDerivedState() {
 }
 
 /**
- * Re-read the config-derived state without reloading the page: called when the Settings panel
- * closes and when the WebSocket reconnects after a disconnect (a daemon restart can finish after
+ * Re-read the config-derived state without reloading the page: called when the daemon reports a change
+ * (FR-130), when the Settings panel closes and when the WebSocket reconnects after a disconnect (a daemon restart can finish after
  * the panel has closed, so the close-time reads may have seen the old daemon or failed).
  */
 function refreshConfigDerivedState() {
@@ -1251,6 +1526,12 @@ const audioDeviceEl    = /** @type {HTMLElement} */ (document.getElementById('au
 const audioIndicatorEl = /** @type {HTMLElement} */ (document.getElementById('audio-indicator'));
 const decodeToggleEl   = /** @type {HTMLButtonElement} */ (/** @type {unknown} */ (document.getElementById('decode-toggle')));
 const catBadgeEl       = /** @type {HTMLElement} */ (document.getElementById('cat-badge'));
+
+/** Shows the audio device name; the tooltip carries it in full, for when the header cuts it (D7). */
+function setAudioDeviceName(name) {
+  audioDeviceEl.textContent = name;
+  audioDeviceEl.title = `Active audio device: ${name}`;
+}
 
 function setWsState(state, label) {
   wsStateEl.className = state;
@@ -1415,6 +1696,7 @@ function setAudioActive(active) {
  * @param {boolean} hasDevice - Whether an audio device is configured.
  */
 function setDecodingState(enabled, hasDevice) {
+  statusEpoch.bump();
   decodingEnabled = enabled;
 
   if (!hasDevice) {
@@ -1482,6 +1764,17 @@ function fmtUtc(isoStr) {
   }
 }
 
+/** The log dialog that is open or being opened, and how to close it without sending anything. */
+let shownLogDialog = null;
+/** The last `qsoLogged` notice, for a dialog still loading when it arrived. */
+let lastLoggedQso = null;
+
+/** FR-130: closes the log dialog of a QSO that has been logged. */
+function onQsoLogged(logged) {
+  lastLoggedQso = logged;
+  if (isSameQso(shownLogDialog?.ev, logged)) shownLogDialog.close();
+}
+
 /**
  * Open the QSO confirmation dialog with data from the daemon's `qsoReview` WS event.
  * Guards against double-open; suppresses Escape close (cancel button only).
@@ -1504,6 +1797,20 @@ async function openQsoLogDialog(ev) {
   // Suppress Escape key close (cancel button is the only way to dismiss).
   const cancelHandler = (/** @type {Event} */ e) => e.preventDefault();
   dialog.addEventListener('cancel', cancelHandler, { once: false });
+
+  shownLogDialog = {
+    ev,
+    close: () => {
+      dialog.removeEventListener('cancel', cancelHandler);
+      if (dialog.open) dialog.close();
+    },
+  };
+
+  // Fresh duplicate-question buttons: a listener left from an earlier QSO must never save that QSO again.
+  for (const id of ['dlg-dup-save', 'dlg-dup-cancel']) {
+    const old = document.getElementById(id);
+    old?.replaceWith(old.cloneNode(true));
+  }
 
   // Populate read-only summary fields.
   const set = (id, val) => {
@@ -1649,6 +1956,10 @@ async function openQsoLogDialog(ev) {
     freshLog.addEventListener('click', handleLog, { once: true });
   }
 
+  if (isSameQso(ev, lastLoggedQso)) {   // logged on another screen while the prop modes were loading
+    dialog.removeEventListener('cancel', cancelHandler);
+    return;
+  }
   dialog.showModal();
 }
 
@@ -1927,6 +2238,34 @@ document.addEventListener('DOMContentLoaded', () => {
     postAudioOffsetSilently(currentRxHz, hz, holdTxFreqEl?.checked ?? false);
   });
 
+  // Issue #309 (M4): a TOUCH tap on the waterfall (under 10 px, under 500 ms) opens a sheet showing the
+  // tapped frequency; only a sheet button retunes, through the same functions as the desktop modifier
+  // clicks, honouring Hold TX Freq. A drag or a long press does nothing, so scrolling cannot retune, and
+  // a mouse click stays the deliberate no-op above.
+  /** @type {{x: number, y: number, t: number}|null} */
+  let waterfallDown = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    waterfallDown = isTouchPointer(e.pointerType) ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+  });
+  canvas.addEventListener('pointercancel', () => { waterfallDown = null; });
+  canvas.addEventListener('pointerup', (e) => {
+    const down = waterfallDown;
+    waterfallDown = null;
+    if (!down || !isTap({ pointerType: e.pointerType, dx: e.clientX - down.x, dy: e.clientY - down.y, ms: performance.now() - down.t })) return;
+    const rect = canvas.getBoundingClientRect();
+    const hz = tapToHz(e.clientX - rect.left, rect.width);
+    openTouchSheet({
+      title: `${hz} Hz`, detail: 'Tapped audio frequency',
+      buttons: waterfallSheetActions(hz, currentRxHz, currentTxHz, holdTxFreqEl?.checked ?? false).map((a) => ({
+        label: a.label,
+        run: () => {
+          applyAudioOffset(a.rxHz, a.txHz, a.holdTxFreq);
+          postAudioOffsetSilently(a.rxHz, a.txHz, a.holdTxFreq);
+        },
+      })),
+    });
+  });
+
   // Task 7.3 — Hold TX Freq checkbox change handler.
   if (holdTxFreqEl) {
     holdTxFreqEl.addEventListener('change', () => {
@@ -1984,7 +2323,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         wasDisconnected = true;
         setWsState('disconnected', 'Disconnected');
-        audioDeviceEl.textContent = '(no device)';
+        setAudioDeviceName('(no device)');
         setAudioActive(false);
         setCatStatus(null);
       }
@@ -1993,11 +2332,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (event.type === 'status' && event.payload) {
       const { audioDevice, audioActive } = event.payload;
-      audioDeviceEl.textContent = audioDevice ?? '(no device)';
+      setAudioDeviceName(audioDevice ?? '(no device)');
       setAudioActive(audioActive ?? false);
       setDecodingState(event.payload.decodingEnabled ?? true, !!audioDevice);
       // FR-032 / FR-044: status event carries effective dial frequency and CAT status.
-      updateDialFreq(event.payload.catConnectionStatus, event.payload.dialFrequencyMHz);
+      unlessDialFocused(() => updateDialFreq(event.payload.catConnectionStatus, event.payload.dialFrequencyMHz));
       setCatStatus(event.payload.catConnectionStatus);
       // Task 7.4 — initialise cursor state from the status event so newly-connected
       // tabs immediately show the correct cursor positions without waiting for a change.
@@ -2005,6 +2344,18 @@ document.addEventListener('DOMContentLoaded', () => {
         event.payload.rxAudioOffsetHz ?? 1500,
         event.payload.txAudioOffsetHz ?? 1500,
         event.payload.holdTxFreq      ?? false);
+      return;
+    }
+
+    // FR-130: something one screen can change has changed; the notice carries nothing, so read it.
+    if (event.type === 'stateChanged') {
+      refreshConfigDerivedState();
+      return;
+    }
+
+    // FR-130: a QSO was logged (perhaps on another screen): its log dialog here is done with.
+    if (event.type === 'qsoLogged') {
+      onQsoLogged(event);
       return;
     }
 
@@ -2090,6 +2441,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // filter state — re-evaluate every already-rendered row and refresh an open popup so the
     // change is reflected immediately, without a page reload.
     if (event.type === 'decodeFilterChanged' && event.payload) {
+      filterEpoch.bump();
       currentDecodeFilter = { ...UNFILTERED_DECODE_FILTER, ...event.payload };
       reapplyDecodeFilterToRenderedRows();
       refreshOpenFilterPopupIfAny();

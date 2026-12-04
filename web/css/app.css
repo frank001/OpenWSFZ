@@ -13,6 +13,13 @@
   --color-transmitting-hover:  #ff5c52;
   --color-warning:             #d4a017;
   --color-muted:               #8b949e;
+  /* Issue #309 (M8): the phone layout and the touch sheets. New tokens, so #308 can edit them. */
+  --color-sheet-bg:            #1c2129;
+  --color-sheet-backdrop:      rgba(0, 0, 0, 0.6);
+  --color-sticky-bar-bg:       #11161d;
+  --color-bar-toggle-bg:       #1c2129;
+  --color-abort-bg:            #b3261e;
+  --color-abort-text:          #ffffff;
   --radius:                    6px;
   --font-mono:                 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
 }
@@ -147,6 +154,19 @@ label {
 #status-bar nav a:hover {
   border-color: var(--color-accent);
   text-decoration: none;
+}
+
+/* The header stays on one line with a mouse from 900 px up (design D7; #app below assumes one line).
+   The audio device name gives way, cut with an ellipsis; its tooltip holds the full text. Only when it
+   is down to its floor, with a long frequency description, is the dial cut too (never a sideways scroll). */
+@media (min-width: 900px) and (pointer: fine) {
+  #status-bar > * { flex-shrink: 0; white-space: nowrap; }
+  #status-bar #audio-device { flex-shrink: 1000; min-width: 3rem; overflow: hidden; text-overflow: ellipsis; }
+  #status-bar #dial-freq { flex-shrink: 1; min-width: 7rem; overflow: hidden; text-overflow: ellipsis; }
+}
+/* Below 1280 px the gaps close up so the other items fit; from 1280 px the header is as it was. */
+@media (min-width: 900px) and (max-width: 1279.98px) and (pointer: fine) {
+  #status-bar { gap: 0.5rem; padding-left: 0.6rem; padding-right: 0.6rem; }
 }
 
 /* ── Main page layout ──────────────────────────────────────────────────── */
@@ -1495,4 +1515,199 @@ select#dial-freq {
   margin: 0.5rem 0; padding: 0.5rem 0.75rem;
   border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface);
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
+}
+
+/* ══ Issue #309: a phone layout and touch controls (FR-127 to FR-129) ═══════════════════════════
+   THE DESKTOP MUST NOT CHANGE. Every rule below sits inside a phone media query, except the touch
+   sheet, whose classes exist only in elements the page creates for a touch pointer.
+   Portrait: (max-width: 600px). Landscape: short, landscape AND a coarse pointer, so a short, wide
+   desktop window with a mouse stays desktop (design D1). */
+
+/* ── The touch sheet (created only for a touch pointer) ─────────────────────────────────────── */
+.touch-sheet-backdrop {
+  position: fixed; inset: 0; z-index: 90;
+  background: var(--color-sheet-backdrop);
+}
+.touch-sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 91;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  background: var(--color-sheet-bg);
+  border-top: 1px solid var(--color-border);
+  max-height: 80vh; max-height: 80dvh; overflow-y: auto;
+}
+.touch-sheet-title { font-weight: 600; word-break: break-word; }
+.touch-sheet-detail { font-family: var(--font-mono); color: var(--color-muted); word-break: break-word; }
+.touch-sheet button { min-height: 44px; min-width: 44px; touch-action: manipulation; }
+
+/* ── Both phone layouts ─────────────────────────────────────────────────────────────────────── */
+@media (max-width: 600px), (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+
+  /* The compact header (design D6): dots and icons only; Settings and Radio become icon buttons. */
+  #status-bar { gap: 8px; padding: 4px 8px; }
+  #status-bar .app-name { margin-right: 0; }
+  #status-bar nav { display: flex; gap: 8px; margin-left: auto; }
+  #status-bar nav a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+  /* Not shown, but clipped rather than removed, so a screen reader still reads them. */
+  .nav-label, #status-bar #audio-device, #status-bar #rig-readout, .audio-indicator-label, .cycle-label {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  /* The connection state keeps its coloured dot (::before); its word is clipped beside it. */
+  #status-bar #ws-state { flex: 0 0 8px; width: 8px; height: 8px; gap: 0; overflow: hidden; white-space: nowrap; }
+  #audio-indicator, #cycle-timer { gap: 0; }
+  #status-bar #dial-freq {
+    flex: 1 1 0; min-width: 44px; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  /* The decode toggle looks like the desktop pill (1.4rem high) but stays a 44 px target: the button
+     itself paints nothing and ::before draws the fill behind the text. */
+  #status-bar #decode-toggle {
+    position: relative; isolation: isolate; white-space: nowrap; background: transparent; border-color: transparent;
+  }
+  #decode-toggle::before {
+    content: ""; position: absolute; z-index: -1; left: -1px; right: -1px; top: 50%; height: 1.4rem;
+    transform: translateY(-50%); border: 1px solid var(--color-border); border-radius: var(--radius);
+    background: var(--color-surface);
+  }
+  #decode-toggle.decoding-active::before  { background: var(--color-success); border-color: var(--color-success); }
+  #decode-toggle.decoding-stopped::before { background: var(--color-danger);  border-color: var(--color-danger); }
+
+  #app { flex: 1 1 0; height: auto; min-height: 0; }
+
+  /* The collapsible bars the page adds for a phone. */
+  .phone-bar {
+    display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto;
+    background: var(--color-bar-toggle-bg); border-bottom: 1px solid var(--color-border);
+  }
+  .phone-bar button { flex: 1 1 auto; text-align: left; border: none; border-radius: 0; background: transparent; min-height: 44px; }
+  #app.waterfall-collapsed #waterfall-panel,
+  #app.waterfall-collapsed #waterfall-controls { display: none; }
+  #tx-panel.transcript-collapsed #tx-transcript-section { display: none; }
+  #tx-panel:not(.transcript-collapsed) #tx-transcript-section[hidden] { display: block; }
+
+  /* M4/M5: no sideways page scroll; a wide table scrolls inside its own container. */
+  #decodes-panel { overflow-x: auto; }
+  #waterfall-controls { flex-wrap: wrap; gap: 0.35rem 0.75rem; }
+  .freq-readout-hint { display: none; }
+  #decodes-panel tr, #waterfall, #waterfall-controls label, #status-bar a { touch-action: manipulation; }
+
+  /* M1: tap targets of at least 44 x 44 px, 8 px between neighbouring buttons. */
+  button, select, textarea, [role="tab"],
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { min-height: 44px; }
+  button, [role="tab"] { min-width: 44px; touch-action: manipulation; }
+  .tx-controls-row, .dialog-button-row, .form-footer, .settings-tabs, .radio-row { gap: 8px; }
+  .checkbox-label, .dialog-retain-label, .waterfall-hold-label { min-height: 44px; display: flex; align-items: center; }
+
+}
+
+/* ── Phone portrait: one column and a sticky QSO bar ─────────────────────────────────────────── */
+@media (max-width: 600px) {
+  /* Header, two rows: name, dots and the icons; then dial, CAT, decode toggle and countdown.
+     The zero-height ::after is the line break; 4 px row gap on each side of it makes 8 px. */
+  #status-bar { flex-wrap: wrap; row-gap: 4px; }
+  #status-bar nav { order: 1; }
+  #status-bar::after { content: ""; order: 2; flex: 0 0 100%; height: 0; }
+  #status-bar #dial-freq, #status-bar #cat-badge, #status-bar #decode-toggle, #status-bar #cycle-timer { order: 3; }
+
+  /* The open waterfall's controls on one row. */
+  #waterfall-controls { flex-wrap: nowrap; gap: 6px; padding: 0.25rem 6px; }
+  #waterfall-controls .freq-readout { min-width: 3.6rem; }
+  #waterfall-controls .waterfall-hold-label { white-space: nowrap; }
+  .waterfall-scale-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* The page ends where the fixed QSO bar begins (design D4). The bar's height varies (its buttons
+     wrap), so main.js measures it, safe-area inset included, into --phone-bar-height. Above the bar,
+     the list and the transcript share what is left; a very short screen takes it from the waterfall. */
+  #app { padding-bottom: var(--phone-bar-height, 5.5rem); }
+  #waterfall-panel { flex: 0 1 20vh; flex-basis: 20dvh; min-height: 0; }
+  #content-row { flex-direction: column; min-height: 12rem; }
+  #decodes-panel { flex: 1 1 0; min-height: 4rem; }
+  #tx-panel { flex: 0 1 auto; min-height: 0; border-left: none; gap: 0; }
+  #tx-transcript-section {
+    flex: 0 1 auto; max-height: 30vh; margin-top: 0; border-top: 1px solid var(--color-border);
+  }
+
+  /* The sticky bar: STATE and partner on one line, then Enable TX, Call CQ, Resend last, Abort. */
+  #tx-controls-section {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    padding: 0.4rem 0.6rem calc(0.4rem + env(safe-area-inset-bottom));
+    background: var(--color-sticky-bar-bg); border-top: 1px solid var(--color-border);
+    gap: 0.35rem;
+  }
+  #tx-controls-section .tx-state-row { order: -1; }
+  #tx-controls-section .tx-controls-row { flex-wrap: wrap; }
+  #tx-abort-btn {
+    order: 99; margin-left: auto;
+    background: var(--color-abort-bg); border-color: var(--color-abort-bg);
+    color: var(--color-abort-text); font-weight: 700;
+  }
+  .tx-msg-row { padding: 0.15rem 0; }
+}
+
+/* ── Phone landscape: the decode list left (about 60 %), the QSO block right ─────────────────── */
+@media (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  #content-row { flex-direction: row; min-height: 0; }
+  #decodes-panel { flex: 0 0 60%; min-height: 0; }
+  #tx-panel { flex: 1 1 0; min-width: 0; overflow-y: auto; }
+  #waterfall-panel { flex: 0 0 25vh; flex-basis: 25dvh; }
+  #tx-panel .tx-controls-row { flex-wrap: wrap; }
+}
+
+/* Landscape header, one row with the waterfall toggle in it. min-width keeps this off a screen the
+   portrait query also matches (phoneLayout() answers portrait there). */
+@media (min-width: 601px) and (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  #status-bar { flex-wrap: nowrap; }
+  #status-bar .phone-bar { flex: 0 0 auto; margin-left: auto; background: transparent; border-bottom: none; }
+  #status-bar .phone-bar button {
+    border: 1px solid var(--color-border); border-radius: var(--radius); font-size: 0.8rem; white-space: nowrap;
+  }
+  #status-bar nav { margin-left: 0; }
+}
+
+/* ── Issue #309 (M6, M7): the windows and pages on a phone ─────────────────────────────────────── */
+@media (max-width: 600px), (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  /* M6: Settings, Radio, the log-QSO dialog and the filter popup are full screen. */
+  #settings-dialog, #radio-dialog, #qso-log-dialog {
+    width: 100vw; max-width: 100vw; height: 100vh; height: 100dvh; max-height: none;
+    margin: 0; border-radius: 0; border: none;
+  }
+  #settings-dialog-close, #radio-dialog-close { min-width: 44px; min-height: 44px; }
+  #qso-log-dialog { overflow-y: auto; }
+  #qso-log-dialog .dialog-field-row { display: block; }
+  #qso-log-dialog .dialog-input, #qso-log-dialog .dialog-select { width: 100%; }
+  #qso-log-dialog .dialog-button-row {
+    position: sticky; bottom: 0; z-index: 2; padding: 0.5rem 0 calc(0.5rem + env(safe-area-inset-bottom));
+    background: var(--color-sticky-bar-bg);
+  }
+  .decode-filter-popup {
+    position: fixed; inset: 0; z-index: 80; width: auto; max-width: none; max-height: none;
+    border-radius: 0; overflow-y: auto;
+  }
+
+  /* M6 Settings: one column, labels above fields, full-width inputs, tabs scroll sideways. */
+  #settings-main { max-width: 100%; padding: 0 0.75rem; }
+  #settings-form { padding: 0.75rem; }
+  .settings-tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .settings-tab-btn { flex: 0 0 auto; white-space: nowrap; }
+  .field-group label { display: block; margin-bottom: 0.25rem; }
+  .field-group input:not([type="checkbox"]):not([type="radio"]), .field-group select, .field-group textarea { width: 100%; }
+  .input-with-action { flex-wrap: wrap; }
+  .settings-tab-panel table { display: block; max-width: 100%; overflow-x: auto; }
+  .form-footer {
+    position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; flex-wrap: wrap;
+    padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom));
+    background: var(--color-sticky-bar-bg); border-top: 1px solid var(--color-border);
+  }
+  .settings-nav a, #back-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  #waterfall-scale { min-width: 44px; }
+
+  /* M6 Radio: full-width sliders with a thumb of at least 44 px; the tab row scrolls sideways. */
+  #radio-main { max-width: 100%; }
+  #radio-main input[type="range"] { width: 100%; min-height: 44px; }
+  #radio-main input[type="range"]::-webkit-slider-thumb { width: 44px; height: 44px; }
+  #radio-main input[type="range"]::-moz-range-thumb { width: 44px; height: 44px; }
+  .radio-row { flex-wrap: wrap; }
+
+  /* M7 Logs: the lines wrap. */
+  .logs-full-page, #logs-full-output { white-space: pre-wrap; word-break: break-word; overflow-x: hidden; }
 }
