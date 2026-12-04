@@ -1,6 +1,6 @@
 # Multi-mode plan — FT4 first, the other README modes after
 
-**Status:** DRAFT for the Captain (Architect, 2026-12-04). Nothing here is approved or scheduled.
+**Status:** PLAN AGREED IN OUTLINE (Captain, 2026-12-04, see §8). **Not scheduled: it starts when the Captain decides.** No spec written yet.
 **Why this exists:** the README names FT4, JS8, JT9, JT65, WSPR "and related" as goals for later
 versions. The Captain asked how hard FT4 is and for a plan that takes the other modes into account.
 **Not in conflict with:** Priority #1, the decoder rebuild. This plan does not take Developer time
@@ -20,8 +20,8 @@ from it unless the Captain says so (see §7).
    complete implementations we know of are GPL (WSJT-X, wsprd, JS8Call). Our rule is permissive
    code only and no algorithms taken from those trees. Each of those modes is a clean-room build from
    published protocol descriptions, and each needs a licence check before anyone writes a spec.
-4. Recommended order: **Phase 0 → FT4 receive → (optional) WSPR receive → everything else parked**
-   until the Captain wants a specific mode.
+4. Agreed order (Captain, 2026-12-04): **Phase 0 → FT4 receive → WSPR receive (the next milestone) →
+   everything else parked** until the Captain wants a specific mode. **JS8 is dropped.**
 
 ---
 
@@ -52,7 +52,7 @@ Protocol figures are from the published protocol descriptions (K1JT et al.), not
 | **JT65 / JT9** | 60 s | Legacy HF; little activity now | Little (Reed–Solomon / convolutional codes, 72-bit messages) | None known | High | Very low |
 | **Q65** | 15 – 300 s | EME, VHF/UHF scatter | 77-bit messages; different code (QRA over GF(64)), 65-FSK | None confirmed (`mfsk-core` Rust crate is a WSJT-X derivation, licence unverified) | High | Very low unless he does EME |
 | **MSK144** | Continuous (ping) | Meteor scatter | 77-bit messages; everything else differs, **needs a streaming decoder**, not a per-slot one | None known | Very high | Very low |
-| **JS8** | 6 / 10 / 15 / 30 s | Keyboard chat and messaging network | FT8-like 8-FSK, own sync and message layer, **plus a whole chat/relay application layer** | **None. The only full description is JS8Call's GPL source**, which our README says we take nothing from | Very high, and the licence route may not exist | Low |
+| ~~**JS8**~~ **DROPPED** | 6 / 10 / 15 / 30 s | Keyboard chat and messaging network | FT8-like 8-FSK, own sync and message layer, **plus a whole chat/relay application layer** | **None. The only full description is JS8Call's GPL source**, which our README says we take nothing from | Very high, and the licence route may not exist | Low |
 
 **What the table shows:** after FT4 there is a step change. FT4 is "wire up a library we already
 have". Every other mode is "write a decoder from a paper", and JS8 might not be legally reachable at all.
@@ -63,7 +63,7 @@ have". Every other mode is "write a decoder from a paper", and JS8 might not be 
 
 | # | Decision | Recommendation | Why |
 |---|---|---|---|
-| D1 | One mode active at a time, or several at once? | **One at a time** (like WSJT-X) | Running two decoders doubles CPU, and the decode panel and QSO automation would need to show and track two clocks. No current need. |
+| D1 | One mode active at a time, or several at once? | ✅ **One at a time** (like WSJT-X). **CONFIRMED by the Captain 2026-12-04.** | Running two decoders doubles CPU, and the decode panel and QSO automation would need to show and track two clocks. No current need. |
 | D2 | Where mode-specific numbers live | One **mode profile** per mode: slot length, slot alignment, transmit length, samples per slot, tone count, ADIF mode/submode, PSK Reporter/WSPRnet name, "supports QSO automation" flag, default frequencies | Replaces the 15-second constant everywhere with one lookup; a new mode becomes one profile + one decoder + (optionally) one encoder. |
 | D3 | QSO automation for non-FT8 modes | **Off** for every new mode until asked for | It is the riskiest code (per-cycle checks; the #327 C1 lesson). Receive-only gives most of the value at a fraction of the risk. |
 | D4 | Decoder quality for new modes | **Stock library sensitivity** is accepted; no rebuild-style work | The rebuild is FT8 work and stays Priority #1. |
@@ -98,7 +98,7 @@ have". Every other mode is "write a decoder from a paper", and JS8 might not be 
 **Success:** FT4 decodes on the air on a contest weekend (or from a recording), spots on PSK Reporter.
 **Size:** about 1 sprint after Phase 0. **Risk:** low.
 
-### Phase 2 — WSPR receive (optional; only if the Captain wants a propagation view)
+### Phase 2 — WSPR receive (**the next milestone**, Captain 2026-12-04)
 
 - First mode from a different family, so it also tests that Phase 0 really was mode-neutral
   (2-minute slots aligned to even minutes, no QSOs).
@@ -117,7 +117,7 @@ have". Every other mode is "write a decoder from a paper", and JS8 might not be 
 
 ### Parked — each needs a request from the Captain and a licence route (D5) before a spec
 
-FST4/FST4W, Q65, JT65/JT9, MSK144, JS8.
+FST4/FST4W, Q65, JT65/JT9, MSK144. (**JS8 dropped**, Captain 2026-12-04: no licence route, and it is a chat application rather than a mode.)
 
 ---
 
@@ -130,7 +130,7 @@ FST4/FST4W, Q65, JT65/JT9, MSK144, JS8.
       │
       ├── Phase 1 FT4 RX ── Phase 3 FT4 TX/QSO (on request)
       │
-      └── Phase 2 WSPR RX (licence route first)
+      └── Phase 2 WSPR RX, the next milestone (licence route first)
                 │
              Parked modes (each: request + licence route)
 ```
@@ -149,14 +149,15 @@ FST4/FST4W, Q65, JT65/JT9, MSK144, JS8.
 
 ---
 
-## 8. Open questions for the Captain
+## 8. Decisions (Captain, 2026-12-04)
 
-1. **When?** After #327 and #309, in a gap in the decoder rebuild, or only after the rebuild?
-2. **D1:** one mode at a time: agreed?
-3. **After FT4 receive, stop or continue?** If continue: is WSPR (a propagation view, reports to
-   WSPRnet) something you would use?
-4. **README:** keep the full list of later modes, or trim it to what this plan actually intends
-   (e.g. drop JS8, whose licence route may not exist)?
+1. **Start:** "It starts when I decide to do so." Not scheduled; no spec until he says go.
+2. **D1:** one mode at a time: **confirmed**.
+3. **After FT4 receive:** **WSPR is the next milestone** (Phase 2 is no longer optional).
+4. **README:** **drop JS8**; keep the other modes as potential goals.
+
+Still open (not needed until the go): D2–D5 are proposals until the Phase 0 spec, which will restate them.
+The WSPR licence route (D5) must be written before the Phase 2 spec.
 
 ---
 
