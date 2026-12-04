@@ -10,3 +10,9 @@
 - **Two Developer commits, one PR.** QA may split the work into the main page and touch (M1 to M5) first and then the windows and pages (M6, M7, M8).
 - **Pure functions carry the logic**, so the unit tests need no browser: the sheet's action list per row kind, the waterfall tap-to-Hz conversion with Hold TX Freq on and off, the touch gate and the tap-versus-drag rule, the hold predicate (state × finger down × sheet open), the S-meter style `matchMedia` helpers. The layout itself is checked by QA's one mechanical Playwright run (C1 to C4), reported and not gated.
 - **Builds on PR #324.** The sticky QSO bar carries the Resend last button, and the touch hold extends #314's decode-hold predicate (`decodeHold.js`). The Developer starts after #324 has merged.
+
+## D6: the compact phone header (2026-12-04, from the Captain's phone look)
+
+The Captain looked at `f124fda3` on his Android phone and did not accept it: the header took far too much space in both orientations, and the desktop page at half screen width was off. QA measured (CSS px): portrait header 130 of 700 on three rows; landscape header 105 of 360 plus a 45 px waterfall bar; desktop 944 wide, header 51 against 35 on `main` (the Radio and Settings links wrap). QA's earlier identity check covered 1280 px only. The Captain agreed the layout in the spec delta on 2026-12-04 ("ok").
+
+He also saw the landscape page scroll sideways once; neither he nor QA could reproduce it, so no cause is claimed. The landscape requirement states that nothing is cut off at the right edge.

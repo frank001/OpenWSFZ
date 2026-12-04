@@ -4,6 +4,11 @@
 
 Every new CSS rule SHALL sit inside a phone media query: portrait `(max-width: 600px)`, or landscape `(max-height: 500px) and (orientation: landscape) and (pointer: coarse)`. Every new JavaScript behaviour SHALL be gated on a pointer event whose `pointerType` is `"touch"` or on the phone media query. Above the phone queries, and for a mouse on any screen size, the layout, the double-click on a decode row, the click on a responder row and the waterfall modifier clicks SHALL be exactly as before this change.
 
+#### Scenario: Desktop identity at half screen width
+
+- **WHEN** the main page is laid out with a mouse at 944 x 985 and at 800 x 900, on this change and on `main`
+- **THEN** the bounding boxes of `header`, its `nav` and each of its links, `#waterfall-panel`, `#decodes-panel` and `#tx-panel` SHALL be identical
+
 #### Scenario: Desktop identity
 
 - **WHEN** the main page and the Settings window are laid out at 1280 × 800 and at 1280 × 450 with a mouse, on this change and on `main`
@@ -20,7 +25,7 @@ In both phone layouts every visible `button`, `a`, `input`, `select` and `[role=
 
 ### Requirement: The main page in portrait is one column with a collapsible waterfall and a sticky QSO bar
 
-In the portrait layout the main page SHALL be one column: a compact header (the cycle timer and the status chips wrap; Settings and Radio become icon buttons with labels for screen readers); a collapsible waterfall (a header bar with a toggle, open at about 20 % of the screen height, closed to its bar, the state kept in `localStorage` inside try/catch so it works without it); the decode list filling the middle and scrolling on its own; and a collapsible transcript, closed by default. A sticky bar at the bottom SHALL hold the STATE and the partner on one line and the buttons Enable TX, Call CQ, Resend last and Abort, Abort being visually distinct and the rightmost. The page SHALL have bottom padding equal to the bar's height and the bar SHALL respect the bottom safe-area inset. The TX 1 to 3 rows SHALL move into the transcript section and be shown when it is open.
+In the portrait layout the main page SHALL be one column: a compact header of at most two rows and at most 105 CSS px (first row: the application name, the connection and audio status dots, and the Radio and Settings icon buttons with labels for screen readers; second row: the dial-frequency selector, the CAT badge, the decode toggle and the cycle countdown); in both phone layouts the audio device name, the rig readout and the words of the connection, audio and cycle labels SHALL NOT be shown (they stay available to screen readers, and the dots keep their colours); with the waterfall open, RX, TX, Hold TX Freq and the time scale SHALL sit on one row; a collapsible waterfall (a header bar with a toggle, open at about 20 % of the screen height, closed to its bar, the state kept in `localStorage` inside try/catch so it works without it); the decode list filling the middle and scrolling on its own; and a collapsible transcript, closed by default. A sticky bar at the bottom SHALL hold the STATE and the partner on one line and the buttons Enable TX, Call CQ, Resend last and Abort, Abort being visually distinct and the rightmost. The page SHALL have bottom padding equal to the bar's height and the bar SHALL respect the bottom safe-area inset. The TX 1 to 3 rows SHALL move into the transcript section and be shown when it is open.
 
 #### Scenario: The bar is always reachable
 
@@ -29,7 +34,7 @@ In the portrait layout the main page SHALL be one column: a compact header (the 
 
 ### Requirement: The main page in landscape has two columns
 
-In the landscape layout the decode list SHALL take about 60 % on the left and the QSO block (state, buttons, transcript) the right; the waterfall SHALL be collapsible as in portrait and closed by default.
+In the landscape layout the header SHALL be one row of at most 53 CSS px, holding the waterfall toggle as a button (no separate waterfall bar); the decode list SHALL take about 60 % on the left and the QSO block (state, buttons, transcript) the right; the waterfall SHALL be collapsible as in portrait and closed by default; nothing SHALL be cut off at the right edge.
 
 #### Scenario: Landscape
 
