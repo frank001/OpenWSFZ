@@ -1468,6 +1468,12 @@ const audioIndicatorEl = /** @type {HTMLElement} */ (document.getElementById('au
 const decodeToggleEl   = /** @type {HTMLButtonElement} */ (/** @type {unknown} */ (document.getElementById('decode-toggle')));
 const catBadgeEl       = /** @type {HTMLElement} */ (document.getElementById('cat-badge'));
 
+/** Shows the audio device name; the tooltip carries it in full, for when the header cuts it (D7). */
+function setAudioDeviceName(name) {
+  audioDeviceEl.textContent = name;
+  audioDeviceEl.title = `Active audio device: ${name}`;
+}
+
 function setWsState(state, label) {
   wsStateEl.className = state;
   wsStateEl.textContent = label;
@@ -2228,7 +2234,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         wasDisconnected = true;
         setWsState('disconnected', 'Disconnected');
-        audioDeviceEl.textContent = '(no device)';
+        setAudioDeviceName('(no device)');
         setAudioActive(false);
         setCatStatus(null);
       }
@@ -2237,7 +2243,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (event.type === 'status' && event.payload) {
       const { audioDevice, audioActive } = event.payload;
-      audioDeviceEl.textContent = audioDevice ?? '(no device)';
+      setAudioDeviceName(audioDevice ?? '(no device)');
       setAudioActive(audioActive ?? false);
       setDecodingState(event.payload.decodingEnabled ?? true, !!audioDevice);
       // FR-032 / FR-044: status event carries effective dial frequency and CAT status.

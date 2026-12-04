@@ -156,6 +156,19 @@ label {
   text-decoration: none;
 }
 
+/* The header stays on one line with a mouse from 900 px up (design D7; #app below assumes one line).
+   The audio device name gives way, cut with an ellipsis; its tooltip holds the full text. Only when it
+   is down to its floor, with a long frequency description, is the dial cut too (never a sideways scroll). */
+@media (min-width: 900px) and (pointer: fine) {
+  #status-bar > * { flex-shrink: 0; white-space: nowrap; }
+  #status-bar #audio-device { flex-shrink: 1000; min-width: 3rem; overflow: hidden; text-overflow: ellipsis; }
+  #status-bar #dial-freq { flex-shrink: 1; min-width: 7rem; overflow: hidden; text-overflow: ellipsis; }
+}
+/* Below 1280 px the gaps close up so the other items fit; from 1280 px the header is as it was. */
+@media (min-width: 900px) and (max-width: 1279.98px) and (pointer: fine) {
+  #status-bar { gap: 0.5rem; padding-left: 0.6rem; padding-right: 0.6rem; }
+}
+
 /* ── Main page layout ──────────────────────────────────────────────────── */
 #app {
   display: flex;
