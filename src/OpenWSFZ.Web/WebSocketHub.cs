@@ -313,43 +313,9 @@ internal static class WebSocketHub
 
         try
         {
-            // Build initial status event. captureActive/audioActive both come from the
-            // daemon-lifetime CaptureHealthMonitor's latest snapshot (capture-stall-detection-
-            // unattended #188, design.md Decision 6) — the same source GET /api/v1/status reads,
-            // so both surfaces agree from the very first frame. This fixes the previous
-            // IsCapturing stand-in for audioActive (WebSocketHub.cs:301 before this change).
-            var initialSnapshot = captureHealth?.Current ?? CaptureHealthSnapshot.Empty;
-            var effectiveFreq = WebApp.ResolveEffectiveFrequency(catState, configStore.Current);
-            var txCfg     = configStore.Current.Tx ?? new TxConfig();
-            var status    = new DaemonStatus(
-                State:               "Running",
-                Version:             AssemblyVersion.Get(),
-                AudioDevice:         configStore.Current.AudioDeviceFriendlyName ?? configStore.Current.AudioDeviceId,
-                CaptureActive:       initialSnapshot.CaptureActive,
-                AudioActive:         initialSnapshot.AudioActive,
-                DecodingEnabled:     configStore.Current.DecodingEnabled,
-                DialFrequencyMHz:    effectiveFreq,
-                CatConnectionStatus: catState?.Status.ToString() ?? "Disabled",
-                RxAudioOffsetHz:     txCfg.RxAudioOffsetHz,
-                TxAudioOffsetHz:     txCfg.TxAudioOffsetHz,
-                HoldTxFreq:          txCfg.HoldTxFreq,
-                ShimVersion:         shimVersion,
-                HashTableRejectCount: hashTableRejectCount,
-                CycleArchiveDroppedCycles: cycleArchiveDroppedCycles,
-                CaptureOverrunCount: captureLoss.OverrunCount,
-                CaptureChannelDroppedChunks: captureLoss.ChannelDroppedChunks,
-                DataFlowing:         initialSnapshot.DataFlowing,
-                LastChunkAgeMs:      lastChunkAgeMs,
-                WatchdogRestartCount: captureHealth?.WatchdogRestartCount ?? 0,
-                // capture-device-reresolution #187 (FR-072): same source GET /api/v1/status reads.
-                // initialSnapshot.CaptureActive stands in for the live CaptureManager.IsCapturing
-                // here — it already mirrors it as of the ticker's last window (#188).
-                CaptureState: captureRecovery?.DeriveCaptureState(
-                    deviceConfiguredAndDecodingEnabled, initialSnapshot.CaptureActive) ?? "Idle",
-                CaptureRestartCount: captureRecovery?.CaptureRestartCount ?? 0,
-                ConsecutiveCaptureFailures: captureRecovery?.ConsecutiveCaptureFailures ?? 0,
-                LastCaptureError: captureRecovery?.LastCaptureError);
-            var statusMsg = new WsMessage(Type: "status", Payload: status);
+            var statusMsg = BuildStatusMessage(
+                configStore, captureHealth, catState, shimVersion, hashTableRejectCount, cycleArchiveDroppedCycles,
+                captureLoss, lastChunkAgeMs, captureRecovery, deviceConfiguredAndDecodingEnabled);
 
             await SendStatusAsync(ws, statusMsg, ct);
 
@@ -407,6 +373,83 @@ internal static class WebSocketHub
                 catch { /* best-effort */ }
             }
         }
+    }
+
+    // ── Status and state notices (FR-130) ─────────────────────────────────────
+
+    /// <summary>The <c>status</c> frame, for a new connection and after a configuration change.</summary>
+    internal static WsMessage BuildStatusMessage(
+        IConfigStore configStore, CaptureHealthMonitor? captureHealth, ICatState? catState, int shimVersion,
+        int hashTableRejectCount, long cycleArchiveDroppedCycles, CaptureLossSnapshot captureLoss, int? lastChunkAgeMs,
+        CaptureRecoveryState? captureRecovery, bool deviceConfiguredAndDecodingEnabled)
+    {
+        // Built from the same sources as GET /api/v1/status. captureActive/audioActive both come from the
+        // daemon-lifetime CaptureHealthMonitor's latest snapshot (capture-stall-detection-
+        // unattended #188, design.md Decision 6) — the same source GET /api/v1/status reads,
+        // so both surfaces agree from the very first frame. This fixes the previous
+        // IsCapturing stand-in for audioActive (WebSocketHub.cs:301 before this change).
+        var initialSnapshot = captureHealth?.Current ?? CaptureHealthSnapshot.Empty;
+        var effectiveFreq = WebApp.ResolveEffectiveFrequency(catState, configStore.Current);
+        var txCfg     = configStore.Current.Tx ?? new TxConfig();
+        var status    = new DaemonStatus(
+            State:               "Running",
+            Version:             AssemblyVersion.Get(),
+            AudioDevice:         configStore.Current.AudioDeviceFriendlyName ?? configStore.Current.AudioDeviceId,
+            CaptureActive:       initialSnapshot.CaptureActive,
+            AudioActive:         initialSnapshot.AudioActive,
+            DecodingEnabled:     configStore.Current.DecodingEnabled,
+            DialFrequencyMHz:    effectiveFreq,
+            CatConnectionStatus: catState?.Status.ToString() ?? "Disabled",
+            RxAudioOffsetHz:     txCfg.RxAudioOffsetHz,
+            TxAudioOffsetHz:     txCfg.TxAudioOffsetHz,
+            HoldTxFreq:          txCfg.HoldTxFreq,
+            ShimVersion:         shimVersion,
+            HashTableRejectCount: hashTableRejectCount,
+            CycleArchiveDroppedCycles: cycleArchiveDroppedCycles,
+            CaptureOverrunCount: captureLoss.OverrunCount,
+            CaptureChannelDroppedChunks: captureLoss.ChannelDroppedChunks,
+            DataFlowing:         initialSnapshot.DataFlowing,
+            LastChunkAgeMs:      lastChunkAgeMs,
+            WatchdogRestartCount: captureHealth?.WatchdogRestartCount ?? 0,
+            // capture-device-reresolution #187 (FR-072): same source GET /api/v1/status reads.
+            // initialSnapshot.CaptureActive stands in for the live CaptureManager.IsCapturing
+            // here — it already mirrors it as of the ticker's last window (#188).
+            CaptureState: captureRecovery?.DeriveCaptureState(
+                deviceConfiguredAndDecodingEnabled, initialSnapshot.CaptureActive) ?? "Idle",
+            CaptureRestartCount: captureRecovery?.CaptureRestartCount ?? 0,
+            ConsecutiveCaptureFailures: captureRecovery?.ConsecutiveCaptureFailures ?? 0,
+            LastCaptureError: captureRecovery?.LastCaptureError);
+        return new WsMessage(Type: "status", Payload: status);
+    }
+
+    /// <summary>Sends a <c>status</c> frame to every connection of one app instance.</summary>
+    internal static Task BroadcastStatus(Guid scope, WsMessage status)
+        => BroadcastToScope(scope, JsonSerializer.Serialize(status, AppJsonContext.Default.WsMessage));
+
+    /// <summary>
+    /// Tells every page of one app instance that shared state changed (FR-130). The frame carries nothing:
+    /// the pages fetch what they need through the authenticated endpoints.
+    /// </summary>
+    internal static Task BroadcastStateChanged(Guid scope)
+        => BroadcastToScope(scope, JsonSerializer.Serialize(
+            new WsStateChangedMessage("stateChanged"), AppJsonContext.Default.WsStateChangedMessage));
+
+    /// <summary>A QSO was logged from a page: other pages close their log dialog for it (FR-130).</summary>
+    internal static Task BroadcastQsoLogged(Guid scope, string callsign, string startUtc)
+        => BroadcastToScope(scope, JsonSerializer.Serialize(
+            new WsQsoLoggedMessage("qsoLogged", callsign, startUtc), AppJsonContext.Default.WsQsoLoggedMessage));
+
+    private static Task BroadcastToScope(Guid scope, string json)
+    {
+        if (ActiveSockets.IsEmpty) return Task.CompletedTask;
+        var segment = new ArraySegment<byte>(Encoding.UTF8.GetBytes(json));
+        var tasks   = new List<Task>(ActiveSockets.Count);
+        foreach (var (ws, socketScope) in ActiveSockets)
+        {
+            if (socketScope != scope) continue;
+            tasks.Add(SendWithTimeoutAsync(ws, segment));
+        }
+        return Task.WhenAll(tasks);
     }
 
     // ── Broadcast ────────────────────────────────────────────────────────────

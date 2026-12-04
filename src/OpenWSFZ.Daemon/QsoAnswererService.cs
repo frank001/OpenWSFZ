@@ -166,7 +166,7 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
     internal Func<TimeSpan, CancellationToken, Task>? ResendDelay { get; set; }
 
     private ResendScheduler Resend
-        => _resendSched ??= new ResendScheduler(_timeProvider, (d, ct) => (ResendDelay ?? Task.Delay)(d, ct));
+        => _resendSched ??= new ResendScheduler(_timeProvider, (d, ct) => (ResendDelay ?? Task.Delay)(d, ct), () => _txEventBus.PublishStateChanged());
 
     /// <summary>The register shared with the caller and the save endpoint (set by the DI wiring).</summary>
     internal RecentQsoRegister Register { get => _register; set => _register = value; }

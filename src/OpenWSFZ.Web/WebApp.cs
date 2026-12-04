@@ -323,6 +323,25 @@ public static class WebApp
         var configApiLogger = app.Services.GetRequiredService<ILoggerFactory>()
                                           .CreateLogger("OpenWSFZ.Web.ConfigApi");
 
+        // ── State notices (FR-130) ────────────────────────────────────────────
+        // Every configuration change passes through the store, so one subscription covers them all,
+        // including the saves the daemon makes by itself.
+        var notifierStore  = app.Services.GetRequiredService<IConfigStore>();
+        var stateNotifier  = new StateNotifier(
+            scope,
+            notifierStore.Current,
+            () => WebSocketHub.BuildStatusMessage(
+                notifierStore, captureHealthMonitor, catState, shimVersion,
+                hashTableRejectCountProvider?.Invoke() ?? 0,
+                cycleArchiveDroppedCyclesProvider?.Invoke() ?? 0,
+                captureLossProvider?.Invoke() ?? default,
+                dataFlowMonitor?.LastChunkAgeMs,
+                captureRecoveryState,
+                notifierStore.Current.AudioDeviceId is not null && notifierStore.Current.DecodingEnabled),
+            app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("OpenWSFZ.Web.StateNotifier"));
+        notifierStore.OnSaved += stateNotifier.ConfigSaved;
+        app.Lifetime.ApplicationStopping.Register(() => notifierStore.OnSaved -= stateNotifier.ConfigSaved);
+
         // ── REST Endpoints ────────────────────────────────────────────────────
 
         // capture-device-reresolution #187 (FR-072): shared by all three DaemonStatus construction
@@ -879,6 +898,7 @@ public static class WebApp
                 return Results.BadRequest("Missing or empty request body.");
 
             await freqStore.SaveAsync(entries, ct);
+            stateNotifier.Changed();
             return TypedResults.Ok(freqStore.Entries.ToList());
         });
 
@@ -907,6 +927,7 @@ public static class WebApp
                 return Results.BadRequest("Missing or empty request body.");
 
             await pmStore.SaveAsync(entries, ct);
+            stateNotifier.Changed();
             return TypedResults.Ok(pmStore.Entries.ToList());
         });
 
@@ -970,6 +991,7 @@ public static class WebApp
             try
             {
                 await regionStore.SaveAsync(converted, ct);
+                stateNotifier.Changed();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -1404,7 +1426,9 @@ public static class WebApp
             var callerPartnerSelect  = store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First";
             var keying               = qsoController?.Keying ?? false;
             var lastTxMessage        = qsoController?.LastTxMessage;
-            return TypedResults.Ok(new TxStatusResponse(state.ToString(), partner, autoAnswerEnabled, role, callerPartnerSelect, keying, lastTxMessage));
+            var resendArmedFor       = qsoController?.ResendArmedUtc?.UtcDateTime.ToString("O");
+            return TypedResults.Ok(new TxStatusResponse(
+                state.ToString(), partner, autoAnswerEnabled, role, callerPartnerSelect, keying, lastTxMessage, resendArmedFor));
         });
 
         app.MapPost("/api/v1/tx/enable", async (IConfigStore store, CancellationToken ct) =>
@@ -1442,6 +1466,7 @@ public static class WebApp
             var result = qsoController is null
                 ? new QsoResendResult(false, "nothing-to-resend")
                 : await qsoController.ResendLastAsync(ct);
+            if (result.Accepted) stateNotifier.Changed();
             return result.Accepted
                 ? Results.Json(
                     new ResendLastResponse(result.Message, result.ArmedForUtc?.UtcDateTime.ToString("O"), null),
@@ -1456,6 +1481,7 @@ public static class WebApp
         {
             if (qsoController is not null)
                 await qsoController.AbortAsync(ct);
+            stateNotifier.Changed();
 
             // D-TX-UI-001: disarm after abort. Idempotent with the save in
             // SafeAbortToIdleAsync — both write the same value; no conflict.
@@ -1485,6 +1511,7 @@ public static class WebApp
                 return Results.Problem("TX controller not available.", statusCode: 503);
 
             await qsoController.GracefulStopAsync(ct);
+            stateNotifier.Changed();
 
             var state               = qsoController.State;
             var partner             = qsoController.Partner;
@@ -1533,6 +1560,7 @@ public static class WebApp
             }
 
             await qsoController.AnswerCqAsync(req.Callsign, req.FrequencyHz, cqCycleStart, ct);
+            stateNotifier.Changed();
 
             var txState             = qsoController.State;
             var txPartner           = qsoController.Partner;
@@ -1873,6 +1901,7 @@ public static class WebApp
                     store.Current with { Tx = currentTx with { AutoAnswer = true } }, ct);
             }
 
+            stateNotifier.Changed();
             var newState            = qsoController.State;
             var newPartner          = qsoController.Partner;
             var callerPartnerSelect = store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First";
@@ -2007,6 +2036,8 @@ public static class WebApp
             // Write ADIF log entry.
             await adifLogSvc.AppendQsoAsync(record);
             recentQsos?.RecordLogged(record.PartnerCallsign, recordBand);
+            await WebSocketHub.BroadcastQsoLogged(scope, req.Callsign, req.StartUtc);
+            stateNotifier.Changed();
 
             // Update retained fields in config for any field whose retain flag is set.
             var currentTxForRetain = store.Current.Tx ?? new TxConfig();

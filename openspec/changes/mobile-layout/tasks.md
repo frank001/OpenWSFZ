@@ -38,5 +38,5 @@
 
 ## 5. Every screen shows every action (2026-12-04, design D8, FR-130)
 
-- [ ] 5.1 Developer: the daemon's notice and the pages' re-read, with tests (`dev-tasks/2026-12-04-mobile-layout-309-every-screen.md`).
+- [x] 5.1 Developer: the daemon's notice and the pages' re-read, with tests (`dev-tasks/2026-12-04-mobile-layout-309-every-screen.md`).
 - [ ] 5.2 QA: HK-039 review; two-page check; `pre_merge_check` before any push.

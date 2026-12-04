@@ -13,7 +13,8 @@ import { getConfig, getFrequencies, postTune, postAudioOffset,
          postTxCallerPartnerSelect, getApiKey, redirectToLogin,
          getPropModes, postLogQso, postLogQsoRaw, postTxResendLast,
          postTxEngageDecode,
-         getDecodeFilter, postDecodeFilter }                                 from './api.js';
+         getDecodeFilter, postDecodeFilter, getStatus }                      from './api.js';
+import { createCoalescer, createEpoch, applyIfCurrent, isSameQso }           from './stateSync.js';
 import { radioButtonState }                                                  from './radioLogic.js';
 import { createDecodeHold }                                                  from './decodeHold.js';
 import { PORTRAIT_QUERY, LANDSCAPE_QUERY, phoneLayout, isTouchPointer, isTap, tapToHz,
@@ -59,6 +60,11 @@ let txGrid = 'JO33';
 
 /** Current QSO controller state string (e.g. 'Idle', 'TxAnswer'). */
 let currentTxState = 'Idle';
+
+// FR-130: how often each piece of shared state was applied, so a late re-read can be told apart.
+const txEpoch     = createEpoch();
+const statusEpoch = createEpoch();
+const filterEpoch = createEpoch();
 
 /** Current active partner callsign, or null when Idle. */
 let currentTxPartner = /** @type {string|null} */ (null);
@@ -298,6 +304,7 @@ function renderMessageRows(partner, state, autoAnswerEnabled, role, prevState = 
  *                                                        `null`/undefined if nothing transmitted yet.
  */
 function renderTxPanel(state, partner, autoAnswerEnabled, role, keying, lastTxMessage) {
+  txEpoch.bump();   // FR-130: a re-read that started before this is out of date
   // Capture previous state/partner before overwriting — used below for the D-CALLER-008 sweep
   // and the qso-transcript-panel (FR-062) sent-message/partner-change detection respectively.
   const prevState   = currentTxState;
@@ -1390,8 +1397,43 @@ function applyFrequencies(entries) {
   // frequency options appear. It also picks up an edited list after Settings (#212).
   const existing = document.getElementById('dial-freq');
   if (existing?.tagName === 'SELECT') {
-    const currentVal = parseFloat(/** @type {HTMLSelectElement} */ (existing).value);
-    renderDialFreqSelect(isFinite(currentVal) ? currentVal : 0);
+    unlessDialFocused(() => {
+      const currentVal = parseFloat(/** @type {HTMLSelectElement} */ (existing).value);
+      renderDialFreqSelect(isFinite(currentVal) ? currentVal : 0);
+    });
+  }
+}
+
+/** Reads the state again once the operator leaves a control that a change had to skip. */
+function readAfterBlur() {
+  refreshConfigDerivedState();
+}
+
+/**
+ * Applies a change to the dial control, but never under the operator's hand (FR-130): while it has the
+ * focus the change waits until it loses it.
+ * @param {() => void} apply
+ */
+function unlessDialFocused(apply) {
+  const dial = document.getElementById('dial-freq');
+  if (dial?.tagName === 'SELECT' && dial === document.activeElement) {
+    dial.addEventListener('blur', readAfterBlur, { once: true });   // the same listener is added once only
+  } else {
+    apply();
+  }
+}
+
+/**
+ * Apply `GET /api/v1/status`: device, decode button, dial and CAT badge. Idempotent.
+ * @param {any} status
+ */
+function applyDaemonStatus(status) {
+  setAudioDeviceName(status.audioDevice ?? '(no device)');
+  setDecodingState(status.decodingEnabled ?? true, !!status.audioDevice);
+  // With CAT connected the cat_status frames drive the dial and the badge; this answer may be older than they are.
+  if (status.catConnectionStatus !== 'Connected') {
+    unlessDialFocused(() => updateDialFreq(status.catConnectionStatus, status.dialFrequencyMHz));
+    setCatStatus(status.catConnectionStatus);
   }
 }
 
@@ -1404,6 +1446,8 @@ function applyTxStatus(status) {
   if (status.callerPartnerSelect != null) {
     currentCallerPartnerSelect = status.callerPartnerSelect;
   }
+  // FR-130: an armed Resend last shows, and goes, on every page.
+  resendArmedForMs = Date.parse(status.resendArmedForUtc ?? '') || null;
   renderTxPanel(
     status.state             ?? 'Idle',
     status.partner           ?? null,
@@ -1418,29 +1462,34 @@ function applyTxStatus(status) {
  * @param {any} state
  */
 function applyDecodeFilter(state) {
+  filterEpoch.bump();
   currentDecodeFilter = { ...UNFILTERED_DECODE_FILTER, ...state };
   reapplyDecodeFilterToRenderedRows();
 }
 
 /**
- * Re-read the four config-derived sources and apply each on its own: one failing GET leaves the
- * other three applied (and the page keeps whatever it already showed for the failed one).
+ * Re-read the shared state and apply each source on its own: one failing GET leaves the others applied
+ * (and the page keeps what it already showed for the failed one). A source that changed while its GET
+ * was out is not applied; it is read again (FR-130). Nothing here writes to the daemon.
  * @returns {Promise<void>}
  */
-async function readConfigDerivedState() {
+const readConfigDerivedState = createCoalescer(async () => {
+  const again = () => { readConfigDerivedState(); };
   await Promise.all([
     getConfig().then(applyConfig).catch(err =>
       console.warn('GET /api/v1/config failed — config-derived state unchanged:', err)),
     getFrequencies().then(applyFrequencies).catch(() => {
       // Best-effort; the dropdown keeps what it had (or falls back to its single-option display).
     }),
-    getTxStatus().then(applyTxStatus).catch(err =>
+    applyIfCurrent(statusEpoch, getStatus, applyDaemonStatus, again).catch(err =>
+      console.warn('GET /api/v1/status failed:', err)),
+    applyIfCurrent(txEpoch, getTxStatus, applyTxStatus, again).catch(err =>
       // Non-fatal — the TX panel keeps its state.
       console.warn('GET /api/v1/tx/status failed:', err)),
-    getDecodeFilter().then(applyDecodeFilter).catch(err =>
+    applyIfCurrent(filterEpoch, getDecodeFilter, applyDecodeFilter, again).catch(err =>
       console.warn('GET /api/v1/decode-filter failed — filter state unchanged:', err)),
   ]);
-}
+});
 
 /** One-time start-up read (from DOMContentLoaded). */
 function initConfigDerivedState() {
@@ -1452,8 +1501,8 @@ function initConfigDerivedState() {
 }
 
 /**
- * Re-read the config-derived state without reloading the page: called when the Settings panel
- * closes and when the WebSocket reconnects after a disconnect (a daemon restart can finish after
+ * Re-read the config-derived state without reloading the page: called when the daemon reports a change
+ * (FR-130), when the Settings panel closes and when the WebSocket reconnects after a disconnect (a daemon restart can finish after
  * the panel has closed, so the close-time reads may have seen the old daemon or failed).
  */
 function refreshConfigDerivedState() {
@@ -1637,6 +1686,7 @@ function setAudioActive(active) {
  * @param {boolean} hasDevice - Whether an audio device is configured.
  */
 function setDecodingState(enabled, hasDevice) {
+  statusEpoch.bump();
   decodingEnabled = enabled;
 
   if (!hasDevice) {
@@ -1704,6 +1754,17 @@ function fmtUtc(isoStr) {
   }
 }
 
+/** The log dialog that is open or being opened, and how to close it without sending anything. */
+let shownLogDialog = null;
+/** The last `qsoLogged` notice, for a dialog still loading when it arrived. */
+let lastLoggedQso = null;
+
+/** FR-130: closes the log dialog of a QSO that has been logged. */
+function onQsoLogged(logged) {
+  lastLoggedQso = logged;
+  if (isSameQso(shownLogDialog?.ev, logged)) shownLogDialog.close();
+}
+
 /**
  * Open the QSO confirmation dialog with data from the daemon's `qsoReview` WS event.
  * Guards against double-open; suppresses Escape close (cancel button only).
@@ -1726,6 +1787,20 @@ async function openQsoLogDialog(ev) {
   // Suppress Escape key close (cancel button is the only way to dismiss).
   const cancelHandler = (/** @type {Event} */ e) => e.preventDefault();
   dialog.addEventListener('cancel', cancelHandler, { once: false });
+
+  shownLogDialog = {
+    ev,
+    close: () => {
+      dialog.removeEventListener('cancel', cancelHandler);
+      if (dialog.open) dialog.close();
+    },
+  };
+
+  // Fresh duplicate-question buttons: a listener left from an earlier QSO must never save that QSO again.
+  for (const id of ['dlg-dup-save', 'dlg-dup-cancel']) {
+    const old = document.getElementById(id);
+    old?.replaceWith(old.cloneNode(true));
+  }
 
   // Populate read-only summary fields.
   const set = (id, val) => {
@@ -1871,6 +1946,10 @@ async function openQsoLogDialog(ev) {
     freshLog.addEventListener('click', handleLog, { once: true });
   }
 
+  if (isSameQso(ev, lastLoggedQso)) {   // logged on another screen while the prop modes were loading
+    dialog.removeEventListener('cancel', cancelHandler);
+    return;
+  }
   dialog.showModal();
 }
 
@@ -2247,7 +2326,7 @@ document.addEventListener('DOMContentLoaded', () => {
       setAudioActive(audioActive ?? false);
       setDecodingState(event.payload.decodingEnabled ?? true, !!audioDevice);
       // FR-032 / FR-044: status event carries effective dial frequency and CAT status.
-      updateDialFreq(event.payload.catConnectionStatus, event.payload.dialFrequencyMHz);
+      unlessDialFocused(() => updateDialFreq(event.payload.catConnectionStatus, event.payload.dialFrequencyMHz));
       setCatStatus(event.payload.catConnectionStatus);
       // Task 7.4 — initialise cursor state from the status event so newly-connected
       // tabs immediately show the correct cursor positions without waiting for a change.
@@ -2255,6 +2334,18 @@ document.addEventListener('DOMContentLoaded', () => {
         event.payload.rxAudioOffsetHz ?? 1500,
         event.payload.txAudioOffsetHz ?? 1500,
         event.payload.holdTxFreq      ?? false);
+      return;
+    }
+
+    // FR-130: something one screen can change has changed; the notice carries nothing, so read it.
+    if (event.type === 'stateChanged') {
+      refreshConfigDerivedState();
+      return;
+    }
+
+    // FR-130: a QSO was logged (perhaps on another screen): its log dialog here is done with.
+    if (event.type === 'qsoLogged') {
+      onQsoLogged(event);
       return;
     }
 
@@ -2340,6 +2431,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // filter state — re-evaluate every already-rendered row and refresh an open popup so the
     // change is reflected immediately, without a page reload.
     if (event.type === 'decodeFilterChanged' && event.payload) {
+      filterEpoch.bump();
       currentDecodeFilter = { ...UNFILTERED_DECODE_FILTER, ...event.payload };
       reapplyDecodeFilterToRenderedRows();
       refreshOpenFilterPopupIfAny();
