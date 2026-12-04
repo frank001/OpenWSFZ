@@ -120,6 +120,7 @@ internal sealed class ResendScheduler
             _cts       = null;   // the waiting task's reference check then refuses to fire, even if it is already past the cancellation check
             _armedSlot = null;
         }
+        _changed?.Invoke();   // FR-130: an external reply comes in without a page asking, so every page must be told
     }
 
     /// <summary>
