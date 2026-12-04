@@ -16,3 +16,12 @@
 The Captain looked at `f124fda3` on his Android phone and did not accept it: the header took far too much space in both orientations, and the desktop page at half screen width was off. QA measured (CSS px): portrait header 130 of 700 on three rows; landscape header 105 of 360 plus a 45 px waterfall bar; desktop 944 wide, header 51 against 35 on `main` (the Radio and Settings links wrap). QA's earlier identity check covered 1280 px only. The Captain agreed the layout in the spec delta on 2026-12-04 ("ok").
 
 He also saw the landscape page scroll sideways once; neither he nor QA could reproduce it, so no cause is claimed. The landscape requirement states that nothing is cut off at the right edge.
+
+## D7: correction to D6, and the one desktop change (2026-12-04)
+
+D6 says the half-width desktop wrap was caused by this change. **That is wrong.** QA's "main" measurement was taken on a page without live data. With `main`'s own files and live data the header is 50.6 px at 944 wide, as on this change (35.2 at 1280 on both). The wrap is `main`'s behaviour; found by the Developer, confirmed by QA. QA's `pre-push` identity checks must therefore confirm that each compared page shows live content (device name, frequency list).
+
+The Captain then asked for it to be fixed (2026-12-04: "yes, keep the desktop header on one line"). It is the only desktop change allowed in this change; see the spec delta.
+
+Also found by the Developer and confirmed by QA: in portrait the transcript bar lay under the fixed QSO bar since `f124fda3` (against D4); fixed in this round.
+
