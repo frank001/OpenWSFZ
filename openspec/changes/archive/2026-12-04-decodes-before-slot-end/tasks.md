@@ -39,7 +39,7 @@
 
 ## 6. Verification
 
-- [ ] 6.1 Full unfiltered `dotnet test OpenWSFZ.slnx`; `node --test web/js/*.test.js`; `openspec validate --all --strict`; `python tools/check_version_bump.py origin/main`; TraceabilityCheck. Do NOT run ASan/UBSan/fuzz locally.
-- [ ] 6.2 QA: HK-039 review of each Developer commit.
-- [ ] 6.3 QA: the one replay (spec §4): share, `partialOnly`, `wall_ms`, identity with the pass on and off, cut points 12/13/14 s if under 2 h.
-- [ ] 6.4 QA: `pre_merge_check` from a clean checkout; push on the Captain's go.
+- [x] 6.1 Full unfiltered `dotnet test OpenWSFZ.slnx`; `node --test web/js/*.test.js`; `openspec validate --all --strict`; `python tools/check_version_bump.py origin/main`; TraceabilityCheck. Do NOT run ASan/UBSan/fuzz locally.
+- [x] 6.2 QA: HK-039 review of each Developer commit.
+- [x] 6.3 QA: the one replay (spec §4): share, `partialOnly`, `wall_ms`, identity with the pass on and off, cut points 12/13/14 s if under 2 h.
+- [x] 6.4 QA: `pre_merge_check` from a clean checkout; push on the Captain's go.
