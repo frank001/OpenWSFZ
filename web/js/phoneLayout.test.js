@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PORTRAIT_QUERY, LANDSCAPE_QUERY, phoneLayout, isTouchPointer, isTap, tapToHz,
-  waterfallSheetActions, rowSheetActions, readCollapsed, writeCollapsed,
+  waterfallSheetActions, rowSheetActions, readCollapsed, writeCollapsed, waterfallToggleAnchor,
   backdropShouldClose, SHEET_OPEN_GRACE_MS,
   WATERFALL_COLLAPSED_KEY, defaultWaterfallCollapsed, defaultTranscriptCollapsed,
 } from './phoneLayout.js';
@@ -105,4 +105,9 @@ test('FR-127: the sheet survives the compatibility click that follows the tap th
   assert.equal(open, true);
   clickOnBackdrop(openedAt + SHEET_OPEN_GRACE_MS);                  // a deliberate tap outside, later
   assert.equal(open, false, 'a later tap on the backdrop cancels');
+});
+
+test('FR-127: the waterfall toggle sits in the header in landscape and above the waterfall in portrait (D6)', () => {
+  assert.equal(waterfallToggleAnchor('landscape'), '#status-bar nav');
+  assert.equal(waterfallToggleAnchor('portrait'), '#waterfall-panel');
 });

@@ -1531,13 +1531,22 @@ select#dial-freq {
 @media (max-width: 600px), (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
   body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 
-  /* M2/M3 header: compact, the chips wrap; Settings and Radio become icon buttons. */
-  #status-bar { flex-wrap: wrap; gap: 0.35rem 0.75rem; padding: 0.4rem 0.6rem; }
+  /* The compact header (design D6): dots and icons only; Settings and Radio become icon buttons. */
+  #status-bar { gap: 8px; padding: 4px 8px; }
   #status-bar .app-name { margin-right: 0; }
-  #audio-device { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #status-bar nav { display: flex; gap: 8px; margin-left: auto; }
   #status-bar nav a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
-  .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  /* Not shown, but clipped rather than removed, so a screen reader still reads them. */
+  .nav-label, #status-bar #audio-device, #status-bar #rig-readout, .audio-indicator-label, .cycle-label {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  /* The connection state keeps its coloured dot (::before); its word is clipped beside it. */
+  #status-bar #ws-state { flex: 0 0 8px; width: 8px; height: 8px; gap: 0; overflow: hidden; white-space: nowrap; }
+  #audio-indicator, #cycle-timer { gap: 0; }
+  #status-bar #dial-freq {
+    flex: 1 1 0; min-width: 44px; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #status-bar #decode-toggle { white-space: nowrap; }
 
   #app { flex: 1 1 0; height: auto; min-height: 0; }
 
@@ -1569,6 +1578,19 @@ select#dial-freq {
 
 /* ── Phone portrait: one column and a sticky QSO bar ─────────────────────────────────────────── */
 @media (max-width: 600px) {
+  /* Header, two rows: name, dots and the icons; then dial, CAT, decode toggle and countdown.
+     The zero-height ::after is the line break; 4 px row gap on each side of it makes 8 px. */
+  #status-bar { flex-wrap: wrap; row-gap: 4px; }
+  #status-bar nav { order: 1; }
+  #status-bar::after { content: ""; order: 2; flex: 0 0 100%; height: 0; }
+  #status-bar #dial-freq, #status-bar #cat-badge, #status-bar #decode-toggle, #status-bar #cycle-timer { order: 3; }
+
+  /* The open waterfall's controls on one row. */
+  #waterfall-controls { flex-wrap: nowrap; gap: 6px; padding: 0.25rem 6px; }
+  #waterfall-controls .freq-readout { min-width: 3.6rem; }
+  #waterfall-controls .waterfall-hold-label { white-space: nowrap; }
+  .waterfall-scale-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
   #waterfall-panel { flex: 0 0 20vh; flex-basis: 20dvh; }
   #content-row { flex-direction: column; }
   #decodes-panel { flex: 1 1 0; min-height: 0; padding-bottom: 5.5rem; }
@@ -1598,6 +1620,18 @@ select#dial-freq {
   #decodes-panel { flex: 0 0 60%; min-height: 0; }
   #tx-panel { flex: 1 1 0; min-width: 0; overflow-y: auto; }
   #waterfall-panel { flex: 0 0 25vh; flex-basis: 25dvh; }
+  #tx-panel .tx-controls-row { flex-wrap: wrap; }
+}
+
+/* Landscape header, one row with the waterfall toggle in it. min-width keeps this off a screen the
+   portrait query also matches (phoneLayout() answers portrait there). */
+@media (min-width: 601px) and (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  #status-bar { flex-wrap: nowrap; }
+  #status-bar .phone-bar { flex: 0 0 auto; margin-left: auto; background: transparent; border-bottom: none; }
+  #status-bar .phone-bar button {
+    border: 1px solid var(--color-border); border-radius: var(--radius); font-size: 0.8rem; white-space: nowrap;
+  }
+  #status-bar nav { margin-left: 0; }
 }
 
 /* ── Issue #309 (M6, M7): the windows and pages on a phone ─────────────────────────────────────── */

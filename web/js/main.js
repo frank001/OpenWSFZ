@@ -19,7 +19,8 @@ import { createDecodeHold }                                                  fro
 import { PORTRAIT_QUERY, LANDSCAPE_QUERY, phoneLayout, isTouchPointer, isTap, tapToHz,
          waterfallSheetActions, rowSheetActions, readCollapsed, writeCollapsed, backdropShouldClose,
          WATERFALL_COLLAPSED_KEY, TRANSCRIPT_COLLAPSED_KEY,
-         defaultWaterfallCollapsed, defaultTranscriptCollapsed }             from './phoneLayout.js';
+         defaultWaterfallCollapsed, defaultTranscriptCollapsed,
+         waterfallToggleAnchor }                                            from './phoneLayout.js';
 import { stateLineText, resendButtonState, shouldAppendPartnerChange,
          resentTranscriptText, duplicateDialogText }                         from './qsoControls.js';
 import { WaterfallRenderer }                                                 from './spectrum.js';
@@ -956,7 +957,7 @@ function setTxRowsInTranscript(inTranscript) {
   }
 }
 
-/** Creates (once) a collapsible bar and returns its toggle button. */
+/** Creates (once) a collapsible bar, puts it before `before` (it moves on rotation) and returns its toggle button. */
 function ensurePhoneBar(id, label, before) {
   let bar = document.getElementById(id);
   if (!bar) {
@@ -967,8 +968,8 @@ function ensurePhoneBar(id, label, before) {
     btn.type = 'button';
     btn.dataset.label = label;
     bar.append(btn);
-    before?.before(bar);
   }
+  if (before && bar.nextElementSibling !== before) before.before(bar);
   return /** @type {HTMLButtonElement} */ (bar.querySelector('button'));
 }
 
@@ -995,7 +996,7 @@ function applyPhoneLayout() {
 
   setTxRowsInTranscript(true);
 
-  const wfBtn = ensurePhoneBar('waterfall-bar', 'Waterfall', document.getElementById('waterfall-panel'));
+  const wfBtn = ensurePhoneBar('waterfall-bar', 'Waterfall', document.querySelector(waterfallToggleAnchor(layout)));
   const wfCollapsed = readCollapsed(phoneStorage, WATERFALL_COLLAPSED_KEY, defaultWaterfallCollapsed(layout));
   app.classList.toggle('waterfall-collapsed', wfCollapsed);
   setBarState(wfBtn, wfCollapsed);
