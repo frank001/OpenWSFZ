@@ -978,12 +978,30 @@ function setBarState(btn, collapsed) {
   btn.textContent = `${btn.dataset.label} ${collapsed ? '\u25B8' : '\u25BE'}`;
 }
 
+/**
+ * The height of the fixed QSO bar, for the portrait page's bottom padding (design D4): it changes
+ * when the buttons wrap or the pile-up row appears. Phone layouts only.
+ */
+function syncPhoneBarHeight() {
+  const app = document.getElementById('app');
+  const bar = document.getElementById('tx-controls-section');
+  if (!app || !bar) return;
+  if (phoneLayout(window.matchMedia.bind(window))) app.style.setProperty('--phone-bar-height', `${bar.offsetHeight}px`);
+  else app.style.removeProperty('--phone-bar-height');
+}
+
+if (window.ResizeObserver) {
+  const bar = document.getElementById('tx-controls-section');
+  if (bar) new ResizeObserver(syncPhoneBarHeight).observe(bar, { box: 'border-box' });
+}
+
 /** Applies (or removes) the phone layout's page structure; called at load and when a query changes. */
 function applyPhoneLayout() {
   const layout = phoneLayout(window.matchMedia.bind(window));
   const app = document.getElementById('app');
   const txPanel = document.getElementById('tx-panel');
   if (!app || !txPanel) return;
+  syncPhoneBarHeight();
 
   if (!layout) {
     document.getElementById('waterfall-bar')?.remove();

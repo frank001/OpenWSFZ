@@ -1591,11 +1591,17 @@ select#dial-freq {
   #waterfall-controls .waterfall-hold-label { white-space: nowrap; }
   .waterfall-scale-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-  #waterfall-panel { flex: 0 0 20vh; flex-basis: 20dvh; }
-  #content-row { flex-direction: column; }
-  #decodes-panel { flex: 1 1 0; min-height: 0; padding-bottom: 5.5rem; }
-  #tx-panel { flex: 0 0 auto; border-left: none; }
-  #tx-transcript-section { max-height: 30vh; border-top: 1px solid var(--color-border); }
+  /* The page ends where the fixed QSO bar begins (design D4). The bar's height varies (its buttons
+     wrap), so main.js measures it, safe-area inset included, into --phone-bar-height. Above the bar,
+     the list and the transcript share what is left; a very short screen takes it from the waterfall. */
+  #app { padding-bottom: var(--phone-bar-height, 5.5rem); }
+  #waterfall-panel { flex: 0 1 20vh; flex-basis: 20dvh; min-height: 0; }
+  #content-row { flex-direction: column; min-height: 12rem; }
+  #decodes-panel { flex: 1 1 0; min-height: 4rem; }
+  #tx-panel { flex: 0 1 auto; min-height: 0; border-left: none; gap: 0; }
+  #tx-transcript-section {
+    flex: 0 1 auto; max-height: 30vh; margin-top: 0; border-top: 1px solid var(--color-border);
+  }
 
   /* The sticky bar: STATE and partner on one line, then Enable TX, Call CQ, Resend last, Abort. */
   #tx-controls-section {
@@ -1616,7 +1622,7 @@ select#dial-freq {
 
 /* ── Phone landscape: the decode list left (about 60 %), the QSO block right ─────────────────── */
 @media (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
-  #content-row { flex-direction: row; }
+  #content-row { flex-direction: row; min-height: 0; }
   #decodes-panel { flex: 0 0 60%; min-height: 0; }
   #tx-panel { flex: 1 1 0; min-width: 0; overflow-y: auto; }
   #waterfall-panel { flex: 0 0 25vh; flex-basis: 25dvh; }
