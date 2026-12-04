@@ -189,7 +189,7 @@ public sealed class StateNoticeTests : IAsyncLifetime
     [Fact(DisplayName = "FR-130: no frame carries the saved passphrase")]
     public async Task Passphrase_IsInNoFrame()
     {
-        const string secret = "q-synthetic-passphrase-7391";
+        const string secret = "q-synthetic-passphrase-7391";   // gitleaks:allow (made-up test value, not a credential)
         await PostAsync("/api/v1/config", new { remoteAccess = new { enabled = true, passphrase = secret } });
         _config.Current.RemoteAccess.Passphrase.Should().Be(secret, "the save must have taken it");
 
