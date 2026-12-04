@@ -2,12 +2,12 @@
 
 ### Requirement: The desktop layout and the mouse behaviour are unchanged
 
-Every new CSS rule SHALL sit inside a phone media query: portrait `(max-width: 600px)`, or landscape `(max-height: 500px) and (orientation: landscape) and (pointer: coarse)`. Every new JavaScript behaviour SHALL be gated on a pointer event whose `pointerType` is `"touch"` or on the phone media query. Above the phone queries, and for a mouse on any screen size, the layout, the double-click on a decode row, the click on a responder row and the waterfall modifier clicks SHALL be exactly as before this change. There is ONE exception (the Captain, 2026-12-04): with a mouse the main page's header SHALL stay on one line at window widths from 900 px up (no taller than at 1280 px), the audio device name being cut with an ellipsis (its full text in the tooltip) rather than wrapping, and no header item wrapping; at 1280 px and wider the page SHALL be as before.
+Every new CSS rule SHALL sit inside a phone media query: portrait `(max-width: 600px)`, or landscape `(max-height: 500px) and (orientation: landscape) and (pointer: coarse)`. Every new JavaScript behaviour SHALL be gated on a pointer event whose `pointerType` is `"touch"` or on the phone media query. Above the phone queries, and for a mouse on any screen size, the layout, the double-click on a decode row, the click on a responder row and the waterfall modifier clicks SHALL be exactly as before this change. There is ONE exception (the Captain, 2026-12-04): with a mouse the main page's header SHALL stay on one line at window widths from 900 px up (no taller than at 1280 px), the audio device name being cut with an ellipsis (its full text in the tooltip) rather than wrapping, and no header item wrapping; at 1280 px and wider the page SHALL be as before, except that where `main` itself wraps the header there (a long device name with the rig readout) it SHALL stay on one line. Only when the name is at its floor and a long frequency description still does not fit MAY the dial selector be cut too (never a sideways scroll).
 
 #### Scenario: The header at half screen width
 
 - **WHEN** the main page is laid out with a mouse at 900 x 985 and 944 x 985, with a long audio device name, the rig readout shown, the CAT badge and the longest decode-button text
-- **THEN** the header SHALL be one line, as tall as at 1280 px, with no item wrapped or cut off except the device name, and nothing SHALL scroll sideways
+- **THEN** the header SHALL be one line, as tall as at 1280 px, with no item wrapped or cut off except the device name (and, with a long frequency description, the dial selector), and nothing SHALL scroll sideways
 
 #### Scenario: Desktop identity
 
