@@ -110,6 +110,13 @@ export function rowSheetActions(rowClass) {
   return actions;
 }
 
+/**
+ * The element the waterfall toggle is placed before (design D6): in landscape it is a button in the
+ * header, left of the links; otherwise a bar of its own above the waterfall.
+ * @param {'portrait'|'landscape'|null} layout
+ */
+export const waterfallToggleAnchor = (layout) => (layout === 'landscape' ? '#status-bar nav' : '#waterfall-panel');
+
 /** localStorage key of the waterfall's collapsed state. */
 export const WATERFALL_COLLAPSED_KEY = 'owsfz.waterfall.collapsed';
 /** localStorage key of the transcript's collapsed state. */

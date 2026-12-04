@@ -30,7 +30,7 @@
 
 ## 4. After the Captain's phone look (2026-12-04, design D6)
 
-- [ ] 4.1 Developer: the compact header (portrait two rows, landscape one row with the waterfall toggle in it), the hidden labels, the one-row portrait waterfall controls.
+- [x] 4.1 Developer: the compact header (portrait two rows, landscape one row with the waterfall toggle in it), the hidden labels, the one-row portrait waterfall controls.
 - [ ] 4.2 Developer: the desktop main page equals `main` at every width (the half-width regression).
 - [ ] 4.3 QA: HK-039 review; layout check at 384 x 700 and 854 x 360 (touch), 944 x 985, 800 x 900, 1280 x 800 and 1280 x 450 (mouse), against `main`; `pre_merge_check` before any push.
 - [ ] 4.4 The Captain: second phone look.

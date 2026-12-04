@@ -19,7 +19,8 @@ import { createDecodeHold }                                                  fro
 import { PORTRAIT_QUERY, LANDSCAPE_QUERY, phoneLayout, isTouchPointer, isTap, tapToHz,
          waterfallSheetActions, rowSheetActions, readCollapsed, writeCollapsed, backdropShouldClose,
          WATERFALL_COLLAPSED_KEY, TRANSCRIPT_COLLAPSED_KEY,
-         defaultWaterfallCollapsed, defaultTranscriptCollapsed }             from './phoneLayout.js';
+         defaultWaterfallCollapsed, defaultTranscriptCollapsed,
+         waterfallToggleAnchor }                                            from './phoneLayout.js';
 import { stateLineText, resendButtonState, shouldAppendPartnerChange,
          resentTranscriptText, duplicateDialogText }                         from './qsoControls.js';
 import { WaterfallRenderer }                                                 from './spectrum.js';
@@ -956,7 +957,7 @@ function setTxRowsInTranscript(inTranscript) {
   }
 }
 
-/** Creates (once) a collapsible bar and returns its toggle button. */
+/** Creates (once) a collapsible bar, puts it before `before` (it moves on rotation) and returns its toggle button. */
 function ensurePhoneBar(id, label, before) {
   let bar = document.getElementById(id);
   if (!bar) {
@@ -967,8 +968,8 @@ function ensurePhoneBar(id, label, before) {
     btn.type = 'button';
     btn.dataset.label = label;
     bar.append(btn);
-    before?.before(bar);
   }
+  if (before && bar.nextElementSibling !== before) before.before(bar);
   return /** @type {HTMLButtonElement} */ (bar.querySelector('button'));
 }
 
@@ -977,12 +978,30 @@ function setBarState(btn, collapsed) {
   btn.textContent = `${btn.dataset.label} ${collapsed ? '\u25B8' : '\u25BE'}`;
 }
 
+/**
+ * The height of the fixed QSO bar, for the portrait page's bottom padding (design D4): it changes
+ * when the buttons wrap or the pile-up row appears. Phone layouts only.
+ */
+function syncPhoneBarHeight() {
+  const app = document.getElementById('app');
+  const bar = document.getElementById('tx-controls-section');
+  if (!app || !bar) return;
+  if (phoneLayout(window.matchMedia.bind(window))) app.style.setProperty('--phone-bar-height', `${bar.offsetHeight}px`);
+  else app.style.removeProperty('--phone-bar-height');
+}
+
+if (window.ResizeObserver) {
+  const bar = document.getElementById('tx-controls-section');
+  if (bar) new ResizeObserver(syncPhoneBarHeight).observe(bar, { box: 'border-box' });
+}
+
 /** Applies (or removes) the phone layout's page structure; called at load and when a query changes. */
 function applyPhoneLayout() {
   const layout = phoneLayout(window.matchMedia.bind(window));
   const app = document.getElementById('app');
   const txPanel = document.getElementById('tx-panel');
   if (!app || !txPanel) return;
+  syncPhoneBarHeight();
 
   if (!layout) {
     document.getElementById('waterfall-bar')?.remove();
@@ -995,7 +1014,7 @@ function applyPhoneLayout() {
 
   setTxRowsInTranscript(true);
 
-  const wfBtn = ensurePhoneBar('waterfall-bar', 'Waterfall', document.getElementById('waterfall-panel'));
+  const wfBtn = ensurePhoneBar('waterfall-bar', 'Waterfall', document.querySelector(waterfallToggleAnchor(layout)));
   const wfCollapsed = readCollapsed(phoneStorage, WATERFALL_COLLAPSED_KEY, defaultWaterfallCollapsed(layout));
   app.classList.toggle('waterfall-collapsed', wfCollapsed);
   setBarState(wfBtn, wfCollapsed);
@@ -1448,6 +1467,12 @@ const audioDeviceEl    = /** @type {HTMLElement} */ (document.getElementById('au
 const audioIndicatorEl = /** @type {HTMLElement} */ (document.getElementById('audio-indicator'));
 const decodeToggleEl   = /** @type {HTMLButtonElement} */ (/** @type {unknown} */ (document.getElementById('decode-toggle')));
 const catBadgeEl       = /** @type {HTMLElement} */ (document.getElementById('cat-badge'));
+
+/** Shows the audio device name; the tooltip carries it in full, for when the header cuts it (D7). */
+function setAudioDeviceName(name) {
+  audioDeviceEl.textContent = name;
+  audioDeviceEl.title = `Active audio device: ${name}`;
+}
 
 function setWsState(state, label) {
   wsStateEl.className = state;
@@ -2209,7 +2234,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         wasDisconnected = true;
         setWsState('disconnected', 'Disconnected');
-        audioDeviceEl.textContent = '(no device)';
+        setAudioDeviceName('(no device)');
         setAudioActive(false);
         setCatStatus(null);
       }
@@ -2218,7 +2243,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (event.type === 'status' && event.payload) {
       const { audioDevice, audioActive } = event.payload;
-      audioDeviceEl.textContent = audioDevice ?? '(no device)';
+      setAudioDeviceName(audioDevice ?? '(no device)');
       setAudioActive(audioActive ?? false);
       setDecodingState(event.payload.decodingEnabled ?? true, !!audioDevice);
       // FR-032 / FR-044: status event carries effective dial frequency and CAT status.
