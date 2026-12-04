@@ -2,12 +2,12 @@
 
 ### Requirement: The desktop layout and the mouse behaviour are unchanged
 
-Every new CSS rule SHALL sit inside a phone media query: portrait `(max-width: 600px)`, or landscape `(max-height: 500px) and (orientation: landscape) and (pointer: coarse)`. Every new JavaScript behaviour SHALL be gated on a pointer event whose `pointerType` is `"touch"` or on the phone media query. Above the phone queries, and for a mouse on any screen size, the layout, the double-click on a decode row, the click on a responder row and the waterfall modifier clicks SHALL be exactly as before this change.
+Every new CSS rule SHALL sit inside a phone media query: portrait `(max-width: 600px)`, or landscape `(max-height: 500px) and (orientation: landscape) and (pointer: coarse)`. Every new JavaScript behaviour SHALL be gated on a pointer event whose `pointerType` is `"touch"` or on the phone media query. Above the phone queries, and for a mouse on any screen size, the layout, the double-click on a decode row, the click on a responder row and the waterfall modifier clicks SHALL be exactly as before this change. There is ONE exception (the Captain, 2026-12-04): with a mouse the main page's header SHALL stay on one line at window widths from 900 px up (no taller than at 1280 px), the audio device name being cut with an ellipsis (its full text in the tooltip) rather than wrapping, and no header item wrapping; at 1280 px and wider the page SHALL be as before.
 
-#### Scenario: Desktop identity at half screen width
+#### Scenario: The header at half screen width
 
-- **WHEN** the main page is laid out with a mouse at 944 x 985 and at 800 x 900, on this change and on `main`
-- **THEN** the bounding boxes of `header`, its `nav` and each of its links, `#waterfall-panel`, `#decodes-panel` and `#tx-panel` SHALL be identical
+- **WHEN** the main page is laid out with a mouse at 900 x 985 and 944 x 985, with a long audio device name, the rig readout shown, the CAT badge and the longest decode-button text
+- **THEN** the header SHALL be one line, as tall as at 1280 px, with no item wrapped or cut off except the device name, and nothing SHALL scroll sideways
 
 #### Scenario: Desktop identity
 
