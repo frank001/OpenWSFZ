@@ -25,3 +25,13 @@ The Captain then asked for it to be fixed (2026-12-04: "yes, keep the desktop he
 
 Also found by the Developer and confirmed by QA: in portrait the transcript bar lay under the fixed QSO bar since `f124fda3` (against D4); fixed in this round.
 
+## D8: every screen shows every action (2026-12-04)
+
+Found by the Captain: decoding stopped on the phone, the desktop button still green. The cause is older than this change (`src/` was identical to `main`): `POST /api/v1/decode/start` and `/stop` answer only their caller (`WebApp.cs:752-820`), the `status` frame is sent only when a WebSocket connects (`WebSocketHub.cs:352`) and the heartbeat carries no decoding state. Other actions have the same shape: `tx/enable`, `tx/disable`, `config`, `frequencies`, `prop-modes` save and answer their caller only.
+
+Already sent to every page: decodes, spectrum, CAT status, TX state transitions, audio offsets, decode filter, QSO review and resent.
+
+The page already has one routine that re-reads the shared state (`readConfigDerivedState`, `web/js/main.js` about line 1429; used when Settings closes and on reconnect). Proposed shape, for the Developer to confirm or better: the daemon sends a content-free "state changed" notice from the places the state changes (the configuration store's saved event, the list stores, the resend arm, the QSO log), plus a fresh `status` frame where decoding or the device changed; the page then runs that routine and applies the status. The Radio window already polls once a second and needs nothing.
+
+Known limit, not solved here: a Settings window already open on another screen keeps its old values, and saving it can overwrite a change made elsewhere.
+

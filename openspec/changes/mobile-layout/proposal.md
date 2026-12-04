@@ -25,6 +25,10 @@ Authority: the Captain, 2026-11-30 ("let's look at gh issue #309"; in the Archit
 
 A tablet layout (above 600 px a tablet gets the desktop layout, with the sheets only if it reports touch); any change to desktop layout or mouse behaviour; the palette editor (#308); zoom is NOT disabled; the daemon, API and WebSocket; `native/` and the decoder.
 
+## Added 2026-12-04: every screen shows every action (design D8)
+
+The Captain, using phone and desktop together: *"I switched decoding off on the phone, but the desktop has still a green DECODING button."* and *"yes, the daemon tells every screen, include it in #309. it should also apply to all other actions"*. This replaces "frontend only / no daemon change" above for this one requirement: the daemon and the WebSocket change.
+
 ## Era
 
 Not a decoder change.

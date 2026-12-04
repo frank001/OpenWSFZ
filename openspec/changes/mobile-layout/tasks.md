@@ -34,4 +34,9 @@
 - [x] 4.2 Developer: withdrawn as first written (D7: the half-width wrap is `main`'s own); replaced by the Captain's one desktop change, the header on one line from 900 px up.
 - [x] 4.2b Developer: the portrait transcript bar is not under the sticky QSO bar.
 - [ ] 4.3 QA: HK-039 review; layout check at 384 x 700 and 854 x 360 (touch), 944 x 985, 800 x 900, 1280 x 800 and 1280 x 450 (mouse), against `main`; `pre_merge_check` before any push.
-- [ ] 4.4 The Captain: second phone look.
+- [x] 4.4 The Captain: second phone look (compact header accepted; decode button made small; the stale decode button found).
+
+## 5. Every screen shows every action (2026-12-04, design D8, FR-130)
+
+- [ ] 5.1 Developer: the daemon's notice and the pages' re-read, with tests (`dev-tasks/2026-12-04-mobile-layout-309-every-screen.md`).
+- [ ] 5.2 QA: HK-039 review; two-page check; `pre_merge_check` before any push.

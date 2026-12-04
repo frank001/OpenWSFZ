@@ -81,3 +81,22 @@ On a phone the log lines SHALL wrap and the logs controls SHALL stack; the login
 
 - **WHEN** the logs page and the login page are opened in both phone layouts
 - **THEN** neither SHALL scroll horizontally
+
+### Requirement: An action on one screen shows on every open screen
+
+When anything that one screen can change in the daemon changes (decoding started or stopped; any saved configuration, including the Settings window, Enable TX and disable TX, abort, the caller partner selection, the audio offsets and the dial frequency without CAT; the frequency list; the propagation modes; the region data; a Resend last armed, fired or cancelled; a QSO logged), every connected page SHALL show the new state without a reload and without waiting for a reconnect. The daemon SHALL tell the pages over the existing WebSocket. The notice SHALL carry no configuration content (the pages fetch what they need through the existing authenticated endpoints). A save that changes only the daemon's own bookkeeping (the last polled dial frequency) SHALL NOT make the pages re-read. A page SHALL NOT overwrite a field the operator is editing: an open Settings window keeps its unsaved values, and a focused control is not changed under the operator's hand. A log-QSO dialog open for a QSO that another screen has logged SHALL close; closing or cancelling a dialog or a window on one screen is not a change and SHALL NOT affect the others. View choices held by the page itself (collapsed waterfall or transcript, waterfall time scale) stay per screen.
+
+#### Scenario: Decoding stopped on the phone
+
+- **WHEN** two pages are connected and one stops decoding
+- **THEN** the other SHALL show "Start decoding" without a reload
+
+#### Scenario: Transmit enabled on the phone
+
+- **WHEN** two pages are connected and one enables or disables TX, or aborts
+- **THEN** the other SHALL show the same TX state
+
+#### Scenario: No configuration in the notice
+
+- **WHEN** a configuration holding a remote-access passphrase is saved
+- **THEN** no WebSocket frame SHALL contain it
