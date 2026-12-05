@@ -400,4 +400,59 @@ improve after."* **The sketch is the layout.** The palette files, the API and th
 - **The screenshot check of §10 is unaffected** (it compares the pages, not the Colours tab). QA adds one screenshot of
   the new tab at each layout for the review. It is reviewed, not compared.
 
+## 12. Amendment: every open page follows a palette change without a reload (Captain, 2026-12-05, via QA)
+
+**The Captain** changed the station's palette from another page and had to refresh. Asked whether the daemon should
+tell every screen, as in the phone work (FR-130), and add it to this sprint, he said *"yes"*.
+
+**Today (QA, `qa/sprint-ui-engage` `57fb75ef`):**
+- Only the page that owns the Settings window updates.
+- Only the main page has a WebSocket (`ws.js`, used by `main.js`). `logs.html`, `radio.html` and a Settings page
+  opened in its own tab have none; they load `paletteBoot.js`.
+- FR-130's `stateChanged` notice makes the main page re-read its configuration and status.
+
+**A12.1 Push to the main page: a new content-free notice `paletteChanged`** on the existing WebSocket. It is not
+`stateChanged`, so a colour change does not make pages re-read their configuration, and FR-130's handler stays as it
+is. The palette endpoints send it after any action that changes the palette in use or which one is in use:
+- **Use**;
+- **Save** of the palette in use;
+- **Delete** of the palette in use (Default takes over);
+- **Reset** of Default while Default is in use;
+- **Rename** of the palette in use.
+
+Nothing is sent for Copy, or for a save, rename or delete of a palette that is not in use. The notice carries no
+palette content. The main page re-fetches `active.css` through the authenticated path (K2), applies it, rebuilds the
+waterfall LUT, and passes it to its Settings iframe.
+
+**A12.2 Pages without a WebSocket, and hand-edited files: a cheap re-check.**
+- `active.css` gets an `ETag` (a hash of the generated CSS) and answers a conditional `GET` with **304** when
+  unchanged.
+- `paletteBoot.js` re-checks **every 10 s and whenever the page becomes visible or gains focus**, on every page
+  including the main page.
+- So `logs`, `radio`, a stand-alone Settings tab, and **a palette file edited by hand** are followed within about 10 s,
+  without a file watcher. **E1's "on the next page load" becomes "within about 10 s".**
+- 10 s is a decision value; a 304 is a few hundred bytes.
+
+**A12.3 A Colours tab with unsaved changes when a change arrives.**
+- The operator's work is never overwritten. The preview of the palette being edited stays, and the palette list
+  refreshes (names, the "(in use)" mark).
+- If **the palette being edited** was changed, renamed or deleted elsewhere, the tab shows: "This palette was changed
+  on another screen." It offers **Load theirs** (drops the local edits) and **Keep mine**. With Keep mine, Save
+  overwrites; after a delete it creates the palette again under the same name; after a rename it saves under the name
+  the tab still shows.
+- On leaving the tab, A11.2's restore uses the palette in use **now**, not the one in use when the tab opened.
+
+**A12.4 `?palette=default` pages** ignore the notice and the re-check: they keep the built-in colours, which is the
+point of the escape.
+
+**Tests added:**
+- **T22 (C#):** the notice is sent on each of the five actions in A12.1, and not on Copy or on any change to a palette
+  not in use.
+- **T23 (JS):** on the notice the main page re-fetches, applies, rebuilds the LUT and passes it to the iframe.
+- **T24:** `ETag` and 304 when unchanged; 200 after a change, a hand edit included. A re-check runs on focus and
+  visibility, and at the 10 s interval with a fake timer.
+- **T25 (JS):** Colours tab with unsaved edits plus an arriving change: the preview is kept, the list is refreshed, and
+  the notice is shown only when the edited palette itself changed. Load theirs and Keep mine behave as specified.
+- **T26 (JS):** with `?palette=default`, nothing is fetched or applied on the notice or the re-check.
+
 *Architect. Docs only; `src/`/`native/` diff empty.*
