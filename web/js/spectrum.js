@@ -12,12 +12,11 @@
  */
 
 import { WaterfallHistory, normaliseLinesPerRow, DEFAULT_LINES_PER_ROW } from './waterfallHistory.js';
+import { createTokenReader, readWaterfallStops } from './paletteTokens.js';
 
 const MAX_FREQ_HZ = 3000;
 const TICK_FREQS  = [500, 1000, 1500, 2000, 2500, 3000];
 
-/** Cycle marker (FR-110): a 1 CSS-pixel white line at 35 % opacity, as the frequency-axis ticks. */
-const MARKER_STYLE = 'rgba(255, 255, 255, 0.35)';
 
 /**
  * Scrolling waterfall renderer backed by a raw ImageData pixel buffer.
@@ -34,6 +33,9 @@ export class WaterfallRenderer {
     // Raw spectrum lines (FR-086): the pixel buffer is derived from these, so a resize repaints
     // them exactly instead of losing them with the buffer.
     this._history   = new WaterfallHistory();
+    // The canvas colours are CSS tokens (FR-146), so a palette changes them too.
+    this._token     = createTokenReader();
+    this._history.setStops(readWaterfallStops(this._token));
     // Back buffer — all compositing happens here; visible canvas receives one
     // atomic drawImage() per logical frame, eliminating intermediate states.
     this._offscreen = null;
@@ -66,6 +68,15 @@ export class WaterfallRenderer {
     this._txHz = hz;
     // Re-composite from the clean pixel buffer so no ghost lines accumulate.
     this._flushToCanvas();
+  }
+
+  /**
+   * The palette changed (FR-146): read the tokens again, rebuild the colour table and repaint.
+   */
+  refreshPalette() {
+    this._token = createTokenReader();
+    this._history.setStops(readWaterfallStops(this._token));
+    this._resize();
   }
 
   /**
@@ -186,7 +197,7 @@ export class WaterfallRenderer {
     if (rows.length === 0) return;
     const thickness = Math.max(1, Math.round(devicePixelRatio));   // 1 CSS pixel
     ctx.save();
-    ctx.fillStyle = MARKER_STYLE;
+    ctx.fillStyle = this._token('--color-wf-cycle-marker');
     for (const row of rows) ctx.fillRect(0, row, this._canvas.width, thickness);
     ctx.restore();
   }
@@ -213,7 +224,7 @@ export class WaterfallRenderer {
     if (this._rxHz === this._txHz) {
       // Single yellow line when RX and TX are at the same frequency.
       const x = Math.round(this._rxHz / MAX_FREQ_HZ * w);
-      ctx.strokeStyle = 'rgba(255, 220, 0, 0.8)';
+      ctx.strokeStyle = this._token('--color-wf-cursor-both');
       ctx.beginPath();
       ctx.moveTo(x + 0.5, 0);
       ctx.lineTo(x + 0.5, h);
@@ -221,7 +232,7 @@ export class WaterfallRenderer {
     } else {
       // Green line for RX.
       const xRx = Math.round(this._rxHz / MAX_FREQ_HZ * w);
-      ctx.strokeStyle = 'rgba(0, 210, 80, 0.8)';
+      ctx.strokeStyle = this._token('--color-wf-cursor-rx');
       ctx.beginPath();
       ctx.moveTo(xRx + 0.5, 0);
       ctx.lineTo(xRx + 0.5, h);
@@ -229,7 +240,7 @@ export class WaterfallRenderer {
 
       // Red line for TX.
       const xTx = Math.round(this._txHz / MAX_FREQ_HZ * w);
-      ctx.strokeStyle = 'rgba(240, 60, 60, 0.8)';
+      ctx.strokeStyle = this._token('--color-wf-cursor-tx');
       ctx.beginPath();
       ctx.moveTo(xTx + 0.5, 0);
       ctx.lineTo(xTx + 0.5, h);
@@ -248,8 +259,8 @@ export class WaterfallRenderer {
     const dpr = devicePixelRatio;
 
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-    ctx.fillStyle   = 'rgba(255, 255, 255, 0.55)';
+    ctx.strokeStyle = this._token('--color-wf-axis-tick');
+    ctx.fillStyle   = this._token('--color-wf-axis-label');
     ctx.font        = `${Math.round(9 * dpr)}px ui-monospace, monospace`;
     ctx.textAlign   = 'center';
     ctx.lineWidth   = 1;

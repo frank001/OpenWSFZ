@@ -63,42 +63,43 @@ const STOP_CYAN      = 128;
 const STOP_YELLOW    = 192;
 const MAX_INTENSITY  = 255;
 
+/** The five colours of the map, at 0, 64, 128, 192 and 255: black, blue, cyan, yellow, white. */
+export const DEFAULT_STOPS = Object.freeze([
+  Object.freeze([0, 0, 0]),
+  Object.freeze([0, 0, MAX_INTENSITY]),
+  Object.freeze([0, MAX_INTENSITY, MAX_INTENSITY]),
+  Object.freeze([MAX_INTENSITY, MAX_INTENSITY, 0]),
+  Object.freeze([MAX_INTENSITY, MAX_INTENSITY, MAX_INTENSITY]),
+]);
+
 /**
- * Maps an intensity value [0, 255] to an RGB triple using a 4-stop gradient:
- *   0   → black   [0,   0,   0  ]
- *   64  → blue    [0,   0,   255]
- *   128 → cyan    [0,   255, 255]
- *   192 → yellow  [255, 255, 0  ]
- *   255 → white   [255, 255, 255]
+ * Maps an intensity value [0, 255] to an RGB triple: straight lines between five stops placed at
+ * 0, 64, 128, 192 and 255 (FR-146: the colours of the stops can be changed, their places not).
  *
  * @param {number} v  Integer in [0, 255]
+ * @param {ReadonlyArray<ReadonlyArray<number>>} [stops]
  * @returns {[number, number, number]}  [R, G, B] each in [0, 255]
  */
-export function colormap(v) {
-  if (v < STOP_BLUE) {
-    const t = v / STOP_BLUE;
-    return [0, 0, Math.round(t * MAX_INTENSITY)];
-  }
-  if (v < STOP_CYAN) {
-    const t = (v - STOP_BLUE) / STOP_BLUE;
-    return [0, Math.round(t * MAX_INTENSITY), MAX_INTENSITY];
-  }
-  if (v < STOP_YELLOW) {
-    const t = (v - STOP_CYAN) / STOP_BLUE;
-    return [Math.round(t * MAX_INTENSITY), MAX_INTENSITY, Math.round((1 - t) * MAX_INTENSITY)];
-  }
-  const t = (v - STOP_YELLOW) / (MAX_INTENSITY - STOP_YELLOW);
-  return [MAX_INTENSITY, MAX_INTENSITY, Math.round(t * MAX_INTENSITY)];
+export function colormap(v, stops = DEFAULT_STOPS) {
+  const segment = v < STOP_BLUE ? 0 : v < STOP_CYAN ? 1 : v < STOP_YELLOW ? 2 : 3;
+  const start = segment * STOP_BLUE;
+  const width = segment === 3 ? MAX_INTENSITY - STOP_YELLOW : STOP_BLUE;
+  const t = (v - start) / width;
+  const from = stops[segment];
+  const to = stops[segment + 1];
+  return /** @type {[number, number, number]} */ (
+    [0, 1, 2].map((c) => Math.round(from[c] + (to[c] - from[c]) * t)));
 }
 
 /**
  * Builds the 256-entry colour look-up table: entry v is bytes [3v, 3v+3) = R, G, B.
+ * @param {ReadonlyArray<ReadonlyArray<number>>} [stops]
  * @returns {Uint8Array}
  */
-export function createColormapLut() {
+export function createColormapLut(stops = DEFAULT_STOPS) {
   const lut = new Uint8Array(LUT_SIZE * RGB_STRIDE);
   for (let v = 0; v < LUT_SIZE; v++) {
-    const [r, g, b] = colormap(v);
+    const [r, g, b] = colormap(v, stops);
     lut[v * RGB_STRIDE]     = r;
     lut[v * RGB_STRIDE + 1] = g;
     lut[v * RGB_STRIDE + 2] = b;
@@ -172,6 +173,11 @@ export class WaterfallHistory {
     this._count    = 0;   // stored lines, <= capacity
     this._total    = 0;   // absolute count of lines ever pushed (never wraps)
     this._lut      = DEFAULT_LUT;
+  }
+
+  /** The colours of the map changed (FR-146); the next paint uses them. */
+  setStops(stops) {
+    this._lut = createColormapLut(stops);
   }
 
   /** Number of lines currently stored. */

@@ -20,6 +20,49 @@
   --color-bar-toggle-bg:       #1c2129;
   --color-abort-bg:            #b3261e;
   --color-abort-text:          #ffffff;
+  /* FR-146: one token per role, so a palette (#308) can change each on its own. The same list,
+     with groups and labels, is web/palette-tokens.json. */
+  /* Base */
+  --color-popup-shadow:               rgba(0, 0, 0, 0.45);
+  --color-dialog-backdrop:            rgba(0, 0, 0, 0.65);
+  /* Buttons */
+  --color-btn-primary-text:           #0d1117;
+  --color-btn-primary-hover:          #79c0ff;
+  --color-delete-hover:               #f85149;
+  --color-decode-on-text:             #0d1117;
+  --color-decode-on-hover:            #56d364;
+  --color-decode-off-text:            #fff;
+  --color-decode-off-hover:           #ff6a61;
+  /* Status */
+  --color-badge-success-text:         #0d1117;
+  --color-badge-info-text:            #0d1117;
+  --color-badge-danger-text:          #fff;
+  /* Transmit */
+  --color-armed-text:                 #fff;
+  --color-transmitting-text:          #fff;
+  --color-cq-armed-text:              #0d1117;
+  --color-cq-armed-hover:             #35a247;
+  --color-radio-keyed-bg:             #b3261e;
+  --color-radio-keyed-text:           #fff;
+  /* Decode rows */
+  --color-row-cq-bg:                  #103115;
+  --color-row-cq-hover-bg:            #1b5324;
+  --color-row-partner-bg:             rgba(180, 40, 40, 0.18);
+  --color-row-responder-bg:           rgba(40, 160, 130, 0.18);
+  --color-row-responder-hover-bg:     rgba(40, 160, 130, 0.32);
+  /* Waterfall and spectrum */
+  --color-waterfall-panel-bg:         #000;
+  --color-wf-axis-tick:               rgba(255, 255, 255, 0.35);
+  --color-wf-axis-label:              rgba(255, 255, 255, 0.55);
+  --color-wf-cycle-marker:            rgba(255, 255, 255, 0.35);
+  --color-wf-cursor-rx:               rgba(0, 210, 80, 0.8);
+  --color-wf-cursor-tx:               rgba(240, 60, 60, 0.8);
+  --color-wf-cursor-both:             rgba(255, 220, 0, 0.8);
+  --wf-stop-0:                        #000000;
+  --wf-stop-1:                        #0000ff;
+  --wf-stop-2:                        #00ffff;
+  --wf-stop-3:                        #ffff00;
+  --wf-stop-4:                        #ffffff;
   --radius:                    6px;
   --font-mono:                 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
 }
@@ -68,12 +111,12 @@ button:disabled {
 button.primary {
   background: var(--color-accent);
   border-color: var(--color-accent);
-  color: #0d1117;
+  color: var(--color-btn-primary-text);
   font-weight: 600;
 }
 button.primary:hover:not(:disabled) {
-  background: #79c0ff;
-  border-color: #79c0ff;
+  background: var(--color-btn-primary-hover);
+  border-color: var(--color-btn-primary-hover);
 }
 
 input, select {
@@ -178,7 +221,7 @@ label {
 
 #waterfall-panel {
   flex: 0 0 30%;
-  background: #000;
+  background: var(--color-waterfall-panel-bg);
   overflow: hidden;
   border-bottom: 1px solid var(--color-border);
   position: relative;
@@ -322,7 +365,7 @@ html::-webkit-scrollbar-thumb:hover,
 #tx-enable-btn.tx-btn-armed {
   background: var(--color-armed);
   border-color: var(--color-armed);
-  color: #fff;
+  color: var(--color-armed-text);
   font-weight: 700;
 }
 #tx-enable-btn.tx-btn-armed:hover:not(:disabled) {
@@ -337,7 +380,7 @@ html::-webkit-scrollbar-thumb:hover,
 #tx-enable-btn.tx-btn-transmitting {
   background: var(--color-transmitting);
   border-color: var(--color-transmitting);
-  color: #fff;
+  color: var(--color-transmitting-text);
   font-weight: 700;
 }
 #tx-enable-btn.tx-btn-transmitting:hover:not(:disabled) {
@@ -353,15 +396,15 @@ html::-webkit-scrollbar-thumb:hover,
 #tx-call-cq-btn.tx-call-cq-armed {
   background:   var(--color-success);
   border-color: var(--color-success);
-  color:        #0d1117;
+  color:        var(--color-cq-armed-text);
   font-weight:  700;
 }
 #tx-call-cq-btn.tx-call-cq-armed:disabled {
   opacity: 1;
 }
 #tx-call-cq-btn.tx-call-cq-armed:hover:not(:disabled) {
-  background:   #35a247;
-  border-color: #35a247;
+  background:   var(--color-cq-armed-hover);
+  border-color: var(--color-cq-armed-hover);
 }
 
 /* ── TX panel: state row ────────────────────────────────────────────────── */
@@ -576,7 +619,7 @@ html::-webkit-scrollbar-thumb:hover,
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 0.375rem;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 24px var(--color-popup-shadow);
   padding: 0.6rem;
   font-size: 0.82rem;
 }
@@ -695,21 +738,21 @@ html::-webkit-scrollbar-thumb:hover,
 #decode-toggle.decoding-active {
   background: var(--color-success);
   border-color: var(--color-success);
-  color: #0d1117;
+  color: var(--color-decode-on-text);
 }
 #decode-toggle.decoding-active:hover:not(:disabled) {
-  background: #56d364;
-  border-color: #56d364;
+  background: var(--color-decode-on-hover);
+  border-color: var(--color-decode-on-hover);
 }
 
 #decode-toggle.decoding-stopped {
   background: var(--color-danger);
   border-color: var(--color-danger);
-  color: #fff;
+  color: var(--color-decode-off-text);
 }
 #decode-toggle.decoding-stopped:hover:not(:disabled) {
-  background: #ff6a61;
-  border-color: #ff6a61;
+  background: var(--color-decode-off-hover);
+  border-color: var(--color-decode-off-hover);
 }
 /* "No device" (disabled) state intentionally uses no colour override — the base
    button:disabled rule (neutral opacity dim) applies, matching Decision 3. */
@@ -967,9 +1010,9 @@ html::-webkit-scrollbar-thumb:hover,
   background: transparent;
 }
 
-.cat-connected  { background: var(--color-success); border-color: var(--color-success); color: #0d1117; }
-.cat-connecting { background: var(--color-accent);  border-color: var(--color-accent);  color: #0d1117; }
-.cat-error      { background: var(--color-danger);  border-color: var(--color-danger);  color: #fff; }
+.cat-connected  { background: var(--color-success); border-color: var(--color-success); color: var(--color-badge-success-text); }
+.cat-connecting { background: var(--color-accent);  border-color: var(--color-accent);  color: var(--color-badge-info-text); }
+.cat-error      { background: var(--color-danger);  border-color: var(--color-danger);  color: var(--color-badge-danger-text); }
 .cat-disabled   { /* inherits the transparent default above */ }
 
 /* ── CAT rig connection / PTT Config side-by-side layout (cat-tx-ptt, task 17.4) ──
@@ -1006,8 +1049,8 @@ html::-webkit-scrollbar-thumb:hover,
   background: transparent;
 }
 
-.ptt-test-pass  { background: var(--color-success); border-color: var(--color-success); color: #0d1117; }
-.ptt-test-error { background: var(--color-danger);  border-color: var(--color-danger);  color: #fff; }
+.ptt-test-pass  { background: var(--color-success); border-color: var(--color-success); color: var(--color-badge-success-text); }
+.ptt-test-error { background: var(--color-danger);  border-color: var(--color-danger);  color: var(--color-badge-danger-text); }
 .ptt-test-idle  { /* inherits the transparent default above */ }
 
 /* ── Frequencies table (FR-043) ─────────────────────────────────────────── */
@@ -1051,8 +1094,8 @@ html::-webkit-scrollbar-thumb:hover,
   font-size: 0.75rem;
 }
 .freq-delete-btn:hover {
-  border-color: #f85149;
-  color: #f85149;
+  border-color: var(--color-delete-hover);
+  color: var(--color-delete-hover);
 }
 .freq-placeholder {
   text-align: center;
@@ -1153,7 +1196,7 @@ select#dial-freq {
 /* ── Decode table — CQ row highlight (TX-D01) ───────────────────────────── */
 /* Deep green accent draws the operator's eye to CQing stations.            */
 .decode-cq {
-  background-color: #103115;
+  background-color: var(--color-row-cq-bg);
 }
 .decode-cq:hover {
   cursor: pointer;
@@ -1165,14 +1208,14 @@ select#dial-freq {
    .decode-cq class to match td-for-td, which is strictly more specific than the
    generic rule, so it wins instead of being overridden by it. */
 #decodes-table tr.decode-cq:hover td {
-  background: #1b5324;
+  background: var(--color-row-cq-hover-bg);
 }
 
 /* ── Decode table — rows addressed to the operator ──────────────────────── */
 /* Subdued red marks any decoded row whose message contains the operator's   */
 /* callsign as a token, alerting the operator to activity directed at them.  */
 .decode-partner {
-  background-color: rgba(180, 40, 40, 0.18);
+  background-color: var(--color-row-partner-bg);
 }
 
 /* ── Decode table — responder row highlight (qso-caller) ───────────────── */
@@ -1180,14 +1223,14 @@ select#dial-freq {
 /* (first token === operator callsign) when Caller mode + None select.       */
 /* Clearly distinct from .decode-cq (deep green) and .decode-partner (dark red). */
 .decode-responder {
-  background-color: rgba(40, 160, 130, 0.18);
+  background-color: var(--color-row-responder-bg);
 }
 .decode-responder:hover {
   cursor: pointer;
 }
 /* Same td-repaint-masks-tr issue as .decode-cq:hover above — see that comment. */
 #decodes-table tr.decode-responder:hover td {
-  background: rgba(40, 160, 130, 0.32);
+  background: var(--color-row-responder-hover-bg);
 }
 
 /* ── Pileup-mode toggle row (FR-PILEUP-001) ─────────────────────────────── */
@@ -1217,7 +1260,7 @@ select#dial-freq {
 
 /* Semi-transparent backdrop */
 #qso-log-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.65);
+  background: var(--color-dialog-backdrop);
 }
 
 /* Dialog container */
@@ -1375,17 +1418,17 @@ select#dial-freq {
 .btn-primary {
   background: var(--color-accent);
   border-color: var(--color-accent);
-  color: #0d1117;
+  color: var(--color-btn-primary-text);
   font-weight: 600;
 }
-.btn-primary:hover { background: #79c0ff; border-color: #79c0ff; }
+.btn-primary:hover { background: var(--color-btn-primary-hover); border-color: var(--color-btn-primary-hover); }
 
 .btn-secondary { /* uses .btn defaults */ }
 
 /* ── Settings panel over the live main page (#212, FR-087) ─────────────── */
 
 #settings-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.65);
+  background: var(--color-dialog-backdrop);
 }
 
 /* display:flex only while open — a bare `display` would override the UA's closed-dialog hiding. */
@@ -1450,7 +1493,7 @@ select#dial-freq {
 
 /* ── Radio window (issue #252 step 2, FR-122): the Settings panel pattern ─────────────── */
 
-#radio-dialog::backdrop { background: rgba(0, 0, 0, 0.65); }
+#radio-dialog::backdrop { background: var(--color-dialog-backdrop); }
 
 #radio-dialog {
   background:    var(--color-bg);
@@ -1505,7 +1548,7 @@ select#dial-freq {
   border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface);
 }
 .radio-indicator { padding: 0.15rem 0.6rem; border-radius: var(--radius); border: 1px solid var(--color-border); }
-.radio-indicator.on { background: #b3261e; color: #fff; font-weight: 700; }
+.radio-indicator.on { background: var(--color-radio-keyed-bg); color: var(--color-radio-keyed-text); font-weight: 700; }
 .radio-meters th { text-align: left; font-weight: 400; padding-right: 1rem; }
 .radio-meters.greyed, .greyed { opacity: 0.45; }
 .radio-main-hidden { display: none; }
