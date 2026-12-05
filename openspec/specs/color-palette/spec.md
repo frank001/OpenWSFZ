@@ -39,12 +39,26 @@ The daemon SHALL offer list, read, create or replace, copy, rename, delete, set-
 
 ### Requirement: A "Colours" tab in Settings edits palettes with a live preview
 
-Settings SHALL have a "Colours" tab with the palette selector, Copy, Rename, Delete (not on `Default`), Reset to built-in (only on `Default`) and one row per token, grouped and labelled. Changes SHALL preview at once on Settings and on the main page behind it, including the waterfall. Save SHALL write the palette; closing or switching without saving SHALL revert the preview. A WCAG contrast ratio below 4.5 for text/background, text/surface, muted/background or accent/background SHALL show a warning without blocking Save. The help text SHALL say that the login page keeps its built-in colours and give the `?palette=default` tip.
+Settings SHALL have a "Colours" tab with: a list of palettes marking the one in use, with Use, Copy, Rename, Delete, Reset to built-in; the waterfall as one gradient bar with its five stops; a "Show group" choice listing each group with its count; and for each colour of that group a swatch that opens the picker, its label, boxes for R, G and B, and an A box only where the colour has alpha, two per row (one per row, stacked, on a phone, with the list as a select box); Undo changes and Save. At the 1280 px layout the tab SHALL fit on one screen, and the Settings tab bar SHALL be one row, scrolling sideways when narrow. Rename and Delete SHALL be disabled on `Default`; Reset SHALL be enabled only on `Default`; Delete and Reset SHALL ask for confirmation.
 
-#### Scenario: Closing without saving
+Selecting a palette SHALL edit it without using it; only Use SHALL change the palette in use. The palette being edited SHALL be previewed on Settings and the main page while the tab is open, and leaving the tab or closing Settings SHALL restore the palette in use. Save SHALL write the selected palette only. Copy SHALL ask for a name and select the copy without using it. With unsaved edits, selecting another palette, Use, Copy, Rename, Delete, Reset, leaving the tab or closing Settings SHALL ask Save, Discard or Cancel; changing the group SHALL keep the edits; the Settings dirty guard SHALL count them.
 
-- **WHEN** a colour is changed and Settings is closed without Save
-- **THEN** the pages SHALL return to the saved palette
+R, G and B SHALL be whole numbers 0 to 255 and A a number 0 to 1 with at most two decimals. An invalid box SHALL be marked with a reason, SHALL NOT be clamped or previewed, and SHALL disable Save. An opaque colour SHALL be stored as `#rrggbb`, one with alpha as `rgba()`. A WCAG contrast ratio below 4.5 for text/background, text/surface, muted/background or accent/background SHALL show a warning without blocking Save. The help text SHALL give the `?palette=default` tip.
+
+#### Scenario: Selecting is not using
+
+- **WHEN** another palette is selected in the list and then saved
+- **THEN** the palette in use SHALL be unchanged until Use
+
+#### Scenario: Unsaved edits
+
+- **WHEN** a colour is changed and another palette is selected
+- **THEN** the page SHALL ask Save, Discard or Cancel, and Cancel SHALL keep everything
+
+#### Scenario: A value out of range
+
+- **WHEN** 256 is typed in an R box
+- **THEN** the box SHALL be marked, the preview unchanged and Save disabled
 
 ### Requirement: Every colour is a token, and the waterfall map follows the palette
 
