@@ -20,7 +20,7 @@ first, is in [`docs/multi-mode/PLAN.md`](docs/multi-mode/PLAN.md).
 ## Status
 
 > **Pre-release — source only.** No binaries are distributed yet.
-> The current release is **v1.7**. v1.0 marks the project's first milestone:
+> The current release is **v1.8**. v1.0 marks the project's first milestone:
 > the software completes confirmed two-way contacts end-to-end over RF
 > (RX + CAT rig control + TX on-air), and has done so routinely on the
 > author's station since mid-2026. v1.0 scope: FT8 receive and transmit,
@@ -171,6 +171,9 @@ the correction in issue [#215](https://github.com/frank001/OpenWSFZ/issues/215).
   and the latest click wins. Settings: `decoder.partialPassEnabled` (default `true`) and
   `decoder.partialPassAtSeconds` (default `13.0`, range 12.0 to 14.5), also on the Settings page under Advanced
   Decoder Settings.
+- **Signals at the edge of the slot (v1.8)** — a signal that starts before the 15 s window or ends after it is now
+  subtracted too, so a weaker signal under it can be decoded, and the search starts about 2 s early instead of 1.6 s.
+  In one replay of 400 busy cycles this gave 0.8 % more decodes. No setting.
 - **Self-healing audio capture** — capture health is watched by the daemon itself (no browser needed);
   a device whose Windows endpoint ID changed after a replug is re-resolved by its friendly name, and
   automatic restarts back off but never stop. `GET /api/v1/status` reports `dataFlowing`,

@@ -20,7 +20,7 @@ they prefer (Windows, Linux, macOS) and reach it from a local browser.
 work prior to a confirmed QSO; v1.0 is reached when the software can
 make a confirmed two-way contact (RX + CAT control + TX); each
 user-facing feature shipped increments the minor version.
-The current release is v1.7.** The v1.0 milestone is met: the operator has
+The current release is v1.8.** The v1.0 milestone is met: the operator has
 completed and logged confirmed two-way contacts end-to-end over RF with
 OpenWSFZ since mid-2026 (every new ADIF record in the author's log since
 then was made with it). The v1.0 body of work covers FT8 receive and
