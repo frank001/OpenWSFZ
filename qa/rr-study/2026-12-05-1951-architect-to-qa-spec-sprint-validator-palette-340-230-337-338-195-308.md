@@ -300,4 +300,31 @@ writable.
   `COM1`-`COM9` and `LPT1`-`LPT9`. Names are trimmed, so leading and trailing spaces do not make a new name. T10 gains
   `NUL`, `com1` and `" Night "` against an existing "Night".
 
+## 10. Amendment: the default waterfall map becomes green (Captain, 2026-12-05, via QA)
+
+**The Captain:** *"I really dislike the blue color of the waterfall right now. I want the default move to green
+instead."* Shown three green ramps, he chose *"I like 3 (B) the best"*. Only the waterfall map changes; every other
+colour stays as it is.
+
+| stop | 0 | 64 | 128 | 192 | 255 |
+|---|---|---|---|---|---|
+| today | black | blue | cyan | yellow | white |
+| new built-in default | `#000000` | `#00461e` | `#009646` | `#50e650` | `#e6ffe6` |
+
+**Amendment (QA's proposal, accepted):**
+- **A10.1 Two commits, in this order.**
+  1. The token clean-up (E5) stays exactly identical to today: the pixel-identical screenshot check and T13 (LUT equal
+     to today's `colormap()`) are run against **its parent**.
+  2. The default stops then change in **a separate commit on top**, touching only the 5 built-in stop values.
+- **A10.2 What E2 and E5 now promise.** At the PR head, with no palette files, every page is pixel-identical to
+  `0497775f` **except the waterfall canvas**. The screenshot check of the second commit masks the waterfall canvas
+  region (and any element that draws from the same LUT, if one exists; the Developer names it) and must be
+  pixel-identical outside it. The spectrum colours do not change.
+- **A10.3 T13 splits:**
+  - **T13a** (first commit): the LUT is equal to today's.
+  - **T13b** (second commit): the LUT is built from the new stops with the same interpolation as today, so entries
+    0/64/128/192/255 equal the five values above exactly, and entries between them are interpolated as before.
+- **A10.4** "Reset to built-in" restores the green map. A palette file that sets `waterfall` keeps whatever it sets.
+- No era, decoder or `native/` effect; the waterfall's intensity scale and the time and frequency axes are unchanged.
+
 *Architect. Docs only; `src/`/`native/` diff empty.*
