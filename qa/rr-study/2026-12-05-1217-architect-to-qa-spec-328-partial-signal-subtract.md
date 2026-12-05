@@ -214,3 +214,37 @@ wrote them.** They bind the OpenSpec change and the Developer task.
   tests never compared the two fits on a signal inside the search range.
 
 *Architect. Docs only; `git diff --stat -- src/ native/` is empty.*
+
+## 10. Ruling on the replay (§4.3)
+
+**Stamped:** 2026-12-05 13:21Z (`date -u` 13:21:42Z). QA's report: `qa/rr-study/results/2026-12-05-328-replay/report.md`
+(`qa/328-partial-signal-subtract` `73674d5a`; build `f0d5f6bc`, shim 20260088, HK-039 APPROVED). 400 real cycles, one
+night (23/24 Sep), the station's decoder settings. **Accepted as reported; descriptive, no bar.**
+
+- **The fix works on real audio:** "no valid fit" 0.750 → 0.000 per cycle; 1.008 edge fits per cycle. +0.81 % decodes
+  per cycle (41.91 → 42.24): 160 rows found only by the new build, 24 only by the old one. 61 % of the new-only rows lie
+  within 50 Hz of an edge row, against 2.3 % for shared rows. 159 of the 160 come from later rounds, where subtraction
+  acts. That is the mechanism as specified.
+- **Against WSJT-X's log** (the Captain's addition, a comparison, not truth): 118 of the 160 are in WSJT-X's same cycle
+  (74 %), and 15 of the 24 lost rows are too. So at least **+103 net rows** that WSJT-X also saw.
+- **No cost:** median lean wall 951 → 943 ms, P90 unchanged, max +15 ms; nothing abandoned.
+- **The 24 lost rows** are not examined. A changed residual alters the later rounds, so some churn is expected. 24
+  against 160 is not a reason to hold the change.
+- **The 8 new-only rows inside the window that WSJT-X never lists** (5 %, against 1 % of shared rows) may be weak real
+  signals or false decodes; this cannot tell. 0.02 per cycle. Recorded as a limit.
+- **The −13 symbol limit stays**, with one check first. 14 new-only rows start earlier than −1.6 s (QA's correction: 20
+  such rows in the new build in all; the other 6 the old build also has). The 14 are one message, at a fixed
+  1053-1055 Hz, in the same slot phase for 13 minutes. Random false decodes do not repeat one text like that, **unless
+  an a-priori pass supplied the text**: an AP decode can repeat a fixed hypothesis. So, **before the push, QA reads the
+  provenance tag of those 14 rows** from the existing per-row files (a lookup, not a run).
+  - **No AP tag:** −13 stays, as specified.
+  - **AP tag:** this goes to the Captain as a choice. Keep −13 (S3c-E50 can be reached; possibly 14 false rows in
+    400 cycles, 0.08 % of rows), or set the limit back to −10 (E50 stays 0 / 32; the rest of this change is
+    unaffected). Each option is one constant.
+  That WSJT-X lists none of the 14 is consistent with both readings, so it decides nothing here.
+- **Accepted deviations:** C5 (§9). Test 2's committed form is synthetic plus an opt-in local WAV test, because the repo
+  has no recorded-audio fixture (and NFR-021 keeps real audio out of git).
+- **Predictions:** PE1 HIT (the Developer reports bit identity on the first build, and QA's HK-039 review approved it);
+  PE4 HIT (+0.81 %); PE5 HIT (−0.8 %); PE2 and PE3 open until the next `sol` sweep.
+
+*Architect. Docs only; `git diff --stat -- src/ native/` is empty.*
