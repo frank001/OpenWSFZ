@@ -352,4 +352,31 @@ recover a swallowed command.
 - **The live check QA ran is repeated on the fixed build** (read and unkey only, as before: connect, unkey on connect,
   then polls for a few minutes with no drop). Reported, not a gate. Still no keying (antenna off).
 
+## 11. Amendment: the release read-back waits for the radio to come back (`20d828dc`, live, QA)
+
+**Seen (QA):** connect, unkey-on-connect and the link were fine. The key was confirmed `TX1` 3/3 (PTT Test). The
+read right after our own `TX0;` answered **`TX2` 3/3**, so the daemon logged "transmitting by itself"; the radio reads
+`TX0` when idle. Inference, not proven: the radio is still switching back to receive a few ms after `TX0;`. B5 read
+once and drew a conclusion; that is the defect.
+
+**Amendment (replaces B5's single read and A10.3's immediate retry with one window):**
+
+- **A11.1** After our own unkey, read `TX;` at once and then **every 100 ms for up to 1000 ms**, until `TX0`.
+  `TX0` at any read = release confirmed. Log Information "PTT release confirmed after {ms} ms": that number is the
+  data the window is checked against later.
+- **A11.2** During the window: a `TX2` read is only waited on. The first `TX1` or unusable read (timeout, malformed)
+  gets one more `TX0;` (A10.3's retry, once per release) and the window goes on.
+- **A11.3** At the end of the window, no `TX0`:
+  - last read `TX1` or unusable → **Error** "the radio may still be transmitting" + the C2 page reason;
+  - last read `TX2` → **Warning** + page reason **"The radio reports it is transmitting by itself (not by CAT).
+    Check it now."** Yes, a page alert: a radio on the air after our unkey is exactly what the operator must see.
+- **A11.4** The window runs under `_connectionLock`, never throws, and is the same for KeyUp, the watchdog's forced
+  release, Dispose and the unkey-on-connect (which normally reads `TX0` at once). The release's end is delayed only
+  when the radio is slow, by 1 s at most, well before the next own slot.
+- **1000 ms / 100 ms are decision values** (not measured). A11.1's logged times will show whether they fit.
+- **T26** (fake clock and port): `TX2, TX2, TX0` gives confirmed, no warning, time logged. `TX2` throughout gives a
+  Warning + page reason at 1000 ms. `TX1` then `TX0` gives one extra `TX0;` and confirmed. Timeout then `TX0` gives one
+  extra `TX0;` and confirmed. `TX1` throughout gives one extra `TX0;` only, then the Error + page reason. Never throws
+  in any of them.
+
 *Architect. Docs only; `src/`/`native/` diff empty.*
