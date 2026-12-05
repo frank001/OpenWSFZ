@@ -36,5 +36,5 @@ Tests first; unit tests only; fake ports and clock; `Q`-prefix calls only; test 
 
 - [x] 7.1 `REQUIREMENTS.md` FR-134 to FR-139 and history row 1.95; update FR-056 and FR-112 wording where it says `TX;`/`RX;`; `VERSION` 1.9.
 - [x] 7.2 Full unfiltered `dotnet test OpenWSFZ.slnx -c Release` (T20); the web tests; `openspec validate --all --strict`; `python tools/check_version_bump.py origin/main`; TraceabilityCheck. Do NOT run ASan/UBSan/fuzz locally.
-- [ ] 7.3 QA: HK-039 review of each Developer commit; NFR-021 and NFR-019 grep of the whole diff.
+- [x] 7.3 QA: HK-039 review of each Developer commit; NFR-021 and NFR-019 grep of the whole diff.
 - [ ] 7.4 QA: `pre_merge_check` in a new worktree; push on the Captain's go. No replay, no live check.

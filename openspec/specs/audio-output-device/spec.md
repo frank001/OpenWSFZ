@@ -5,9 +5,7 @@
 Specifies audio output device enumeration via `IAudioOutputDeviceProvider` and the REST
 endpoint that exposes the available output device list, mirroring the input-device
 enumeration in `audio-device`.
-
 ## Requirements
-
 ### Requirement: Audio output device enumeration via IAudioOutputDeviceProvider
 
 The application SHALL introduce an `IAudioOutputDeviceProvider` interface in
@@ -83,3 +81,18 @@ and injected into the endpoint handler.
 - **WHEN** a client sends `GET /api/v1/audio/output-devices` and no render devices are
   available (or the platform stub returns an empty list)
 - **THEN** the server SHALL respond with HTTP 200 and an empty JSON array `[]`
+
+### Requirement: A stale TX output device id is resolved by name before keying
+
+When an output device id is configured, the PTT guard SHALL, before calling the PTT controller, resolve it against the enumerated output devices with the same rule the capture side uses. A listed id SHALL be used as it is. A stale id with exactly one device of the stored name SHALL be replaced, persisted and logged as a Warning. No match or several matches SHALL refuse the key with reason `output-device-missing`. An empty list or a missing stored name SHALL leave the configured id in use. With no configured id this step SHALL be skipped.
+
+#### Scenario: The id changed but the name did not
+
+- **WHEN** the configured id is not listed and exactly one available device has the stored name
+- **THEN** the new id SHALL be persisted and the transmission SHALL proceed
+
+#### Scenario: The device is gone
+
+- **WHEN** neither the id nor the name matches
+- **THEN** the key SHALL be refused before PTT is asserted
+
