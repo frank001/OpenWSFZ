@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using OpenWSFZ.Abstractions;
 using OpenWSFZ.Rig;
 using OpenWSFZ.Rig.Internal;
@@ -37,7 +38,7 @@ public sealed class SerialCatPttTests
     private static async Task<(ScriptedCatRadio Radio, SerialCatConnection Sut)> ConnectAsync(string probe)
     {
         var radio = new ScriptedCatRadio { FrequencyReply = probe };
-        var sut   = new SerialCatConnection(new ScriptedPort(radio));
+        var sut   = new SerialCatConnection(new ScriptedPort(radio), time: new AutoAdvanceClock());
         await sut.ConnectAsync();
         radio.ClearWritten();
         return (radio, sut);
@@ -255,40 +256,133 @@ public sealed class SerialCatPttTests
         radio.PttWritten.Should().Equal("TX1;", "TX;", "TX0;");
     }
 
-    // ── T7: the 9-digit release ──────────────────────────────────────────────
+    // ── T7, T26: the 9-digit release and its read-back window ─────────────────
 
-    [Theory(DisplayName = "FR-135: T7, T24: a release writes TX0; first, retries it once on anything unusable, never throws")]
-    [InlineData(new[] { "TX0" },        PttOutcome.Confirmed,            1)]
-    [InlineData(new[] { "TX1", "TX0" }, PttOutcome.Confirmed,            2)]
-    [InlineData(new[] { "TX1", "TX1" }, PttOutcome.StillTransmitting,    2)]
-    [InlineData(new[] { "TX1" },        PttOutcome.StillTransmitting,    2)]   // second read times out
-    [InlineData(new[] { "TX2" },        PttOutcome.TransmittingByItself, 1)]
-    [InlineData(new[] { null, "TX0" },  PttOutcome.Confirmed,            2)]   // timeout, then unkeyed
-    [InlineData(new[] { "XY", "TX0" },  PttOutcome.Confirmed,            2)]   // nonsense, then unkeyed
-    [InlineData(new[] { "?", "TX0" },   PttOutcome.Confirmed,            2)]   // ? is skipped: a timeout
-    [InlineData(new string?[0],         PttOutcome.StillTransmitting,    2)]   // timeout twice
-    [InlineData(new[] { "XY", "XY" },   PttOutcome.StillTransmitting,    2)]
-    public async Task NineDigit_Release(string?[] replies, PttOutcome expected, int unkeys)
+    private const int ReadsInAWindow = 11;   // at once, then every 100 ms up to 1000 ms
+
+    private sealed class ReleaseLog : ILogger
     {
-        var (radio, sut) = await ConnectAsync(Nine);
+        public List<(LogLevel Level, string Message)> Entries { get; } = new();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? ex, Func<TState, Exception?, string> format)
+            => Entries.Add((level, format(state, ex)));
+    }
+
+    /// <summary>Connects a 9-digit radio that answers successive reads with <paramref name="replies"/>, the last one repeating.</summary>
+    private static async Task<(ScriptedCatRadio Radio, SerialCatConnection Sut, AutoAdvanceClock Clock, ReleaseLog Log)>
+        ReleasingAsync(params string?[] replies)
+    {
+        var radio = new ScriptedCatRadio { FrequencyReply = Nine };
+        var clock = new AutoAdvanceClock();
+        var log   = new ReleaseLog();
+        var sut   = new SerialCatConnection(new ScriptedPort(radio), log, clock);
+        await sut.ConnectAsync();
+        radio.ClearWritten();
         Replies(radio, replies);
+        Replies(radio, Enumerable.Repeat(replies[^1], 2 * ReadsInAWindow).ToArray());
+        return (radio, sut, clock, log);
+    }
 
-        (await sut.SetPttReportedAsync(false)).Should().Be(expected);
+    private static int Unkeys(ScriptedCatRadio radio) => radio.PttWritten.Count(w => w == "TX0;");
+    private static int Reads(ScriptedCatRadio radio)  => radio.PttWritten.Count(w => w == "TX;");
 
-        radio.PttWritten[0].Should().Be("TX0;");
-        radio.PttWritten.Count(w => w == "TX0;").Should().Be(unkeys);
+    [Fact(DisplayName = "FR-135: T26: TX2, TX2, TX0 is a confirmed release with no warning, and the time is logged")]
+    public async Task Release_RadioSlowToComeBack_Confirmed()
+    {
+        var (radio, sut, _, log) = await ReleasingAsync("TX2", "TX2", "TX0");
+
+        (await sut.SetPttReportedAsync(false)).Should().Be(PttOutcome.Confirmed);
+
+        radio.PttWritten.Should().Equal("TX0;", "TX;", "TX;", "TX;");
+        log.Entries.Should().Contain((LogLevel.Information, "Serial CAT: PTT release confirmed after 200 ms."));
+        log.Entries.Should().NotContain(e => e.Level >= LogLevel.Warning);
+    }
+
+    [Fact(DisplayName = "FR-135: T26: TX0 at the first read confirms at once")]
+    public async Task Release_Immediate_Confirmed()
+    {
+        var (radio, sut, clock, _) = await ReleasingAsync("TX0");
+
+        (await sut.SetPttReportedAsync(false)).Should().Be(PttOutcome.Confirmed);
+
+        radio.PttWritten.Should().Equal("TX0;", "TX;");
+        clock.Elapsed.Should().Be(TimeSpan.Zero);
+    }
+
+    [Fact(DisplayName = "FR-135: T26: TX2 for the whole window is waited on, then warned about at 1000 ms; no extra unkey")]
+    public async Task Release_Tx2Throughout_Warning()
+    {
+        var (radio, sut, clock, log) = await ReleasingAsync("TX2");
+
+        (await sut.SetPttReportedAsync(false)).Should().Be(PttOutcome.TransmittingByItself);
+
+        clock.Elapsed.Should().Be(TimeSpan.FromMilliseconds(1000));
+        Reads(radio).Should().Be(ReadsInAWindow);
+        Unkeys(radio).Should().Be(1);
+        log.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning);
+        log.Entries.Should().NotContain(e => e.Level == LogLevel.Error);
+    }
+
+    [Theory(DisplayName = "FR-135: T26: a first TX1, silence or nonsense gets exactly one more TX0; and TX0 then confirms")]
+    [InlineData("TX1")]
+    [InlineData(null)]
+    [InlineData("XY")]
+    [InlineData("?")]
+    public async Task Release_OneRepeat_ThenConfirmed(string? first)
+    {
+        var (radio, sut, _, _) = await ReleasingAsync(first, "TX0");
+
+        (await sut.SetPttReportedAsync(false)).Should().Be(PttOutcome.Confirmed);
+
+        radio.PttWritten.Should().Equal("TX0;", "TX;", "TX0;", "TX;");
+    }
+
+    [Theory(DisplayName = "FR-135: T26: TX1 or no usable answer for the whole window: one extra TX0; only, then the Error")]
+    [InlineData("TX1")]
+    [InlineData(null)]
+    [InlineData("XY")]
+    public async Task Release_NeverConfirmed_Error(string? reply)
+    {
+        var (radio, sut, clock, log) = await ReleasingAsync(reply);
+
+        (await sut.SetPttReportedAsync(false)).Should().Be(PttOutcome.StillTransmitting);
+
+        clock.Elapsed.Should().Be(TimeSpan.FromMilliseconds(1000));
+        Reads(radio).Should().Be(ReadsInAWindow);
+        Unkeys(radio).Should().Be(2);
+        log.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error);
         radio.PttWritten.Should().OnlyContain(w => w == "TX0;" || w == "TX;");
     }
 
-    [Fact(DisplayName = "FR-135: T24: an I/O error on every read-back does not throw, retries the unkey and reports still transmitting")]
+    [Fact(DisplayName = "FR-135: T26: TX1 and then TX2 to the end: the last read decides (warning)")]
+    public async Task Release_LastReadDecides()
+    {
+        var (radio, sut, _, _) = await ReleasingAsync("TX1", "TX2");
+
+        (await sut.SetPttReportedAsync(false)).Should().Be(PttOutcome.TransmittingByItself);
+        Unkeys(radio).Should().Be(2);
+    }
+
+    [Fact(DisplayName = "FR-135: T24: an I/O error on every read-back does not throw, retries the unkey once and reports still transmitting")]
     public async Task NineDigit_ReleaseReadIoError_DoesNotThrow()
     {
-        var (radio, sut) = await ConnectAsync(Nine);
+        var (radio, sut, _, _) = await ReleasingAsync("TX0");
         radio.PttReadThrows = new IOException("device removed");
 
         (await sut.SetPttReportedAsync(false)).Should().Be(PttOutcome.StillTransmitting);
 
-        radio.PttWritten.Count(w => w == "TX0;").Should().Be(2);
+        Unkeys(radio).Should().Be(2);
+    }
+
+    [Fact(DisplayName = "FR-135: T26: a failed second unkey write ends the release without throwing")]
+    public async Task Release_RepeatWriteFails_DoesNotThrow()
+    {
+        var (radio, sut, _, _) = await ReleasingAsync("TX1");
+        var unkeys = 0;
+        radio.WriteThrows = text => text == "TX0;" && ++unkeys == 2 ? new IOException("gone") : null;
+
+        (await sut.SetPttReportedAsync(false)).Should().Be(PttOutcome.StillTransmitting);
     }
 
     [Fact(DisplayName = "FR-135: T7: a release ignores a cancelled token")]

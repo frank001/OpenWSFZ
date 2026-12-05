@@ -7,6 +7,9 @@ internal static class CatReasons
 {
     public const string StillKeyed = "The radio may still be transmitting. Check it now.";
 
+    public const string TransmittingByItself =
+        "The radio reports it is transmitting by itself (not by CAT). Check it now.";
+
     public const string SentNotConfirmed = "PTT sent, not confirmed (no read-back for this command set)";
 
     // "Another program" first: that has been the cause seen in the field (#312).

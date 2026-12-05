@@ -9,7 +9,7 @@ public enum PttOutcome
     /// <summary>The command was written; this command set has no read-back.</summary>
     SentUnconfirmed,
 
-    /// <summary>Release only: no confirmation that the radio stopped, even after a second unkey.</summary>
+    /// <summary>Release only: no confirmation that the radio stopped, though it was asked again for a while.</summary>
     StillTransmitting,
 
     /// <summary>Release only: the radio reports it is transmitting by itself (not by CAT).</summary>

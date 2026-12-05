@@ -386,6 +386,10 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
             case PttOutcome.StillTransmitting:
                 _catState.TxAlert = CatReasons.StillKeyed;
                 break;
+            case PttOutcome.TransmittingByItself:
+                // On the air after our unkey: the operator must see it, whatever keyed it.
+                _catState.TxAlert = CatReasons.TransmittingByItself;
+                break;
             // null: a connection that reports no outcome returned normally (its own acknowledgement).
             case null or PttOutcome.Confirmed or PttOutcome.SentUnconfirmed:
                 _catState.TxAlert = null;

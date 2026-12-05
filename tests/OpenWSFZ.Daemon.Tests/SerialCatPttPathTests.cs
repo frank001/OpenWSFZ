@@ -54,7 +54,7 @@ internal sealed class ScriptedCatService : CatPollingService
     protected override Task PollDelayAsync(TimeSpan delay, CancellationToken ct) => _ticks.WaitAsync(ct);
 
     protected override IRadioConnection? CreateConnection(CatConfig config)
-        => new SerialCatConnection(new ScriptedPort(_radio));
+        => new SerialCatConnection(new ScriptedPort(_radio), time: new AutoAdvanceClock());
 }
 
 /// <summary>
@@ -255,7 +255,9 @@ public sealed class SerialCatPttPathTests
     public async Task StillKeyedAfterRelease_AlertUntilConfirmed()
     {
         await using var rig = await StartAsync(Nine);
-        foreach (var reply in new[] { "TX1", "TX1", "TX1", "TX0" }) rig.Radio.PttReplies.Enqueue(reply);
+        rig.Radio.PttReplies.Enqueue("TX1");                                   // the key
+        for (var i = 0; i < 11; i++) rig.Radio.PttReplies.Enqueue("TX1");      // every read of the first release window
+        rig.Radio.PttReplies.Enqueue("TX0");                                   // the second release
 
         await rig.Gate.SetPttAsync(true);
         await rig.Gate.SetPttAsync(false);
@@ -329,6 +331,21 @@ public sealed class SerialCatPttPathTests
 
         await rig.Gate.SetPttAsync(false);
         rig.State.PttNote.Should().BeNull();
+    }
+
+    [Theory(DisplayName = "FR-135: T26: a release that ends unconfirmed puts its own sentence on the page")]
+    [InlineData("TX2")]
+    [InlineData("TX1")]
+    public async Task UnconfirmedRelease_PageReason(string reply)
+    {
+        await using var rig = await StartAsync(Nine);
+        rig.Radio.PttReplies.Enqueue("TX1");   // the key
+        for (var i = 0; i < 20; i++) rig.Radio.PttReplies.Enqueue(reply);
+        await rig.Gate.SetPttAsync(true);
+
+        await rig.Gate.SetPttAsync(false);
+
+        rig.State.Reason.Should().Be(reply == "TX2" ? CatReasons.TransmittingByItself : CatReasons.StillKeyed);
     }
 
     // ── T12: gate refusals ────────────────────────────────────────────────────

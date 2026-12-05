@@ -44,7 +44,8 @@ namespace OpenWSFZ.Rig;
 /// </para>
 /// <list type="table">
 ///   <item><term>9 digits</term><description><c>TX1;</c> keys, <c>TX0;</c> unkeys, <c>TX;</c>
-///   reads the state back (<c>TXn;</c>).</description></item>
+///   reads the state back (<c>TXn;</c>); after an unkey it is read until the radio says
+///   <c>TX0;</c>, for up to a second.</description></item>
 ///   <item><term>11 digits</term><description><c>TX;</c> keys, <c>RX;</c> unkeys, no read-back.
 ///   (In this set <c>TX0;</c> and <c>TX1;</c> <b>key</b>, so the two sets are never mixed.)</description></item>
 ///   <item><term>8 or 10 digits, or no probe</term><description>no PTT byte is ever written.</description></item>
@@ -58,6 +59,11 @@ public sealed class SerialCatConnection : IRadioConnection, IPttReportingConnect
     private const int    MaxFreqDigits    = 11;
     private const string CatCommand       = "FA;";
     private const string ResponseDelim    = ";";
+
+    // How long a release waits for the radio to come back to receive, and how often it asks
+    // (FR-135). Decision values, not measured: the logged "confirmed after N ms" will show.
+    private const int ReleaseWindowMs    = 1000;
+    private const int ReleaseReadEveryMs = 100;
 
     /// <summary>Which PTT commands this connection may write; decided by the probe only.</summary>
     private enum PttCommandSet
@@ -84,6 +90,7 @@ public sealed class SerialCatConnection : IRadioConnection, IPttReportingConnect
 
     private readonly ISerialPort _port;
     private readonly ILogger?    _logger;
+    private readonly TimeProvider _time;
 
     // Rig's native FA command digit width, discovered on the first successful GET.
     // Written exactly once (0 → measured value); read-only after that.
@@ -107,8 +114,9 @@ public sealed class SerialCatConnection : IRadioConnection, IPttReportingConnect
     /// Creates a <see cref="SerialCatConnection"/> backed by the supplied
     /// <paramref name="serialPort"/> abstraction.  Used by unit tests.
     /// </summary>
-    internal SerialCatConnection(ISerialPort serialPort, ILogger? logger = null)
+    internal SerialCatConnection(ISerialPort serialPort, ILogger? logger = null, TimeProvider? time = null)
     {
+        _time             = time ?? TimeProvider.System;
         _port             = serialPort;
         _port.ReadTimeout = ReadTimeoutMs;
         _logger           = logger;
@@ -267,8 +275,8 @@ public sealed class SerialCatConnection : IRadioConnection, IPttReportingConnect
     /// Key only: <c>cat-ptt-unsupported</c> (no command set; nothing written) or
     /// <c>ptt-not-confirmed</c> (the radio did not confirm; the unkey has been written).
     /// </exception>
-    public Task<PttOutcome> SetPttReportedAsync(bool transmitting, CancellationToken cancellationToken = default)
-        => Task.FromResult(transmitting ? Key(cancellationToken) : Unkey());
+    public async Task<PttOutcome> SetPttReportedAsync(bool transmitting, CancellationToken cancellationToken = default)
+        => transmitting ? Key(cancellationToken) : await UnkeyAsync().ConfigureAwait(false);
 
     private PttOutcome Key(CancellationToken ct)
     {
@@ -340,7 +348,7 @@ public sealed class SerialCatConnection : IRadioConnection, IPttReportingConnect
         }
     }
 
-    private PttOutcome Unkey()
+    private async Task<PttOutcome> UnkeyAsync()
     {
         switch (_pttSet)
         {
@@ -350,7 +358,7 @@ public sealed class SerialCatConnection : IRadioConnection, IPttReportingConnect
 
             case PttCommandSet.NineDigit:
                 Send(NineUnkeyCommand);   // a failed write (port gone) is the only thing that throws
-                return ConfirmUnkey();
+                return await ConfirmUnkeyAsync().ConfigureAwait(false);
 
             default:
                 _logger?.LogDebug("Serial CAT: no PTT command set for this radio — nothing written on release.");
@@ -359,12 +367,16 @@ public sealed class SerialCatConnection : IRadioConnection, IPttReportingConnect
     }
 
     /// <summary>
-    /// Reads the state after the unkey. Anything but "unkeyed" or "keyed by the radio itself"
-    /// (still keyed, no reply, nonsense) gets one more unkey and one more read.
+    /// Reads the state at once and then every <see cref="ReleaseReadEveryMs"/> for up to
+    /// <see cref="ReleaseWindowMs"/>, until the radio says it is unkeyed: it may still be switching
+    /// back to receive right after the unkey. "Keyed by the radio itself" is only waited on; the
+    /// first "still keyed by CAT" or unusable read gets one more unkey. Never cancelled, and a read
+    /// never makes it throw.
     /// </summary>
-    private PttOutcome ConfirmUnkey()
+    private async Task<PttOutcome> ConfirmUnkeyAsync()
     {
-        var retried = false;
+        var started  = _time.GetTimestamp();
+        var repeated = false;
         while (true)
         {
             string? reply = null;
@@ -374,39 +386,49 @@ public sealed class SerialCatConnection : IRadioConnection, IPttReportingConnect
             }
             catch (Exception ex)
             {
-                _logger?.LogWarning("Serial CAT: the PTT release could not be read back — {Message}", ex.Message);
+                _logger?.LogDebug("Serial CAT: the PTT release could not be read back — {Message}", ex.Message);
             }
 
-            switch (reply)
+            var elapsed = _time.GetElapsedTime(started);
+            if (reply == NineUnkeyed)
             {
-                case NineUnkeyed:
-                    _logger?.LogInformation("Serial CAT: PTT release confirmed.");
-                    return PttOutcome.Confirmed;
+                _logger?.LogInformation(
+                    "Serial CAT: PTT release confirmed after {ElapsedMs} ms.", (int)elapsed.TotalMilliseconds);
+                return PttOutcome.Confirmed;
+            }
 
-                case NineKeyedByRadio:
-                    _logger?.LogWarning("Serial CAT: the radio is transmitting by itself (not by CAT).");
+            if (reply != NineKeyedByRadio && !repeated)
+            {
+                repeated = true;
+                try
+                {
+                    Send(NineUnkeyCommand);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogError(ex,
+                        "Serial CAT: could not write the second unkey — the radio may still be transmitting.");
+                    return PttOutcome.StillTransmitting;
+                }
+            }
+
+            if (elapsed.TotalMilliseconds >= ReleaseWindowMs)
+            {
+                if (reply == NineKeyedByRadio)
+                {
+                    _logger?.LogWarning(
+                        "Serial CAT: {ElapsedMs} ms after the unkey the radio reports it is transmitting by itself (not by CAT).",
+                        (int)elapsed.TotalMilliseconds);
                     return PttOutcome.TransmittingByItself;
-            }
+                }
 
-            if (retried)
-            {
                 _logger?.LogError(
-                    "Serial CAT: no confirmation of the release after a second unkey (read-back '{Reply}') — " +
-                    "the radio may still be transmitting.", reply ?? "none");
+                    "Serial CAT: no confirmation of the release within {ElapsedMs} ms (last read-back '{Reply}') — " +
+                    "the radio may still be transmitting.", (int)elapsed.TotalMilliseconds, reply ?? "none");
                 return PttOutcome.StillTransmitting;
             }
 
-            retried = true;
-            try
-            {
-                Send(NineUnkeyCommand);
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogError(ex,
-                    "Serial CAT: could not write the second unkey — the radio may still be transmitting.");
-                return PttOutcome.StillTransmitting;
-            }
+            await Task.Delay(TimeSpan.FromMilliseconds(ReleaseReadEveryMs), _time).ConfigureAwait(false);
         }
     }
 
