@@ -195,7 +195,9 @@ public sealed class CatPttController : IPttController
 
         if (!_pttAsserted) return;
 
-        // FR-135: the call-serialisation lock is released even when the unkey write throws.
+        // FR-135: the call-serialisation lock is released even when the unkey write throws. The
+        // asserted flag is cleared only once the unkey went out, so a later KeyUpAsync (an abort)
+        // or DisposeAsync tries again.
         try
         {
             var ptt = _configStore.Current.Ptt;
@@ -203,11 +205,11 @@ public sealed class CatPttController : IPttController
                 await Task.Delay(ptt.TailTimeMs, CancellationToken.None).ConfigureAwait(false);
 
             await _pttGate.SetPttAsync(false, CancellationToken.None).ConfigureAwait(false);
+            _pttAsserted = false;
             _logger.LogInformation("CatPttController: KeyUp — PTT released (CAT).");
         }
         finally
         {
-            _pttAsserted = false;
             ReleaseTxLockOnce();
         }
     }

@@ -283,8 +283,8 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
 
     // ── ICatPttGate ───────────────────────────────────────────────────────────
 
-    /// <summary>How long the best-effort unkey before closing a keyed link may take.</summary>
-    private static readonly TimeSpan CloseUnkeyTimeout = TimeSpan.FromSeconds(2);
+    /// <summary>How long a best-effort unkey (after a failed key, or before closing a keyed link) may take.</summary>
+    private static readonly TimeSpan BestEffortUnkeyTimeout = TimeSpan.FromSeconds(2);
 
     // The connection a key was sent on and not yet released; null when nothing is keyed through
     // this gate. Read and written under _connectionLock.
@@ -332,6 +332,14 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
             {
                 // A refusal means the connection wrote nothing, or has already written the unkey.
                 _keyedOn = null;
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // Anything else may have keyed the radio (a lost acknowledgement, a cancellation),
+                // and nothing else would unkey: the controller never saw the key succeed.
+                _logger.LogWarning("CAT: the key command failed — {Message}. Sending the unkey.", ex.Message);
+                await TryReleaseAsync(conn, "after the failed key").ConfigureAwait(false);
                 throw;
             }
 
@@ -396,11 +404,30 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
             case PttOutcome.StillTransmitting:
                 _catState.TxAlert = CatReasons.StillKeyed;
                 break;
-            case PttOutcome.Confirmed or PttOutcome.SentUnconfirmed:
+            // null: a connection that reports no outcome returned normally (its own acknowledgement).
+            case null or PttOutcome.Confirmed or PttOutcome.SentUnconfirmed:
                 _catState.TxAlert = null;
                 break;
         }
         return outcome;
+    }
+
+    /// <summary>
+    /// A best-effort unkey on its own bounded token. A failure is logged and sets the alert, and
+    /// never replaces the caller's exception. Caller holds <see cref="_connectionLock"/>.
+    /// </summary>
+    private async Task TryReleaseAsync(IRadioConnection conn, string when)
+    {
+        using var timeout = new CancellationTokenSource(BestEffortUnkeyTimeout);
+        try
+        {
+            await ReleaseOnAsync(conn, timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                "CAT: the unkey {When} failed — {Message}. The radio may still be transmitting.", when, ex.Message);
+        }
     }
 
     private static async Task<PttOutcome?> SendPttAsync(
@@ -425,17 +452,7 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
             if (ReferenceEquals(_keyedOn, connection))
             {
                 _logger.LogWarning("CAT: closing the link while the transmitter is keyed — unkeying first.");
-                using var timeout = new CancellationTokenSource(CloseUnkeyTimeout);
-                try
-                {
-                    await ReleaseOnAsync(connection, timeout.Token).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(
-                        "CAT: the unkey before closing the link failed — {Message}. The radio may still be transmitting.",
-                        ex.Message);
-                }
+                await TryReleaseAsync(connection, "before closing the link").ConfigureAwait(false);
                 _keyedOn = null;   // this connection is gone either way
                 PublishNoticesIfChanged();
             }

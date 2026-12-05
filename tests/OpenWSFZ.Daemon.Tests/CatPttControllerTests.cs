@@ -291,6 +291,44 @@ public sealed class CatPttControllerTests
         if (path != "dispose") await sut.DisposeAsync();
     }
 
+    [Fact(DisplayName = "FR-135: an unkey that threw is written again by the next KeyUpAsync; the lock is free after both")]
+    public async Task UnkeyThrewOnce_NextKeyUpRetries()
+    {
+        await using var sut = MakeSut(out var gate);
+        var unkeys = 0;
+        gate.SetPttAsync(false, Arg.Any<CancellationToken>())
+            .Returns(_ => ++unkeys == 1 ? Task.FromException(new IOException("port busy")) : Task.CompletedTask);
+        sut.LoadAudio(SomeSamples);
+        await sut.KeyDownAsync();
+
+        await FluentActions.Awaiting(() => sut.KeyUpAsync()).Should().ThrowAsync<IOException>();
+        sut.TxLockFree.Should().BeTrue();
+
+        await sut.KeyUpAsync();
+        unkeys.Should().Be(2);
+        sut.TxLockFree.Should().BeTrue();
+
+        await sut.KeyUpAsync();
+        unkeys.Should().Be(2, "once the unkey went out there is nothing left to release");
+    }
+
+    [Fact(DisplayName = "FR-135: an unkey that threw is tried again by DisposeAsync")]
+    public async Task UnkeyThrew_DisposeRetries()
+    {
+        var sut = MakeSut(out var gate);
+        var unkeys = 0;
+        gate.SetPttAsync(false, Arg.Any<CancellationToken>())
+            .Returns(_ => ++unkeys == 1 ? Task.FromException(new IOException("port busy")) : Task.CompletedTask);
+        sut.LoadAudio(SomeSamples);
+        await sut.KeyDownAsync();
+        await FluentActions.Awaiting(() => sut.KeyUpAsync()).Should().ThrowAsync<IOException>();
+
+        await sut.DisposeAsync();
+
+        unkeys.Should().Be(2);
+        sut.TxLockFree.Should().BeTrue();
+    }
+
     [Fact(DisplayName = "FR-135: a refused key-down plays no audio and leaves the lock free")]
     public async Task KeyRefused_NoAudio_LockFree()
     {

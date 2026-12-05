@@ -312,6 +312,79 @@ public sealed class SerialCatPttPathTests
         }
     }
 
+    // ── A key that fails on a connection with no read-back of its own (K1 for the gate) ──
+
+    private sealed class SubstituteCatService(IRadioConnection connection, CatState state, IConfigStore store)
+        : CatPollingService(state, store, new CatEventBus(Guid.NewGuid()),
+            NullLogger<CatPollingService>.Instance, NullLoggerFactory.Instance)
+    {
+        protected override TimeSpan PostConnectSettleDelay => TimeSpan.Zero;
+        protected override Task PollDelayAsync(TimeSpan delay, CancellationToken ct) => Task.Delay(Timeout.InfiniteTimeSpan, ct);
+        protected override IRadioConnection? CreateConnection(CatConfig config) => connection;
+    }
+
+    private static async Task<(SubstituteCatService Service, CatState State, IRadioConnection Connection)> StartPlainAsync()
+    {
+        var connection = Substitute.For<IRadioConnection>();   // not an IPttReportingConnection, as the network link
+        connection.IsConnected.Returns(true);
+        connection.GetDialFrequencyMhzAsync(Arg.Any<CancellationToken>()).Returns(14.074);
+        var state = new CatState();
+        var store = new RigTestConfigStore(new AppConfig() with { Cat = new CatConfig { Enabled = true, RigModel = "RigCtld" } });
+        var service = new SubstituteCatService(connection, state, store);
+        await service.StartAsync(CancellationToken.None);
+        await Poll.WaitForEqualAsync(() => state.Status, CatConnectionStatus.Connected);
+        return (service, state, connection);
+    }
+
+    [Theory(DisplayName = "FR-135: a key that fails or is cancelled gets an unkey on its own token, and the original exception leaves")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedKey_IsUnkeyed(bool cancelled)
+    {
+        var (service, state, connection) = await StartPlainAsync();
+        using var cts = new CancellationTokenSource();
+        Exception failure = cancelled ? new OperationCanceledException(cts.Token) : new IOException("acknowledgement lost");
+        connection.SetPttAsync(true, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            if (cancelled) cts.Cancel();
+            return Task.FromException(failure);
+        });
+        var unkeyTokenWasLive = false;
+        connection.SetPttAsync(false, Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            unkeyTokenWasLive = !call.Arg<CancellationToken>().IsCancellationRequested;
+            return Task.CompletedTask;
+        });
+
+        var act = () => ((ICatPttGate)service).SetPttAsync(true, cts.Token);
+
+        (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(failure);
+        await connection.Received(1).SetPttAsync(false, Arg.Any<CancellationToken>());
+        unkeyTokenWasLive.Should().BeTrue();
+        state.TxAlert.Should().BeNull();
+        await service.StopAsync(CancellationToken.None);
+        await connection.Received(1).SetPttAsync(false, Arg.Any<CancellationToken>());   // nothing left to unkey at close
+    }
+
+    [Fact(DisplayName = "FR-135: when that unkey fails too the alert is set, the original exception leaves, and a later release clears it")]
+    public async Task FailedKey_UnkeyFails_Alert()
+    {
+        var (service, state, connection) = await StartPlainAsync();
+        var failure = new IOException("acknowledgement lost");
+        connection.SetPttAsync(true, Arg.Any<CancellationToken>()).Returns(Task.FromException(failure));
+        connection.SetPttAsync(false, Arg.Any<CancellationToken>())
+                  .Returns(Task.FromException(new IOException("link gone")), Task.CompletedTask);
+        ICatPttGate gate = service;
+
+        (await FluentActions.Awaiting(() => gate.SetPttAsync(true)).Should().ThrowAsync<IOException>())
+            .Which.Should().BeSameAs(failure);
+        state.TxAlert.Should().Be(CatReasons.StillKeyed);
+
+        await gate.SetPttAsync(false);
+        state.TxAlert.Should().BeNull();
+        await service.StopAsync(CancellationToken.None);
+    }
+
     private static string? AbortReason(NSubstitute.Core.ICall call)
         => call.GetMethodInfo().Name == nameof(ITxEventBus.Publish) ? call.GetArguments()[4] as string : null;
 }
