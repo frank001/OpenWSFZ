@@ -1163,6 +1163,11 @@ public static class WebApp
         // access — see POST /api/v1/system/restart below).
         var pttController = app.Services.GetService<IPttController>();
 
+        // Colour palettes (FR-144): mapped only where the host gave them a folder (the daemon does;
+        // most test fixtures do not).
+        if (app.Services.GetService<PaletteStore>() is { } palettes)
+            PaletteEndpoints.Map(app, palettes);
+
         // Rig set endpoints (issue #252, FR-114).
         RigEndpoints.Map(app, app.Services.GetService<IRigController>(), app.Services.GetService<IRigControlsView>());
         var recentQsos     = app.Services.GetService<RecentQsoRegister>();   // issues #313/#314

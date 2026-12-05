@@ -1,0 +1,121 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace OpenWSFZ.Web;
+
+/// <summary>
+/// The palette API (FR-144), under the same authentication as the rest of <c>/api</c>. Bodies are
+/// read and written as JSON nodes, so no type needs to be added to the source-generated context.
+/// </summary>
+internal static class PaletteEndpoints
+{
+    private const int MaxBodyBytes = 64 * 1024;
+
+    public static void Map(IEndpointRouteBuilder app, PaletteStore store)
+    {
+        app.MapGet("/api/v1/palette/active.css", (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Text(store.ActiveCss(), "text/css");
+        });
+
+        app.MapGet("/api/v1/palettes", () =>
+        {
+            var (names, invalid, active) = store.List();
+            var tokens = new JsonArray();
+            foreach (var t in store.Tokens)
+                tokens.Add(new JsonObject
+                {
+                    ["token"] = t.Token, ["group"] = t.Group, ["label"] = t.Label, ["default"] = t.Default,
+                });
+            return Json(new JsonObject
+            {
+                ["names"]   = Array(names),
+                ["invalid"] = Array(invalid),
+                ["active"]  = active,
+                ["tokens"]  = tokens,
+            });
+        });
+
+        app.MapGet("/api/v1/palettes/{name}", (string name) =>
+        {
+            if (store.Read(name) is not { } palette) return Results.NotFound();
+
+            var entries = new JsonObject();
+            foreach (var (token, value) in palette.Entries) entries[token] = value;
+            return Json(new JsonObject { ["name"] = palette.Name, ["entries"] = entries });
+        });
+
+        app.MapPut("/api/v1/palettes/active", async (HttpRequest request) =>
+            await BodyAsync(request) is { } body && Text(body["name"]) is { } name
+                ? Answer(store.SetActive(name))
+                : Results.BadRequest("A JSON body with a name is required."));
+
+        app.MapPut("/api/v1/palettes/{name}", async (string name, HttpRequest request) =>
+        {
+            if (await BodyAsync(request) is not { } body || body["entries"] is not JsonObject given)
+                return Results.BadRequest("A JSON body with an entries object is required.");
+
+            var entries = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (token, node) in given)
+            {
+                if (Text(node) is not { } value) return Answer(PaletteError.BadValue);
+                entries[token] = value;
+            }
+            return Answer(store.Save(name, entries));
+        });
+
+        app.MapPost("/api/v1/palettes/Default/reset", () =>
+        {
+            store.ResetDefault();
+            return Results.Ok();
+        });
+
+        app.MapPost("/api/v1/palettes/{name}/copy", async (string name, HttpRequest request) =>
+            Answer(store.Copy(name, Text((await BodyAsync(request))?["newName"]))));
+
+        app.MapPost("/api/v1/palettes/{name}/rename", async (string name, HttpRequest request) =>
+            Answer(store.Rename(name, Text((await BodyAsync(request))?["newName"]))));
+
+        app.MapDelete("/api/v1/palettes/{name}", (string name) => Answer(store.Delete(name)));
+    }
+
+    private static IResult Answer(PaletteError error) => error switch
+    {
+        PaletteError.None     => Results.Ok(),
+        PaletteError.NotFound => Results.NotFound(),
+        PaletteError.Clash    => Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                                     detail: "a palette with that name already exists"),
+        PaletteError.BadValue => Results.BadRequest("A colour must be #rgb, #rrggbb, #rrggbbaa or rgba(r, g, b, a)."),
+        _                     => Results.BadRequest(
+                                     "A palette name is 1 to 40 letters, digits, spaces, _ or -, and not a reserved name."),
+    };
+
+    private static async Task<JsonObject?> BodyAsync(HttpRequest request)
+    {
+        if (request.ContentLength > MaxBodyBytes) return null;
+        try
+        {
+            return await JsonNode.ParseAsync(request.Body) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? Text(JsonNode? node)
+        => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    private static JsonArray Array(IEnumerable<string> values)
+    {
+        var array = new JsonArray();
+        foreach (var value in values) array.Add(JsonValue.Create(value));
+        return array;
+    }
+
+    private static IResult Json(JsonObject body) => Results.Content(body.ToJsonString(), "application/json");
+}
