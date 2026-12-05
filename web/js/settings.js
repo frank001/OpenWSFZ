@@ -9,6 +9,7 @@
 
 import { isEmbedded, getConfig, getDevices, getOutputDevices, postConfig, getStatus, getSerialPorts, getFrequencies, postFrequencies, postCatRetry, postPttTest, postSystemRestart, getApiKey, getLogsTail, getRegionDataStatus, postRegionDataRefresh, getRegionDataLookup } from './api.js';
 import { resolveUnknownCheckboxDisplay } from './decodeNoiseSuppression.js';
+import { changedSetting } from './settingsLogic.js';
 import { decoderEffortShown, decoderThreadsPayload, decoderThreadsLoaded, decoderThreadsAutoHint, decoderChoicePayload } from './decoderThreads.js';
 
 const deviceSelect          = /** @type {HTMLSelectElement} */ (document.getElementById('device-select'));
@@ -66,6 +67,11 @@ const pttWatchdogTimeoutMs = /** @type {HTMLInputElement}  */ (document.getEleme
 const pttTestBtn           = /** @type {HTMLButtonElement} */ (document.getElementById('ptt-test-btn'));
 const pttTestBadge         = /** @type {HTMLElement}       */ (document.getElementById('ptt-test-badge'));
 const pttMethodRestartLink = /** @type {HTMLAnchorElement} */ (document.getElementById('ptt-method-restart-link'));
+
+// FR-134: the one switch that stops all transmitting.
+const txTransmitAllowed = /** @type {HTMLInputElement} */ (document.getElementById('tx-transmit-allowed'));
+/** The value the page loaded; the save posts it only when the operator changed it. */
+let _loadedTransmitAllowed = true;
 
 // Restart Daemon action (remote-daemon-restart).
 const restartDaemonBtn     = /** @type {HTMLButtonElement} */ (document.getElementById('restart-daemon-btn'));
@@ -432,6 +438,7 @@ function snapshotForm() {
       role:                 generalTxRole?.value ?? 'Answerer',
       callerPartnerSelect:  generalCallerPartnerSelect?.value ?? 'First',
       qsoConfirmation:      generalQsoConfirmation?.checked ?? true,
+      transmitAllowed:      txTransmitAllowed.checked,
     },
     // FR-043: include frequency table in dirty-state comparison (FR-040).
     _frequencies:         snapshotFrequencies(),
@@ -980,6 +987,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // TX auto-answer (ft8-qso-answerer-v1).
     const tx = config.tx ?? {};
+    _loadedTransmitAllowed    = tx.transmitAllowed ?? true;
+    txTransmitAllowed.checked = _loadedTransmitAllowed;
     txCallsign.value          = tx.callsign        ?? 'Q1OFZ';
     txGrid.value              = tx.grid            ?? 'JO33';
     // A-02: pre-populate numeric TX fields so Save does not submit browser default (0).
@@ -1528,6 +1537,10 @@ saveBtn.addEventListener('click', async () => {
     },
   };
 
+  // FR-134: posted only when changed, so a page opened before another one switched transmitting off
+  // cannot switch it on again with an unrelated save.
+  Object.assign(tx, changedSetting('transmitAllowed', _loadedTransmitAllowed, txTransmitAllowed.checked));
+
   // FR-043: collect current frequency table entries for parallel POST.
   const freqEntries = collectFrequencies();
 
@@ -1625,6 +1638,7 @@ saveBtn.addEventListener('click', async () => {
       showFeedback('Saved ✓', 'success');
       refreshPskReporterStatus();
     }
+    _loadedTransmitAllowed = txTransmitAllowed.checked;
     _cleanSnapshot = snapshotForm();
     syncDirtyUI();          // clears the badge and removes the beforeunload guard
     setTimeout(() => { saveBtn.disabled = false; }, 2000);

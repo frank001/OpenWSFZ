@@ -523,6 +523,10 @@ IAuthPolicy authPolicy = (remoteAccess.Enabled && !string.IsNullOrEmpty(remoteAc
     : new NullAuthPolicy();
 
 startupLogger.LogInformation(
+    "Transmitting: tx.transmitAllowed={TransmitAllowed}.",
+    configStore.Current.Tx?.TransmitAllowed ?? true);
+
+startupLogger.LogInformation(
     "Remote access: Enabled={Enabled} → bind={BindPolicy}, auth={AuthPolicy}.",
     remoteAccess.Enabled,
     bindPolicy.GetType().Name,

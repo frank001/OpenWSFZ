@@ -6,8 +6,9 @@ namespace OpenWSFZ.Daemon;
 
 /// <summary>
 /// Decorator around the selected <see cref="IPttController"/> (issue #252, FR-116). Always
-/// installed. With <c>tx.rigInterlock.enabled</c> false it is a pure pass-through that only tracks
-/// the keyed state (decision D1); with it true it refuses every <see cref="KeyDownAsync"/> (the
+/// installed. With <c>tx.transmitAllowed</c> false it refuses every key-down (FR-134). Otherwise,
+/// with <c>tx.rigInterlock.enabled</c> false it is a pass-through that tracks the keyed state
+/// (decision D1); with it true it refuses every <see cref="KeyDownAsync"/> (the
 /// QSO services and the PTT test endpoint alike) when the rig is not as required and throws
 /// <see cref="PttRefusedException"/> without ever calling the inner controller.
 /// </summary>
@@ -46,6 +47,13 @@ public sealed class RigPttGuard : IPttController, IPttKeyState
     /// <inheritdoc/>
     public async Task KeyDownAsync(CancellationToken ct = default)
     {
+        // FR-134: checked first. Every TX path comes through here, so this one test stops them all.
+        if (!(_configStore.Current.Tx?.TransmitAllowed ?? true))
+        {
+            _logger.LogWarning("PTT: transmit refused — transmitting is switched off (tx.transmitAllowed=false).");
+            throw new PttRefusedException("transmit-off");
+        }
+
         var refusal = EvaluateInterlock();
         if (refusal is not null)
         {

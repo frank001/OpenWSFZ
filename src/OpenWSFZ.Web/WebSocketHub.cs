@@ -418,7 +418,10 @@ internal static class WebSocketHub
                 deviceConfiguredAndDecodingEnabled, initialSnapshot.CaptureActive) ?? "Idle",
             CaptureRestartCount: captureRecovery?.CaptureRestartCount ?? 0,
             ConsecutiveCaptureFailures: captureRecovery?.ConsecutiveCaptureFailures ?? 0,
-            LastCaptureError: captureRecovery?.LastCaptureError);
+            LastCaptureError: captureRecovery?.LastCaptureError)
+        {
+            TransmitAllowed = txCfg.TransmitAllowed,
+        };
         return new WsMessage(Type: "status", Payload: status);
     }
 

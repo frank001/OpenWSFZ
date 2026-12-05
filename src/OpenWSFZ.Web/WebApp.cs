@@ -422,6 +422,7 @@ public static class WebApp
                 RigStateAgeMs       = rigFields.StateAgeMs,
                 RigctldLaunchState  = rigFields.LaunchState,
                 RigctldRestartCount = rigFields.RestartCount,
+                TransmitAllowed     = store.Current.Tx?.TransmitAllowed ?? true,
             });
         });
 
@@ -817,7 +818,10 @@ public static class WebApp
                 CaptureState:        startRecovery.CaptureState,
                 CaptureRestartCount: startRecovery.CaptureRestartCount,
                 ConsecutiveCaptureFailures: startRecovery.ConsecutiveCaptureFailures,
-                LastCaptureError:    startRecovery.LastCaptureError));
+                LastCaptureError:    startRecovery.LastCaptureError)
+            {
+                TransmitAllowed = store.Current.Tx?.TransmitAllowed ?? true,
+            });
         });
 
         app.MapPost("/api/v1/decode/stop", async (
@@ -850,7 +854,10 @@ public static class WebApp
                 CaptureState:        stopRecovery.CaptureState,
                 CaptureRestartCount: stopRecovery.CaptureRestartCount,
                 ConsecutiveCaptureFailures: stopRecovery.ConsecutiveCaptureFailures,
-                LastCaptureError:    stopRecovery.LastCaptureError));
+                LastCaptureError:    stopRecovery.LastCaptureError)
+            {
+                TransmitAllowed = store.Current.Tx?.TransmitAllowed ?? true,
+            });
         });
 
         // ── Decode filter endpoints (decode-panel-filtering) ──────────────────
@@ -1304,6 +1311,13 @@ public static class WebApp
 
         app.MapPost("/api/v1/ptt/test", async (IConfigStore store, CancellationToken ct) =>
         {
+            // FR-134: before everything else, so the operator gets the same answer whatever the method.
+            if (!(store.Current.Tx?.TransmitAllowed ?? true))
+                return Results.Json(
+                    PttTestResponse.Refused("transmit-off"),
+                    AppJsonContext.Default.PttTestResponse,
+                    statusCode: StatusCodes.Status409Conflict);
+
             if (qsoController?.Keying == true)
                 return Results.Problem(
                     statusCode: StatusCodes.Status409Conflict,
@@ -1330,9 +1344,9 @@ public static class WebApp
             }
             catch (PttRefusedException refused)
             {
-                // Issue #252 (FR-116): the rig interlock refused; the inner controller was never called.
+                // FR-116, FR-135, FR-139: refused; nothing was transmitted.
                 return Results.Json(
-                    new PttTestResponse("refused", refused.Reason),
+                    PttTestResponse.Refused(refused.Reason),
                     AppJsonContext.Default.PttTestResponse,
                     statusCode: StatusCodes.Status409Conflict);
             }

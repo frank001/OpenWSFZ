@@ -107,6 +107,29 @@ public sealed class RigPttGuardTests
         await inner.Received(1).KeyDownAsync(Arg.Any<CancellationToken>());
     }
 
+    [Theory(DisplayName = "FR-134: T1: transmitting off refuses every key-down before the interlock; the inner controller is never called; key-up passes")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TransmitOff_Refused(bool interlockEnabled)
+    {
+        var inner   = Substitute.For<IPttController>();
+        var tracker = new PttKeyTracker();
+        var store   = new RigTestConfigStore(new AppConfig() with
+        {
+            // With the interlock on and no rig reading, only the order of the checks gives transmit-off.
+            Tx = new TxConfig { TransmitAllowed = false, RigInterlock = new RigInterlockConfig { Enabled = interlockEnabled } },
+        });
+        var guard = new RigPttGuard(inner, store, rig: null, tracker, NullLogger.Instance);
+
+        (await FluentActions.Awaiting(() => guard.KeyDownAsync()).Should().ThrowAsync<PttRefusedException>())
+            .Which.Reason.Should().Be("transmit-off");
+        await inner.DidNotReceive().KeyDownAsync(Arg.Any<CancellationToken>());
+        tracker.IsKeyed.Should().BeFalse();
+
+        await guard.KeyUpAsync();
+        await inner.Received(1).KeyUpAsync(Arg.Any<CancellationToken>());
+    }
+
     [Fact(DisplayName = "FR-116: A2: the guard tracks the keyed state from key-down to the end of key-up")]
     public async Task Guard_TracksKeyedState()
     {

@@ -161,6 +161,27 @@ public sealed class PttTestEndpointTests : IClassFixture<PttTestFixture>
             "AudioVox has nothing to test — the controller must never be touched");
     }
 
+    [Theory(DisplayName = "FR-134: T1: POST /api/v1/ptt/test answers 409 transmit-off for every method while transmitting is off")]
+    [InlineData("AudioVox")]
+    [InlineData("CatCommand")]
+    [InlineData("SerialRtsDtr")]
+    public async Task PostPttTest_TransmitOff_Refused(string method)
+    {
+        await _fixture.ConfigStore.SaveAsync(new AppConfig
+        {
+            Ptt = new PttConfig { Method = method },
+            Tx  = new TxConfig { TransmitAllowed = false },
+        });
+
+        var response = await _client.PostAsync("/api/v1/ptt/test", content: null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        doc.RootElement.GetProperty("result").GetString().Should().Be("refused");
+        doc.RootElement.GetProperty("reason").GetString().Should().Be("transmit-off");
+        _fixture.PttController.Calls.Should().BeEmpty();
+    }
+
     [Fact(DisplayName = "FR-057: cat-tx-ptt 17.7, POST /api/v1/ptt/test returns 409 while a real QSO is keying")]
     public async Task PostPttTest_WhileKeying_Returns409()
     {

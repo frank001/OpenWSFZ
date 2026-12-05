@@ -136,6 +136,9 @@ public sealed record DaemonStatus(
     /// </summary>
     public int ProcessorCount { get; init; } = Environment.ProcessorCount;
 
+    /// <summary><c>tx.transmitAllowed</c> (FR-134); the main page says so while it is false.</summary>
+    public bool TransmitAllowed { get; init; } = true;
+
     // Rig fields (issue #252, FR-113): null when the link cannot report (SerialCat, CAT off) or
     // before the first reading, so the rest of the status is identical to the build before.
 

@@ -1433,11 +1433,18 @@ function unlessDialFocused(apply) {
   }
 }
 
+/** FR-134: says so while transmitting is switched off. Engage, CQ and Resend stay clickable: the daemon refuses. */
+function setTransmitAllowed(allowed) {
+  const notice = document.getElementById('tx-off-notice');
+  if (notice) notice.hidden = allowed !== false;
+}
+
 /**
  * Apply `GET /api/v1/status`: device, decode button, dial and CAT badge. Idempotent.
  * @param {any} status
  */
 function applyDaemonStatus(status) {
+  setTransmitAllowed(status.transmitAllowed);
   setAudioDeviceName(status.audioDevice ?? '(no device)');
   setDecodingState(status.decodingEnabled ?? true, !!status.audioDevice);
   // With CAT connected the cat_status frames drive the dial and the badge; this answer may be older than they are.
@@ -2331,6 +2338,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (event.type === 'status' && event.payload) {
+      setTransmitAllowed(event.payload.transmitAllowed);
       const { audioDevice, audioActive } = event.payload;
       setAudioDeviceName(audioDevice ?? '(no device)');
       setAudioActive(audioActive ?? false);
@@ -2466,6 +2474,18 @@ document.addEventListener('DOMContentLoaded', () => {
       settingsNavLink.href = '/settings.html?key=' + encodeURIComponent(key);
     }
     initSettingsPanel(/** @type {HTMLAnchorElement} */ (settingsNavLink));
+  }
+
+  // FR-134: the "switched off" notice opens Settings on the tab that holds the switch.
+  const txOffLink = /** @type {HTMLAnchorElement|null} */ (document.getElementById('tx-off-link'));
+  if (txOffLink && settingsNavLink) {
+    txOffLink.href = settingsNavLink.getAttribute('href') ?? '/settings.html';
+    txOffLink.addEventListener('click', (ev) => {
+      if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+      ev.preventDefault();
+      sessionStorage.setItem('settings-tab', 'tab-radio');   // settings.js restores this tab
+      settingsNavLink.click();
+    });
   }
 
   // Issue #252 step 2: the Radio window opens through the very same panel code as Settings.

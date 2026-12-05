@@ -275,6 +275,14 @@ html::-webkit-scrollbar-thumb:hover,
   gap: 0.5rem;
 }
 
+/* A line the operator must see: transmitting off, an unconfirmed PTT, a CAT failure (FR-134 to FR-136). */
+.tx-notice {
+  margin: 0;
+  color: var(--color-warning);
+  font-size: 0.85rem;
+}
+.tx-notice a { color: inherit; }
+
 /* ── TX panel: QSO Transcript section (feat/qso-transcript-own-section) ─── */
 /* The independent scroll region: grows to fill remaining space below the
    controls, min-height: 0 lets it actually shrink/scroll instead of forcing

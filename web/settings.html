@@ -281,6 +281,14 @@
           <legend>PTT Config</legend>
 
           <div class="field-group">
+            <label class="checkbox-label">
+              <input type="checkbox" id="tx-transmit-allowed" checked />
+              Allow transmitting
+            </label>
+            <p class="field-hint">Off: the daemon never keys the radio or plays TX audio, from any path.</p>
+          </div>
+
+          <div class="field-group">
             <label for="ptt-method">PTT method</label>
             <select id="ptt-method">
               <option value="AudioVox">AudioVox — rig's own VOX keys from TX audio</option>

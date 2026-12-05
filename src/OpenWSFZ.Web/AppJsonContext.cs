@@ -407,10 +407,15 @@ internal sealed record WsDecodeFilterMessage(string Type, DecodeFilterState Payl
 /// is an expected, handleable outcome, not a server error. The 409-Conflict cases (a real QSO
 /// is currently keying; the running method is <c>AudioVox</c>) are surfaced as HTTP 409
 /// ProblemDetails responses instead, not through this record.
-/// Wire format: <c>{"result":"pass","message":null}</c> or
-/// <c>{"result":"error","message":"port in use"}</c>.
+/// Wire format: <c>{"result":"pass","message":null}</c>,
+/// <c>{"result":"error","message":"port in use"}</c> or, for a refused key-down (409),
+/// <c>{"result":"refused","message":"transmit-off","reason":"transmit-off"}</c> (FR-134).
 /// </summary>
-public sealed record PttTestResponse(string Result, string? Message = null);
+public sealed record PttTestResponse(string Result, string? Message = null, string? Reason = null)
+{
+    /// <summary>A refused key-down; <c>message</c> keeps carrying the reason as it did before.</summary>
+    public static PttTestResponse Refused(string reason) => new("refused", reason, reason);
+}
 
 /// <summary>
 /// Response body for <c>POST /api/v1/system/restart</c> (remote-daemon-restart). Returned with
