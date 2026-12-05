@@ -681,7 +681,13 @@ var app = WebApp.Create(
             sp.GetRequiredService<IConfigStore>(),
             sp.GetRequiredService<IRigState>(),
             sp.GetRequiredService<PttKeyTracker>(),
-            sp.GetRequiredService<ILoggerFactory>().CreateLogger<RigPttGuard>()));
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger<RigPttGuard>(),
+#if WASAPI_SUPPORTED
+            // FR-139: only where TX exists at all.
+            outputDevices: sp.GetService<IAudioOutputDeviceProvider>()));
+#else
+            outputDevices: null));
+#endif
 #pragma warning restore CA1416
 
         // IDaemonRelauncher (remote-daemon-restart, task 4.x): the narrow seam

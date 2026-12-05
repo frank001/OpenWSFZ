@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using OpenWSFZ.Abstractions;
@@ -128,6 +129,102 @@ public sealed class RigPttGuardTests
 
         await guard.KeyUpAsync();
         await inner.Received(1).KeyUpAsync(Arg.Any<CancellationToken>());
+    }
+
+    // ── FR-139: a stale TX output device id (T19) ─────────────────────────────
+
+    private static (RigPttGuard Guard, IPttController Inner, RigTestConfigStore Store, IAudioOutputDeviceProvider Provider,
+        RigCapturingLogger<RigPttGuard> Log) MakeWithOutput(string? id, string? name, params AudioDeviceInfo[] listed)
+    {
+        var inner    = Substitute.For<IPttController>();
+        var store    = new RigTestConfigStore(new AppConfig() with { AudioOutputDeviceId = id, AudioOutputFriendlyName = name });
+        var provider = Substitute.For<IAudioOutputDeviceProvider>();
+        provider.GetDevicesAsync(Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult<IReadOnlyList<AudioDeviceInfo>>(listed));
+        var log = new RigCapturingLogger<RigPttGuard>();
+        var guard = new RigPttGuard(inner, store, null, new PttKeyTracker(), log, outputDevices: provider);
+        return (guard, inner, store, provider, log);
+    }
+
+    [Fact(DisplayName = "FR-139: T19: a listed id keys as it is and nothing is saved")]
+    public async Task Output_Listed_GoesOn()
+    {
+        var (guard, inner, store, _, _) = MakeWithOutput("id-1", "Speaker Q", new AudioDeviceInfo("id-1", "Renamed"));
+        var before = store.Current;
+
+        await guard.KeyDownAsync();
+
+        await inner.Received(1).KeyDownAsync(Arg.Any<CancellationToken>());
+        store.Current.Should().BeSameAs(before);
+    }
+
+    [Fact(DisplayName = "FR-139: T19: a stale id with one device of the stored name is adopted, persisted and warned")]
+    public async Task Output_StaleUniqueName_Adopted()
+    {
+        var (guard, inner, store, _, log) = MakeWithOutput("old", "Speaker Q", new AudioDeviceInfo("new", "Speaker Q"));
+        string? idAtKeyDown = null;
+        inner.KeyDownAsync(Arg.Any<CancellationToken>())
+             .Returns(_ => { idAtKeyDown = store.Current.AudioOutputDeviceId; return Task.CompletedTask; });
+
+        await guard.KeyDownAsync();
+
+        idAtKeyDown.Should().Be("new", "the controller reads the id at key-down");
+        store.Current.AudioOutputFriendlyName.Should().Be("Speaker Q");
+        log.Entries.Should().Contain(e => e.Level == LogLevel.Warning && e.Message.Contains("id changed"));
+    }
+
+    [Theory(DisplayName = "FR-139: T19: no match or two matches refuse before the inner controller")]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task Output_NoOrSeveralMatches_Refused(int matches)
+    {
+        var listed = matches == 0
+            ? new[] { new AudioDeviceInfo("x", "Other") }
+            : new[] { new AudioDeviceInfo("a", "Speaker Q"), new AudioDeviceInfo("b", "Speaker Q") };
+        var (guard, inner, store, _, _) = MakeWithOutput("old", "Speaker Q", listed);
+
+        (await FluentActions.Awaiting(() => guard.KeyDownAsync()).Should().ThrowAsync<PttRefusedException>())
+            .Which.Reason.Should().Be("output-device-missing");
+        await inner.DidNotReceive().KeyDownAsync(Arg.Any<CancellationToken>());
+        guard.IsKeyed.Should().BeFalse();
+        store.Current.AudioOutputDeviceId.Should().Be("old");
+    }
+
+    [Theory(DisplayName = "FR-139: T19: an empty list or no stored name keeps the configured id and keys")]
+    [InlineData("Speaker Q", false)]
+    [InlineData(null, true)]
+    public async Task Output_CannotResolve_GoesOn(string? name, bool withDevices)
+    {
+        var listed = withDevices ? new[] { new AudioDeviceInfo("x", "Other") } : [];
+        var (guard, inner, store, _, _) = MakeWithOutput("old", name, listed);
+
+        await guard.KeyDownAsync();
+
+        await inner.Received(1).KeyDownAsync(Arg.Any<CancellationToken>());
+        store.Current.AudioOutputDeviceId.Should().Be("old");
+    }
+
+    [Fact(DisplayName = "FR-139: T19: a failing enumeration does not block TX")]
+    public async Task Output_EnumerationThrows_GoesOn()
+    {
+        var (guard, inner, _, provider, _) = MakeWithOutput("old", "Speaker Q");
+        provider.GetDevicesAsync(Arg.Any<CancellationToken>())
+                .Returns(Task.FromException<IReadOnlyList<AudioDeviceInfo>>(new InvalidOperationException("boom")));
+
+        await guard.KeyDownAsync();
+
+        await inner.Received(1).KeyDownAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact(DisplayName = "FR-139: T19: with no configured id the devices are not listed")]
+    public async Task Output_NoId_Skipped()
+    {
+        var (guard, inner, _, provider, _) = MakeWithOutput(null, null);
+
+        await guard.KeyDownAsync();
+
+        await provider.DidNotReceive().GetDevicesAsync(Arg.Any<CancellationToken>());
+        await inner.Received(1).KeyDownAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact(DisplayName = "FR-116: A2: the guard tracks the keyed state from key-down to the end of key-up")]
