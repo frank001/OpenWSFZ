@@ -43,6 +43,8 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
     // ── Private state ─────────────────────────────────────────────────────────
 
     private readonly ChannelReader<DecodeBatch> _decodeChannel;
+    // FR-142: the callsign grammar TryParseCq judges a modifier's follower by; null = built-in.
+    private readonly ICallsignGrammarStore?                      _grammarStore;
     private readonly IConfigStore                               _configStore;
     private readonly IPttController                             _pttController;
     private readonly ITxEventBus                                 _txEventBus;
@@ -202,8 +204,10 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
         IApConstraintSink?           decoder = null,
         ICatState?                   catState = null,
         IDecodeFilterStore?          decodeFilterStore = null,
-        IEngagementTargetValidator?  engagementValidator = null)
+        IEngagementTargetValidator?  engagementValidator = null,
+        ICallsignGrammarStore?       grammarStore = null)
     {
+        _grammarStore        = grammarStore;
         _decodeChannel       = decodeChannel;
         _configStore         = configStore;
         _pttController       = pttController;
@@ -309,7 +313,20 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
     // ── The queued row reply (FR-132) ─────────────────────────────────────────
 
     private QueuedReplyTimer? _queuedReplyTimer;
-    private QueuedReplyTimer QueuedReply => _queuedReplyTimer ??= new QueuedReplyTimer(_timeProvider);
+    // One instance for the life of the service: Close() on it must also reach a later arm.
+    private QueuedReplyTimer QueuedReply
+        => LazyInitializer.EnsureInitialized(ref _queuedReplyTimer, () => new QueuedReplyTimer(_timeProvider));
+
+    /// <summary>
+    /// Stops the service. The queued-reply timer is closed here and not only when the loop ends: since
+    /// .NET 10 a service stopped right after it was started may never run <c>ExecuteAsync</c> at all,
+    /// and its armed timer would stay behind (FR-132, #338).
+    /// </summary>
+    public override Task StopAsync(CancellationToken cancellationToken)
+    {
+        QueuedReply.Close();
+        return base.StopAsync(cancellationToken);
+    }
 
     /// <summary>
     /// A row reply has just been armed (the pending target or the jump-in): it replaces every other queued transmission (an armed Resend last
@@ -454,7 +471,7 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
 
         foreach (var r in batch.Results)
         {
-            if (!TryParseCq(r.Message, out var parsedCallsign, out _))
+            if (!TryParseCq(r.Message, out var parsedCallsign, out _, _grammarStore))
                 continue;
             if (!string.Equals(parsedCallsign, callsign, StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -962,7 +979,7 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
 
         foreach (var r in batch.Results)
         {
-            if (!TryParseCq(r.Message, out var callsign, out var grid))
+            if (!TryParseCq(r.Message, out var callsign, out var grid, _grammarStore))
                 continue;
 
             if (!DecodeFilterEvaluator.IsVisible(r, filterState))
@@ -1414,7 +1431,7 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
         bool skippedTemplate = false;
         foreach (var r in batch.Results)
         {
-            if (!TryParseCq(r.Message, out var callsign, out var grid)) continue;
+            if (!TryParseCq(r.Message, out var callsign, out var grid, _grammarStore)) continue;
             if (!DecodeFilterEvaluator.IsVisible(r, filterState)) continue;
             var validation = _engagementValidator?.Validate(callsign) ?? EngagementValidationResult.Allowed;
             if (!validation.IsAllowed) continue;
@@ -2195,7 +2212,8 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
     /// <c>FN42</c>. Otherwise a <c>CQ DX callsign</c> directional CQ keeps today's
     /// behaviour — grid is the DX direction, not a Maidenhead locator.
     /// </summary>
-    internal static bool TryParseCq(string msg, out string callsign, out string? grid)
+    internal static bool TryParseCq(
+        string msg, out string callsign, out string? grid, ICallsignGrammarStore? grammarStore = null)
     {
         var parts = msg.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
@@ -2207,7 +2225,7 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
             // never the modifier, and parts[3] is the grid when it is a Maidenhead 4-char grid.
             if (parts.Length >= 3 &&
                 Ft8Decoder.IsCqModifier(parts[1]) &&
-                Ft8Decoder.IsParsedCallsign(parts[2]))
+                Ft8Decoder.IsParsedCallsign(parts[2], grammarStore))
             {
                 callsign = parts[2];
                 grid     = parts.Length >= 4 && Ft8Decoder.IsAcknowledgedGrid(parts[3]) ? parts[3] : null;

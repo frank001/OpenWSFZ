@@ -811,7 +811,8 @@ var app = WebApp.Create(
                 sp.GetService<IApConstraintSink>(),
                 sp.GetService<ICatState>(),
                 sp.GetService<IDecodeFilterStore>(),
-                sp.GetService<IEngagementTargetValidator>());
+                sp.GetService<IEngagementTargetValidator>(),
+                sp.GetService<ICallsignGrammarStore>());
             // Set IsActive immediately so the service behaves correctly from the first batch.
             svc.IsActive = (txRole == TxRole.Answerer);
             svc.Register = sp.GetRequiredService<RecentQsoRegister>();

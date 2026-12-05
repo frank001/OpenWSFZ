@@ -20,7 +20,7 @@ first, is in [`docs/multi-mode/PLAN.md`](docs/multi-mode/PLAN.md).
 ## Status
 
 > **Pre-release — source only.** No binaries are distributed yet.
-> The current release is **v1.9**. v1.0 marks the project's first milestone:
+> The current release is **v1.10**. v1.0 marks the project's first milestone:
 > the software completes confirmed two-way contacts end-to-end over RF
 > (RX + CAT rig control + TX on-air), and has done so routinely on the
 > author's station since mid-2026. v1.0 scope: FT8 receive and transmit,

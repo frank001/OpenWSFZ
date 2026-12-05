@@ -9,7 +9,7 @@
 
 import { isEmbedded, getConfig, getDevices, getOutputDevices, postConfig, getStatus, getSerialPorts, getFrequencies, postFrequencies, postCatRetry, postPttTest, postSystemRestart, getApiKey, getLogsTail, getRegionDataStatus, postRegionDataRefresh, getRegionDataLookup } from './api.js';
 import { resolveUnknownCheckboxDisplay } from './decodeNoiseSuppression.js';
-import { changedSetting, unlistedDevice, deviceFriendlyName } from './settingsLogic.js';
+import { changedSetting, unlistedDevice, deviceFriendlyName, remoteAccessWarningNeeded } from './settingsLogic.js';
 import { pttRefusalSentence } from './pttReasons.js';
 import { waitForNewInstance, followCatUntilSettled } from './restartLogic.js';
 import { startStatusPoll } from './statusPoll.js';
@@ -69,7 +69,6 @@ const pttTailTimeMs        = /** @type {HTMLInputElement}  */ (document.getEleme
 const pttWatchdogTimeoutMs = /** @type {HTMLInputElement}  */ (document.getElementById('ptt-watchdog-timeout-ms'));
 const pttTestBtn           = /** @type {HTMLButtonElement} */ (document.getElementById('ptt-test-btn'));
 const pttTestBadge         = /** @type {HTMLElement}       */ (document.getElementById('ptt-test-badge'));
-const pttMethodRestartLink = /** @type {HTMLAnchorElement} */ (document.getElementById('ptt-method-restart-link'));
 
 // FR-137: what the daemon is running now, and the ptt section as the page loaded it.
 const pttRunningLine       = /** @type {HTMLElement} */ (document.getElementById('ptt-running'));
@@ -1049,6 +1048,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const ra = config.remoteAccess ?? {};
     remoteAccessEnabled.checked    = ra.enabled    ?? false;
     remoteAccessPassphrase.value   = ra.passphrase ?? '';
+    _loadedRemoteAccess            = currentRemoteAccess();
+    _remoteAccessRestartDue        = status?.remoteAccessRestartDue ?? false;
     updateRemoteAccessVisibility();
 
     // Pre-fill decoder settings (decoder-settings-page).
@@ -1194,6 +1195,8 @@ function applyRadioStatus(status) {
   if (!status) return;
 
   showLaunchState(status);
+  _remoteAccessRestartDue = status.remoteAccessRestartDue ?? false;
+  updateRemoteAccessWarning();
   _pttRunning = status.pttMethodRunning ?? null;
   _livePttMethodIsAudioVox = pttNeverKeys(_pttRunning ?? _savedPttMethod);
   showRunningPtt(_savedPttMethod);
@@ -1304,7 +1307,6 @@ function goToRestartDaemonAction(event) {
   restartDaemonBtn.focus();
 }
 
-pttMethodRestartLink.addEventListener('click', goToRestartDaemonAction);
 pttRestartNoticeLink.addEventListener('click', goToRestartDaemonAction);
 remoteAccessRestartLink.addEventListener('click', goToRestartDaemonAction);
 
@@ -1388,9 +1390,26 @@ restartDaemonBtn.addEventListener('click', async () => {
 function updateRemoteAccessVisibility() {
   const enabled = remoteAccessEnabled.checked;
   remoteAccessPassphraseGroup.style.display = enabled ? '' : 'none';
-  remoteAccessRestartWarning.style.display  = enabled ? '' : 'none';
   remoteAccessDisclaimer.style.display      = enabled ? '' : 'none';
+  updateRemoteAccessWarning();
 }
+
+/** What the page loaded, or last saved, for the remote-access section. */
+let _loadedRemoteAccess = null;
+/** status.remoteAccessRestartDue: the saved values differ from the ones the daemon started with. */
+let _remoteAccessRestartDue = false;
+
+function currentRemoteAccess() {
+  return { enabled: remoteAccessEnabled.checked, passphrase: remoteAccessPassphrase.value.trim() };
+}
+
+/** FR-141: the restart warning only when a restart is due, or the form holds a change. */
+function updateRemoteAccessWarning() {
+  const needed = remoteAccessWarningNeeded(_remoteAccessRestartDue, _loadedRemoteAccess, currentRemoteAccess());
+  remoteAccessRestartWarning.style.display = needed ? '' : 'none';
+}
+
+remoteAccessPassphrase.addEventListener('input', updateRemoteAccessWarning);
 
 remoteAccessEnabled.addEventListener('change', updateRemoteAccessVisibility);
 
@@ -1746,6 +1765,8 @@ saveBtn.addEventListener('click', async () => {
       refreshPskReporterStatus();
     }
     _loadedTransmitAllowed = txTransmitAllowed.checked;
+    _loadedRemoteAccess    = currentRemoteAccess();
+    updateRemoteAccessWarning();
     _loadedPtt = ptt;
     _savedPttMethod = ptt.method;
     showRunningPtt(ptt.method);

@@ -307,7 +307,8 @@ internal static class WebSocketHub
         CaptureRecoveryState? captureRecovery,
         bool deviceConfiguredAndDecodingEnabled,
         CancellationToken ct,
-        string? pttMethodRunning = null)
+        string? pttMethodRunning = null,
+        bool remoteAccessRestartDue = false)
     {
         RegisterSocket(ws, scope);
         logger.LogInformation("WebSocket connection accepted.");
@@ -316,7 +317,8 @@ internal static class WebSocketHub
         {
             var statusMsg = BuildStatusMessage(
                 configStore, captureHealth, catState, shimVersion, hashTableRejectCount, cycleArchiveDroppedCycles,
-                captureLoss, lastChunkAgeMs, captureRecovery, deviceConfiguredAndDecodingEnabled, pttMethodRunning);
+                captureLoss, lastChunkAgeMs, captureRecovery, deviceConfiguredAndDecodingEnabled, pttMethodRunning,
+                remoteAccessRestartDue);
 
             await SendStatusAsync(ws, statusMsg, ct);
 
@@ -383,7 +385,8 @@ internal static class WebSocketHub
         IConfigStore configStore, CaptureHealthMonitor? captureHealth, ICatState? catState, int shimVersion,
         int hashTableRejectCount, long cycleArchiveDroppedCycles, CaptureLossSnapshot captureLoss, int? lastChunkAgeMs,
         CaptureRecoveryState? captureRecovery, bool deviceConfiguredAndDecodingEnabled,
-        string? pttMethodRunning = null)
+        string? pttMethodRunning = null,
+        bool remoteAccessRestartDue = false)
     {
         // Built from the same sources as GET /api/v1/status. captureActive/audioActive both come from the
         // daemon-lifetime CaptureHealthMonitor's latest snapshot (capture-stall-detection-
@@ -426,6 +429,7 @@ internal static class WebSocketHub
             CatReason       = catState?.Reason,
             CatPttNote      = catState?.PttNote,
             PttMethodRunning = pttMethodRunning,
+            RemoteAccessRestartDue = remoteAccessRestartDue,
         };
         return new WsMessage(Type: "status", Payload: status);
     }

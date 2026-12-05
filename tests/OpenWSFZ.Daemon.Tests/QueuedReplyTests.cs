@@ -147,6 +147,23 @@ public sealed class QueuedReplyTests
         rig.Clock.ArmedTimers.Should().BeEmpty();
     }
 
+    // #338: since .NET 10 a service stopped at once may never run ExecuteAsync, where the timer used to
+    // be cancelled. Never starting it reaches the same state every time.
+    [Fact(DisplayName = "FR-132: a service whose loop never ran leaves no timer behind when stopped, and a later click arms none")]
+    public async Task StopBeforeTheLoopRan_LeavesNoTimer_AndNoneAfterwards()
+    {
+        await using var rig = AnswererRig.CreateUnstarted();
+        rig.Clock.Now = ClickTime(0);
+        await rig.Sut.AnswerCqAsync(QsoRigBase.Partner, 897, Cy.At(0), CancellationToken.None);
+        rig.Clock.ArmedTimers.Should().Equal(Cy.At(1));
+
+        await rig.Sut.StopAsync(CancellationToken.None);
+        rig.Clock.ArmedTimers.Should().BeEmpty();
+
+        await rig.Sut.AnswerCqAsync(QsoRigBase.Partner, 897, Cy.At(0), CancellationToken.None);
+        rig.Clock.ArmedTimers.Should().BeEmpty("nothing is armed after the service has stopped");
+    }
+
     // ── 3.7 / 3.8: C1 ───────────────────────────────────────────────────────────
 
     [Fact(DisplayName = "FR-132: answerer: batch 1 of the slot before the queued reply, then our own slot, cause no retransmission and count no retry")]

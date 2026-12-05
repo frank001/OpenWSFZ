@@ -193,6 +193,32 @@ public sealed class EngagementTargetValidatorTests
         result.IsAllowed.Should().BeFalse();
     }
 
+    // ── FR-142: letterless tokens and the base callsign (T3) ──────────────────
+
+    [Theory(DisplayName = "FR-142: T3: a token with no letter is refused, also on seed data")]
+    [InlineData("123", false)]
+    [InlineData("0/1", false)]
+    [InlineData("123", true)]
+    public void Validate_NoLetter_Rejected(string token, bool seedData)
+    {
+        var result = MakeValidator([new("DL", "DL", "Germany", "EU", null, null)], seedData).Validate(token);
+
+        result.IsAllowed.Should().BeFalse();
+        result.RejectionReason.Should().Be($"'{token}' has no letter");
+    }
+
+    [Theory(DisplayName = "FR-142: T3: PREFIX/CALL is judged by the call, with real region data")]
+    [InlineData("QA4/Q1ABC")]
+    [InlineData("qa4/q1abc")]
+    [InlineData("Q1ABC/P")]
+    public void Validate_PrefixSlashCall_JudgedByTheCall(string token)
+    {
+        // A region entry that would refuse the left half "QA4" read as a callsign of prefix "Q".
+        var validator = MakeValidator([new("QA", "QA", "Testland", "EU", null, null), new("Q", "Q", "Elsewhere", "EU", null, null)]);
+
+        validator.Validate(token).IsAllowed.Should().BeTrue();
+    }
+
     // ── Local test doubles ────────────────────────────────────────────────────
 
     private sealed class FixedRegionStore : ICallsignRegionStore

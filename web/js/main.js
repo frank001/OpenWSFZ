@@ -34,6 +34,7 @@ import { shouldCaptureDecode, buildTranscriptEntry, pushTranscriptEntry,
          hasEnteredNewActiveTxState, cacheRealRowText, pickRowText,
          TRANSCRIPT_LOG_MAX }                                               from './qsoTranscript.js';
 import { describeAbortReason } from './pttReasons.js';
+import { extractCqCallsign } from './cqCaller.js';
 
 const MAX_DECODE_ROWS = 200;
 
@@ -446,20 +447,6 @@ function parseFt8CycleStartUtc(ft8Time) {
   const month = String(now.getUTCMonth() + 1).padStart(2, '0');
   const day   = String(now.getUTCDate()).padStart(2, '0');
   return `${year}-${month}-${day}T${h}:${m}:${s}Z`;
-}
-
-/**
- * Extract the target callsign from a CQ message.
- * CQ callsign grid     → token[1]   (3 tokens)
- * CQ modifier callsign → token[2]   (4 tokens, e.g. "CQ DX Q1TST JO22")
- * @param {string} message  Full FT8 message text.
- * @returns {string|null}
- */
-function extractCqCallsign(message) {
-  const tokens = message.split(' ');
-  if (tokens.length === 3) return tokens[1];  // CQ callsign grid
-  if (tokens.length >= 4)  return tokens[2];  // CQ modifier callsign [grid]
-  return null;
 }
 
 /**

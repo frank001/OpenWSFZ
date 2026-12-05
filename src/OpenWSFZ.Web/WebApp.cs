@@ -327,6 +327,14 @@ public static class WebApp
         // Every configuration change passes through the store, so one subscription covers them all,
         // including the saves the daemon makes by itself.
         var notifierStore  = app.Services.GetRequiredService<IConfigStore>();
+
+        // FR-141: the bind address and the passphrase are read once, at startup. Compared here so
+        // neither ever leaves the daemon.
+        var startupRemoteAccess = notifierStore.Current.RemoteAccess;
+        bool RemoteAccessRestartDue(AppConfig config)
+            => config.RemoteAccess.Enabled != startupRemoteAccess.Enabled
+               || !string.Equals(config.RemoteAccess.Passphrase ?? "", startupRemoteAccess.Passphrase ?? "",
+                                 StringComparison.Ordinal);
         var stateNotifier  = new StateNotifier(
             scope,
             notifierStore.Current,
@@ -338,7 +346,8 @@ public static class WebApp
                 dataFlowMonitor?.LastChunkAgeMs,
                 captureRecoveryState,
                 notifierStore.Current.AudioDeviceId is not null && notifierStore.Current.DecodingEnabled,
-                app.Services.GetService<PttRuntimeInfo>()?.Method),
+                app.Services.GetService<PttRuntimeInfo>()?.Method,
+                RemoteAccessRestartDue(notifierStore.Current)),
             app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("OpenWSFZ.Web.StateNotifier"));
         notifierStore.OnSaved += stateNotifier.ConfigSaved;
         app.Lifetime.ApplicationStopping.Register(() => notifierStore.OnSaved -= stateNotifier.ConfigSaved);
@@ -430,6 +439,7 @@ public static class WebApp
                 CatReason           = catState?.Reason,
                 CatPttNote          = catState?.PttNote,
                 PttMethodRunning    = pttRuntime?.Method,
+                RemoteAccessRestartDue = RemoteAccessRestartDue(store.Current),
             });
         });
 
@@ -675,6 +685,18 @@ public static class WebApp
                         "externalReporting.role is \"follower\" but leaderUrl is missing or empty — " +
                         "a follower requires a leaderUrl to relay to.");
                 }
+
+                // FR-143 (#195): an address without a scheme used to be saved and then stopped the relay.
+                // Only when the body sends role or leaderUrl, so a bad value already in the file (treated
+                // as not configured by the service) never blocks an unrelated save.
+                if (bodyObject["externalReporting"] is JsonObject extBody
+                    && (extBody.ContainsKey("leaderUrl") || extBody.ContainsKey("role"))
+                    && string.Equals(extRep.Role, "follower", StringComparison.Ordinal)
+                    && !LeaderUrl.IsAbsoluteHttp(extRep.LeaderUrl))
+                {
+                    return Results.BadRequest(
+                        "leaderUrl must be an absolute http(s) address, for example http://192.0.2.10:8080");
+                }
             }
 
             // ── Cycle audio archive config validation (design D5) ──────────────────
@@ -831,6 +853,7 @@ public static class WebApp
                 CatReason       = catState?.Reason,
                 CatPttNote      = catState?.PttNote,
                 PttMethodRunning = pttRuntime?.Method,
+                RemoteAccessRestartDue = RemoteAccessRestartDue(store.Current),
             });
         });
 
@@ -870,6 +893,7 @@ public static class WebApp
                 CatReason       = catState?.Reason,
                 CatPttNote      = catState?.PttNote,
                 PttMethodRunning = pttRuntime?.Method,
+                RemoteAccessRestartDue = RemoteAccessRestartDue(store.Current),
             });
         });
 
