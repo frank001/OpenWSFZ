@@ -13,7 +13,9 @@ From `D:\Projects\claude\_qa-scratch\palette\ship\`, into `web/palettes/`:
 - `Crimson red.json` (SHA-256 `8055c98b9680534f08bb683b6f76d1ee515df632bd9797f819990f3e22e8bfb8`)
 - `Navy blue.json` (SHA-256 `3c462bffe939daa7305f2e433fcbff3df938584b142bf61332420d740a422f18`)
 
-**Not `Pastel.json`** unless QA says so (the Captain has not answered; if he says yes it is that one file more).
+- `Pastel.json` (SHA-256 `4d77a7c677d1ff5e2d777fca5cc21d915ea54098656106d3985a6680acd20e10`). The Captain,
+  2026-12-05: "yes, pastel too. and any other one I come up with." Later palettes of his are added the same way, one
+  file each, so keep the list purely a matter of what is in the folder.
 
 Add a `.gitattributes` rule (`web/palettes/*.json -text`) **before** adding them, so git does not rewrite their line
 endings; check the committed blobs' SHA-256 against the two above.
