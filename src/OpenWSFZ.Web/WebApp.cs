@@ -337,7 +337,8 @@ public static class WebApp
                 captureLossProvider?.Invoke() ?? default,
                 dataFlowMonitor?.LastChunkAgeMs,
                 captureRecoveryState,
-                notifierStore.Current.AudioDeviceId is not null && notifierStore.Current.DecodingEnabled),
+                notifierStore.Current.AudioDeviceId is not null && notifierStore.Current.DecodingEnabled,
+                app.Services.GetService<PttRuntimeInfo>()?.Method),
             app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("OpenWSFZ.Web.StateNotifier"));
         notifierStore.OnSaved += stateNotifier.ConfigSaved;
         app.Lifetime.ApplicationStopping.Register(() => notifierStore.OnSaved -= stateNotifier.ConfigSaved);
@@ -380,6 +381,9 @@ public static class WebApp
         // register neither service.
         var rigStateForStatus  = app.Services.GetService<IRigState>();
         var rigLaunchForStatus = app.Services.GetService<IRigctldLaunchState>();
+
+        // FR-137: the PTT method registered at startup; absent in fixtures without a TX subsystem.
+        var pttRuntime = app.Services.GetService<PttRuntimeInfo>();
 
         app.MapGet("/api/v1/status", (IConfigStore store) =>
         {
@@ -425,6 +429,7 @@ public static class WebApp
                 TransmitAllowed     = store.Current.Tx?.TransmitAllowed ?? true,
                 CatReason           = catState?.Reason,
                 CatPttNote          = catState?.PttNote,
+                PttMethodRunning    = pttRuntime?.Method,
             });
         });
 
@@ -825,6 +830,7 @@ public static class WebApp
                 TransmitAllowed = store.Current.Tx?.TransmitAllowed ?? true,
                 CatReason       = catState?.Reason,
                 CatPttNote      = catState?.PttNote,
+                PttMethodRunning = pttRuntime?.Method,
             });
         });
 
@@ -863,6 +869,7 @@ public static class WebApp
                 TransmitAllowed = store.Current.Tx?.TransmitAllowed ?? true,
                 CatReason       = catState?.Reason,
                 CatPttNote      = catState?.PttNote,
+                PttMethodRunning = pttRuntime?.Method,
             });
         });
 
@@ -1329,8 +1336,9 @@ public static class WebApp
                     statusCode: StatusCodes.Status409Conflict,
                     detail: "a QSO is currently transmitting");
 
-            var method = store.Current.Ptt?.Method ?? "AudioVox";
-            if (string.Equals(method, "AudioVox", StringComparison.OrdinalIgnoreCase))
+            // FR-137: the RUNNING method decides, not the saved one (a change needs a restart).
+            var method = pttRuntime?.Method ?? store.Current.Ptt?.Method ?? "AudioVox";
+            if (PttRuntimeInfo.NeverKeys(method))
                 return Results.Problem(
                     statusCode: StatusCodes.Status409Conflict,
                     detail: "PTT method is AudioVox — OpenWSFZ never asserts PTT itself in this " +

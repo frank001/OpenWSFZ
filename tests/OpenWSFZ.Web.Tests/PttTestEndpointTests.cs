@@ -126,6 +126,44 @@ public sealed class PttTestFixture : IAsyncLifetime
 }
 
 /// <summary>
+/// The running PTT method, not the saved one, drives the status and the Test endpoint (FR-137, T14).
+/// </summary>
+[Trait("Category", "Integration")]
+public sealed class PttRunningMethodTests
+{
+    [Theory(DisplayName = "FR-137: T14: the status reports the running method and the Test endpoint follows it")]
+    [InlineData("CatCommand",   "SerialRtsDtr", HttpStatusCode.OK)]
+    [InlineData("AudioVox",     "CatCommand",   HttpStatusCode.OK)]
+    [InlineData("CatCommand",   "AudioVox",     HttpStatusCode.Conflict)]
+    [InlineData("SerialRtsDtr", "None",         HttpStatusCode.Conflict)]
+    public async Task RunningMethodDecides(string saved, string running, HttpStatusCode expected)
+    {
+        var store = new TestConfigStore();
+        await store.SaveAsync(new AppConfig { Ptt = new PttConfig { Method = saved } });
+        var ptt = new TestPttController();
+
+        await using var app = WebApp.Create(
+            port: 0, configStore: store,
+            configureServices: s => s.AddSingleton<IPttController>(ptt).AddSingleton(new PttRuntimeInfo(running)));
+        await app.StartAsync();
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{new Uri(address).Port}") };
+
+        using var status = JsonDocument.Parse(await client.GetStringAsync("/api/v1/status"));
+        status.RootElement.GetProperty("pttMethodRunning").GetString().Should().Be(running);
+
+        var response = await client.PostAsync("/api/v1/ptt/test", content: null);
+        response.StatusCode.Should().Be(expected);
+        if (expected == HttpStatusCode.OK)
+            ptt.Calls.Should().Equal("LoadAudio", "KeyDownAsync", "KeyUpAsync");
+        else
+            ptt.Calls.Should().BeEmpty();
+
+        await app.StopAsync();
+    }
+}
+
+/// <summary>
 /// Integration tests for <c>POST /api/v1/ptt/test</c> (cat-tx-ptt, task 17.7, FR-057) —
 /// the 409-while-keying case, the 409-on-AudioVox case, and the pass/error response shape,
 /// matching <see cref="ConfigApiNullGuardTests"/>'s style.

@@ -145,6 +145,9 @@ public sealed record DaemonStatus(
     /// <summary>The unconfirmed-PTT note while the radio is keyed (FR-135), or null.</summary>
     public string? CatPttNote { get; init; }
 
+    /// <summary>The PTT method registered at startup (FR-137), or null where the TX subsystem is not wired.</summary>
+    public string? PttMethodRunning { get; init; }
+
     // Rig fields (issue #252, FR-113): null when the link cannot report (SerialCat, CAT off) or
     // before the first reading, so the rest of the status is identical to the build before.
 

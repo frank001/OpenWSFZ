@@ -657,7 +657,9 @@ var app = WebApp.Create(
         // by RigPttGuard, which is ALWAYS installed (a pass-through that tracks the keyed state when
         // the interlock is off).
         Func<IServiceProvider, IPttController> innerPtt;
-        switch (PttControllerSelector.Resolve(configStore.Current.Ptt.Method, startupLogger))
+        var pttKind = PttControllerSelector.Resolve(configStore.Current.Ptt.Method, startupLogger);
+        services.AddSingleton(new PttRuntimeInfo(pttKind.ToString()));   // FR-137
+        switch (pttKind)
         {
             case PttControllerKind.CatCommand:
                 services.AddSingleton<CatPttController>();
@@ -674,6 +676,7 @@ var app = WebApp.Create(
         }
 #else
         services.AddSingleton<NullPttController>();
+        services.AddSingleton(new PttRuntimeInfo(PttRuntimeInfo.None));   // FR-137: no TX here
         Func<IServiceProvider, IPttController> innerPtt = sp => sp.GetRequiredService<NullPttController>();
 #endif
         services.AddSingleton<IPttController>(sp => new RigPttGuard(

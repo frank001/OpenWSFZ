@@ -69,6 +69,16 @@ const pttTestBtn           = /** @type {HTMLButtonElement} */ (document.getEleme
 const pttTestBadge         = /** @type {HTMLElement}       */ (document.getElementById('ptt-test-badge'));
 const pttMethodRestartLink = /** @type {HTMLAnchorElement} */ (document.getElementById('ptt-method-restart-link'));
 
+// FR-137: what the daemon is running now, and the ptt section as the page loaded it.
+const pttRunningLine       = /** @type {HTMLElement} */ (document.getElementById('ptt-running'));
+const pttRestartNotice     = /** @type {HTMLElement} */ (document.getElementById('ptt-restart-notice'));
+const pttRestartText       = /** @type {HTMLElement} */ (document.getElementById('ptt-restart-text'));
+const pttRestartNoticeLink = /** @type {HTMLAnchorElement} */ (document.getElementById('ptt-restart-notice-link'));
+/** @type {ReturnType<typeof collectPtt>|null} */
+let _loadedPtt = null;
+/** @type {string|null} */
+let _pttRunning = null;
+
 // FR-134: the one switch that stops all transmitting.
 const txTransmitAllowed = /** @type {HTMLInputElement} */ (document.getElementById('tx-transmit-allowed'));
 /** The value the page loaded; the save posts it only when the operator changed it. */
@@ -980,9 +990,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       await loadPttSerialPorts();
     }
 
-    // The Test button reflects the LIVE (just-loaded) method, not the form's current
-    // selection — see _livePttMethodIsAudioVox's own doc comment.
-    _livePttMethodIsAudioVox = (ptt.method ?? 'AudioVox') === 'AudioVox';
+    // FR-137: the baseline the save compares with, taken with the port list in place.
+    _loadedPtt = collectPtt();
+
+    // The Test button reflects the RUNNING method, not the form's current selection —
+    // see _livePttMethodIsAudioVox's own doc comment.
+    _pttRunning = status?.pttMethodRunning ?? null;
+    _livePttMethodIsAudioVox = pttNeverKeys(_pttRunning ?? ptt.method ?? 'AudioVox');
+    showRunningPtt(ptt.method ?? 'AudioVox');
     updatePttTestAvailability();
     resetPttTestBadge();
 
@@ -1078,16 +1093,36 @@ function updateCatVisibility() {
   catRigctldFields.style.display = (model === 'RigCtld')   ? '' : 'none';
 }
 
+/** The ptt section as the form holds it now (FR-137: load baseline and save use the same reading). */
+function collectPtt() {
+  return {
+    method:            pttMethod.value,
+    serialPort:        pttSerialPort.value.trim() || 'COM7',
+    serialLine:        pttSerialLine.value,
+    leadTimeMs:        parseInt(pttLeadTimeMs.value, 10)        || 50,
+    tailTimeMs:        parseInt(pttTailTimeMs.value, 10)        || 50,
+    watchdogTimeoutMs: parseInt(pttWatchdogTimeoutMs.value, 10) || 20000,
+  };
+}
+
+/** "Running now" and, when the saved method differs, "restart to use it" (FR-137). */
+function showRunningPtt(savedMethod) {
+  pttRunningLine.hidden = !_pttRunning;
+  pttRunningLine.textContent = !_pttRunning ? ''
+    : _pttRunning === 'None' ? 'Running now: none (no transmitting on this system)'
+    : `Running now: ${_pttRunning}`;
+  const differs = !!_pttRunning && _pttRunning !== 'None' && _pttRunning !== savedMethod;
+  pttRestartNotice.hidden = !differs;
+  pttRestartText.textContent = differs ? `Restart the daemon to use ${savedMethod}.` : '';
+}
+
 // ── PTT Config visibility + Test button (cat-tx-ptt, task 17.6, FR-057) ──────
 
 /**
- * True when the LAST GET-loaded (i.e. actually-running) ptt.method is AudioVox — distinct
- * from pttMethod.value, which reflects the operator's current, possibly-unsaved selection.
- * The Test button's availability is driven by this, not by the form's live value, because
- * ptt.method is read once at DI-registration time: an unsaved (or saved-but-not-yet-
- * restarted) method change must not make Test appear available for a controller that isn't
- * actually running yet.
- * @type {boolean}
+ * True when the RUNNING PTT method (status.pttMethodRunning, FR-137) never asserts PTT — distinct
+ * from pttMethod.value, which reflects the operator's current, possibly-unsaved selection. The
+ * method is read once at DI-registration time, so a saved change must not make Test appear
+ * available for a controller that is not running yet.
  */
 let _livePttMethodIsAudioVox = true;
 
@@ -1099,7 +1134,12 @@ function updatePttVisibility() {
   pttTimingFields.style.display = (method === 'AudioVox')     ? 'none' : '';
 }
 
-/** Disables the Test button (with an explanatory tooltip) while the live method is AudioVox. */
+/** True for a method under which the daemon never asserts PTT. */
+function pttNeverKeys(method) {
+  return method === 'AudioVox' || method === 'None';
+}
+
+/** Disables the Test button (with an explanatory tooltip) while the running method never keys. */
 function updatePttTestAvailability() {
   pttTestBtn.disabled = _livePttMethodIsAudioVox;
   pttTestBtn.title    = _livePttMethodIsAudioVox
@@ -1214,6 +1254,7 @@ function goToRestartDaemonAction(event) {
 }
 
 pttMethodRestartLink.addEventListener('click', goToRestartDaemonAction);
+pttRestartNoticeLink.addEventListener('click', goToRestartDaemonAction);
 remoteAccessRestartLink.addEventListener('click', goToRestartDaemonAction);
 
 /**
@@ -1500,16 +1541,8 @@ saveBtn.addEventListener('click', async () => {
     },
   };
 
-  // cat-tx-ptt (FR-057): collect PTT Config — the first time settings.js has ever sent a
-  // "ptt" key (previously deliberately omitted per design.md Decision 6's original scope).
-  const ptt = {
-    method:            pttMethod.value,
-    serialPort:        pttSerialPort.value.trim() || 'COM7',
-    serialLine:        pttSerialLine.value,
-    leadTimeMs:        parseInt(pttLeadTimeMs.value, 10)        || 50,
-    tailTimeMs:        parseInt(pttTailTimeMs.value, 10)        || 50,
-    watchdogTimeoutMs: parseInt(pttWatchdogTimeoutMs.value, 10) || 20000,
-  };
+  // cat-tx-ptt (FR-057): collect PTT Config. FR-137: posted only when the operator changed it.
+  const ptt = collectPtt();
 
   // p9: collect decode log config.
   const decodeLog = {
@@ -1629,7 +1662,7 @@ saveBtn.addEventListener('click', async () => {
         decodeLog,
         logging,
         cat,
-        ptt,
+        ...changedSetting('ptt', _loadedPtt, ptt),
         tx,
         remoteAccess,
         decoder,
@@ -1651,6 +1684,8 @@ saveBtn.addEventListener('click', async () => {
       refreshPskReporterStatus();
     }
     _loadedTransmitAllowed = txTransmitAllowed.checked;
+    _loadedPtt = ptt;
+    showRunningPtt(ptt.method);
     _cleanSnapshot = snapshotForm();
     syncDirtyUI();          // clears the badge and removes the beforeunload guard
     setTimeout(() => { saveBtn.disabled = false; }, 2000);

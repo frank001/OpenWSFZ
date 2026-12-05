@@ -248,6 +248,22 @@ public sealed class ConfigSaveOverlayTests
         JsonNode.Parse(await GetConfigJsonAsync(client))!["tx"]!["transmitAllowed"]!.GetValue<bool>().Should().BeFalse();
     }
 
+    [Fact(DisplayName = "FR-137: T16: (#213) a stale body with ptt rewrites the method; a body without ptt keeps it")]
+    public async Task PttSection_StaleBodyAndBodyWithout()
+    {
+        using var factory = new WebTestFactory();
+        var client = factory.CreateClient();
+        await SeedAsync(factory, new AppConfig { Ptt = new PttConfig { Method = "CatCommand" } });
+
+        // The old page: it posts the ptt section it loaded earlier. This documents the risk.
+        (await PostAsync(client, """{ "ptt": { "method": "SerialRtsDtr" } }""")).StatusCode.Should().Be(HttpStatusCode.OK);
+        JsonNode.Parse(await GetConfigJsonAsync(client))!["ptt"]!["method"]!.GetValue<string>().Should().Be("SerialRtsDtr");
+
+        await SeedAsync(factory, new AppConfig { Ptt = new PttConfig { Method = "CatCommand" } });
+        (await PostAsync(client, """{ "logLevel": "Debug" }""")).StatusCode.Should().Be(HttpStatusCode.OK);
+        JsonNode.Parse(await GetConfigJsonAsync(client))!["ptt"]!["method"]!.GetValue<string>().Should().Be("CatCommand");
+    }
+
     // ── T4 ──────────────────────────────────────────────────────────────────
 
     [Fact(DisplayName = "FR-074: T4: POST {} against a config whose every leaf is non-default changes nothing (reflection-enumerated)")]
