@@ -136,6 +136,14 @@ public sealed record DaemonStatus(
     /// </summary>
     public int ProcessorCount { get; init; } = Environment.ProcessorCount;
 
+    /// <summary>
+    /// Identifies this daemon process (FR-137): a page that asked for a restart waits for an answer
+    /// with another id, because the old process can still answer for a while.
+    /// </summary>
+    public string InstanceId { get; init; } = ProcessInstanceId;
+
+    private static readonly string ProcessInstanceId = Guid.NewGuid().ToString("N");
+
     /// <summary><c>tx.transmitAllowed</c> (FR-134); the main page says so while it is false.</summary>
     public bool TransmitAllowed { get; init; } = true;
 

@@ -11,6 +11,7 @@ import { isEmbedded, getConfig, getDevices, getOutputDevices, postConfig, getSta
 import { resolveUnknownCheckboxDisplay } from './decodeNoiseSuppression.js';
 import { changedSetting, unlistedDevice, deviceFriendlyName } from './settingsLogic.js';
 import { pttRefusalSentence } from './pttReasons.js';
+import { waitForNewInstance, followCatUntilSettled } from './restartLogic.js';
 import { decoderEffortShown, decoderThreadsPayload, decoderThreadsLoaded, decoderThreadsAutoHint, decoderChoicePayload } from './decoderThreads.js';
 
 const deviceSelect          = /** @type {HTMLSelectElement} */ (document.getElementById('device-select'));
@@ -1275,25 +1276,33 @@ pttRestartNoticeLink.addEventListener('click', goToRestartDaemonAction);
 remoteAccessRestartLink.addEventListener('click', goToRestartDaemonAction);
 
 /**
- * Polls GET /api/v1/status on a short interval until it succeeds again, indicating the
- * relaunched instance is up and serving. No fixed client-side timeout — the daemon's own
- * bind-retry budget (20 s) is the real upper bound on how long a restart can take before it
- * gives up and the operator has to investigate.
+ * Redraws what a restart changes (FR-137): the running PTT method, the restart notice, the Test
+ * button and badge, and the CAT badge and reason. Unsaved edits in the form are left alone.
+ *
+ * @param {any} status the new instance's first status
  */
-async function pollUntilReconnected() {
-  const pollIntervalMs = 500;
-  // Give the old instance a moment to actually go down first — avoids a spurious
-  // "already reconnected" false-positive answered by the still-shutting-down old process.
-  await new Promise(resolve => setTimeout(resolve, 500));
+async function showRestartedDaemon(status) {
+  const config      = await getConfig();
+  const savedMethod = config.ptt?.method ?? 'AudioVox';
 
-  for (;;) {
-    try {
-      await getStatus();
-      return;
-    } catch {
-      await new Promise(resolve => setTimeout(resolve, pollIntervalMs));
-    }
-  }
+  _pttRunning              = status.pttMethodRunning ?? null;
+  _livePttMethodIsAudioVox = pttNeverKeys(_pttRunning ?? savedMethod);
+  showRunningPtt(savedMethod);
+  updatePttTestAvailability();
+  resetPttTestBadge();
+
+  await followCatUntilSettled({
+    status,
+    catEnabled: config.cat?.enabled ?? false,
+    getStatus,
+    delay,
+    onStatus: s => updateCatStatusBadge(s?.catConnectionStatus ?? null, s?.catReason),
+  });
+}
+
+/** @param {number} ms */
+function delay(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 restartDaemonBtn.addEventListener('click', async () => {
@@ -1309,6 +1318,8 @@ restartDaemonBtn.addEventListener('click', async () => {
   restartDaemonStatus.textContent   = '';
 
   try {
+    // Read first: only an answer with another instance id comes from the restarted daemon.
+    const previousInstanceId = (await getStatus())?.instanceId;
     const result = await postSystemRestart();
 
     if (result.status === 'refused') {
@@ -1321,10 +1332,11 @@ restartDaemonBtn.addEventListener('click', async () => {
     restartDaemonStatus.textContent   = '⏳ Restarting — reconnecting…';
     restartDaemonStatus.style.display = '';
 
-    await pollUntilReconnected();
+    const status = await waitForNewInstance({ getStatus, previousInstanceId, delay });
 
     restartDaemonStatus.style.display = 'none';
     restartDaemonStatus.textContent   = '';
+    await showRestartedDaemon(status);
   } catch (err) {
     restartDaemonStatus.textContent   = `Restart request failed — ${err.message}`;
     restartDaemonStatus.style.display = '';

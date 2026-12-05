@@ -163,6 +163,31 @@ public sealed class PttRunningMethodTests
     }
 }
 
+/// <summary>How a page tells the restarted daemon from the old one (FR-137).</summary>
+[Trait("Category", "Integration")]
+public sealed class InstanceIdStatusTests
+{
+    [Fact(DisplayName = "FR-137: the status carries an instance id that is the same for every answer of one process")]
+    public async Task Status_CarriesStableInstanceId()
+    {
+        await using var app = WebApp.Create(port: 0, configStore: new TestConfigStore());
+        await app.StartAsync();
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{new Uri(address).Port}") };
+
+        async Task<string?> IdAsync()
+        {
+            using var status = JsonDocument.Parse(await client.GetStringAsync("/api/v1/status"));
+            return status.RootElement.GetProperty("instanceId").GetString();
+        }
+
+        var first = await IdAsync();
+        first.Should().NotBeNullOrEmpty();
+        (await IdAsync()).Should().Be(first);
+        await app.StopAsync();
+    }
+}
+
 /// <summary>
 /// Integration tests for <c>POST /api/v1/ptt/test</c> (cat-tx-ptt, task 17.7, FR-057) —
 /// the 409-while-keying case, the 409-on-AudioVox case, and the pass/error response shape,
