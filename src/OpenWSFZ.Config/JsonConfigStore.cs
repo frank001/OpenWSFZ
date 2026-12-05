@@ -49,13 +49,12 @@ public sealed class JsonConfigStore : IConfigStore
         // partial AppConfig can never persist (or hand back via Current) a null Ptt.
         //
         // Falls back to the already-persisted _current.Ptt rather than a hardcoded
-        // new PttConfig(): web/js/settings.js never sends a "ptt" key at all (no
-        // Settings-page UI exists for it), so a hardcoded default would silently
-        // revert an operator's manually-configured ptt.method (e.g. "CatCommand")
-        // back to "AudioVox" on every ordinary, unrelated Settings-page save — the
-        // exact stuck-on-VOX symptom this guard exists to prevent. Only falls back
-        // further to new PttConfig() if _current.Ptt is itself somehow null, which
-        // should not happen given Load()'s own guard below.
+        // new PttConfig(): a caller may build a config without that section (web/js/settings.js
+        // posts "ptt" only when the operator changed it, FR-137), and a hardcoded default would
+        // then silently revert ptt.method (e.g. "CatCommand") to "AudioVox" — the exact
+        // stuck-on-VOX symptom this guard exists to prevent. Only falls back further to
+        // new PttConfig() if _current.Ptt is itself somehow null, which should not happen given
+        // Load()'s own guard below.
         if (config.Ptt is null)
             config = config with { Ptt = _current.Ptt ?? new PttConfig() };
 

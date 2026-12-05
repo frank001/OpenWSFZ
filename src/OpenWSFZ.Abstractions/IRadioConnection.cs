@@ -55,7 +55,8 @@ public interface IRadioConnection
     /// This is a fire-and-forget set: the method sends the command — and, where the
     /// underlying protocol provides one, reads and validates its acknowledgement — but
     /// does not poll back to confirm the rig actually changed PTT state.
-    /// <see cref="IRadioConnection"/> defines no PTT-state query.
+    /// <see cref="IRadioConnection"/> defines no PTT-state query; a connection that can confirm
+    /// also implements <see cref="IPttReportingConnection"/> (FR-135).
     /// </summary>
     /// <param name="transmitting"><c>true</c> to key PTT; <c>false</c> to unkey it.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

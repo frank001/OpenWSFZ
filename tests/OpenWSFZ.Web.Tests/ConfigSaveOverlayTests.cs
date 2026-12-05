@@ -232,6 +232,70 @@ public sealed class ConfigSaveOverlayTests
         a["writeManifest"]!.GetValue<bool>().Should().BeFalse();
     }
 
+    [Fact(DisplayName = "FR-134: T2: a Settings-shaped save that does not post tx.transmitAllowed keeps it off")]
+    public async Task UnrelatedSave_KeepsTransmitOff()
+    {
+        using var factory = new WebTestFactory();
+        var client = factory.CreateClient();
+        await SeedAsync(factory, new AppConfig { Tx = new TxConfig { TransmitAllowed = false } });
+
+        var stored = JsonNode.Parse(await GetConfigJsonAsync(client))!;
+        var body   = SettingsPayload.BodyFrom(stored, includeArchive: false);
+        body["tx"]!.AsObject().ContainsKey("transmitAllowed").Should().BeFalse("the page posts it only when changed");
+
+        (await PostAsync(client, body.ToJsonString())).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        JsonNode.Parse(await GetConfigJsonAsync(client))!["tx"]!["transmitAllowed"]!.GetValue<bool>().Should().BeFalse();
+    }
+
+    [Fact(DisplayName = "FR-137: T16: (#213) a stale body with ptt rewrites the method; a body without ptt keeps it")]
+    public async Task PttSection_StaleBodyAndBodyWithout()
+    {
+        using var factory = new WebTestFactory();
+        var client = factory.CreateClient();
+        await SeedAsync(factory, new AppConfig { Ptt = new PttConfig { Method = "CatCommand" } });
+
+        // The old page: it posts the ptt section it loaded earlier. This documents the risk.
+        (await PostAsync(client, """{ "ptt": { "method": "SerialRtsDtr" } }""")).StatusCode.Should().Be(HttpStatusCode.OK);
+        JsonNode.Parse(await GetConfigJsonAsync(client))!["ptt"]!["method"]!.GetValue<string>().Should().Be("SerialRtsDtr");
+
+        await SeedAsync(factory, new AppConfig { Ptt = new PttConfig { Method = "CatCommand" } });
+        (await PostAsync(client, """{ "logLevel": "Debug" }""")).StatusCode.Should().Be(HttpStatusCode.OK);
+        JsonNode.Parse(await GetConfigJsonAsync(client))!["ptt"]!["method"]!.GetValue<string>().Should().Be("CatCommand");
+    }
+
+    // The page half of FR-138 is web/js/settingsLogic.test.js (T18).
+    [Theory(DisplayName = "FR-138: T18: a save carrying an unlisted device keeps its id and stored name; (none) clears it")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnlistedDevice_SaveKeepsOrClears(bool keep)
+    {
+        using var factory = new WebTestFactory();
+        var client = factory.CreateClient();
+        await SeedAsync(factory, new AppConfig
+        {
+            AudioDeviceId = "gone-capture", AudioDeviceFriendlyName = "Microphone Q",
+            AudioOutputDeviceId = "gone-output", AudioOutputFriendlyName = "Speaker Q",
+        });
+
+        var stored = JsonNode.Parse(await GetConfigJsonAsync(client))!;
+        var body   = SettingsPayload.BodyFrom(stored, includeArchive: false);
+        if (!keep)
+        {
+            body["audioOutputDeviceId"]     = null;
+            body["audioOutputFriendlyName"] = null;
+        }
+
+        (await PostAsync(client, body.ToJsonString())).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var after = JsonNode.Parse(await GetConfigJsonAsync(client))!;
+        after["audioDeviceId"]!.GetValue<string>().Should().Be("gone-capture");
+        after["audioDeviceFriendlyName"]!.GetValue<string>().Should().Be("Microphone Q");
+        after["audioOutputDeviceId"]?.GetValue<string>().Should().Be(keep ? "gone-output" : null);
+        after["audioOutputFriendlyName"]?.GetValue<string>().Should().Be(keep ? "Speaker Q" : null);
+        if (!keep) after["audioOutputDeviceId"].Should().BeNull();
+    }
+
     // ── T4 ──────────────────────────────────────────────────────────────────
 
     [Fact(DisplayName = "FR-074: T4: POST {} against a config whose every leaf is non-default changes nothing (reflection-enumerated)")]

@@ -21,9 +21,9 @@ public interface ICatPttGate
     /// <c>true</c>) or unkey (<paramref name="transmitting"/> = <c>false</c>) the
     /// transmitter, waiting for any in-flight poll to complete first.
     /// </summary>
-    /// <exception cref="InvalidOperationException">
-    /// Thrown when CAT is disabled (<c>AppConfig.Cat.Enabled == false</c>) or no
-    /// connection has ever been established.
+    /// <exception cref="PttRefusedException">
+    /// Key only: <c>cat-off</c>, <c>cat-not-connected</c>, <c>cat-ptt-unsupported</c> or
+    /// <c>ptt-not-confirmed</c>. An unkey is never refused (FR-135).
     /// </exception>
     Task SetPttAsync(bool transmitting, CancellationToken cancellationToken = default);
 }

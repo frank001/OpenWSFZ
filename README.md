@@ -20,7 +20,7 @@ first, is in [`docs/multi-mode/PLAN.md`](docs/multi-mode/PLAN.md).
 ## Status
 
 > **Pre-release — source only.** No binaries are distributed yet.
-> The current release is **v1.8**. v1.0 marks the project's first milestone:
+> The current release is **v1.9**. v1.0 marks the project's first milestone:
 > the software completes confirmed two-way contacts end-to-end over RF
 > (RX + CAT rig control + TX on-air), and has done so routinely on the
 > author's station since mid-2026. v1.0 scope: FT8 receive and transmit,
@@ -174,6 +174,9 @@ the correction in issue [#215](https://github.com/frank001/OpenWSFZ/issues/215).
 - **Signals at the edge of the slot (v1.8)** — a signal that starts before the 15 s window or ends after it is now
   subtracted too, so a weaker signal under it can be decoded, and the search starts about 2 s early instead of 1.6 s.
   In one replay of 400 busy cycles this gave 0.8 % more decodes. No setting.
+- **Transmit safety (v1.9)** — "Allow transmitting" in Settings stops every transmit path. CAT and PTT failures
+  are said on the page, a refused transmission in words. A configured audio device that is unplugged is no longer
+  cleared by a save, and a TX output device whose id changed is found again by name.
 - **Self-healing audio capture** — capture health is watched by the daemon itself (no browser needed);
   a device whose Windows endpoint ID changed after a replug is re-resolved by its friendly name, and
   automatic restarts back off but never stop. `GET /api/v1/status` reports `dataFlowing`,
@@ -184,7 +187,8 @@ the correction in issue [#215](https://github.com/frank001/OpenWSFZ/issues/215).
   network protocol (heartbeat, status, decodes, logged QSOs) to GridTracker2 and similar tools,
   to one or more configured targets. An inbound *Halt Tx* is always honoured as a safety path;
   an inbound *Reply* is acted on only if `honourInboundCommands` is enabled.
-- **PTT methods** — `AudioVox` (default), `CatCommand` (CAT `TX;`/`RX;`) or `SerialRtsDtr`
+- **PTT methods** — `AudioVox` (default), `CatCommand` (over the CAT link; on a serial CAT link only for radios
+  whose frequency reply has 9 digits, confirmed by read-back, or 11 digits, not confirmed) or `SerialRtsDtr`
   (a control line on a separate serial port), each with a hard watchdog ceiling so a stuck
   key-down cannot leave the rig transmitting.
 - **Detached operation and remote restart** — `--background` runs the daemon detached from its

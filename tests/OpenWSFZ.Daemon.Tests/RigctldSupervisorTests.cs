@@ -156,24 +156,151 @@ public sealed class RigctldSupervisorTests
         Volatile.Read(ref probes).Should().Be(2);
     }
 
-    [Fact(DisplayName = "FR-111: the restart event is raised once the restarted child listens, and never for the first start")]
-    public async Task Supervisor_RestartEvent_NotOnFirstStart_OnRestart()
+    // Spec section 12 (G1) changed the earlier rule "never for the first start".
+    [Fact(DisplayName = "FR-140: T27: every child start raises the event once it listens, the first start included")]
+    public async Task Supervisor_ListeningEvent_EveryStart()
     {
-        var events = 0;
+        const int QuietProbes = 3;   // the child needs a few looks before it listens
+        var events      = 0;
+        var probesSince = 0;         // probes since the latest start
+        var seenStarts  = 0;
+        var heardAt     = new ConcurrentQueue<int>();
         Harness? hh = null;
-        hh = new Harness(ValidCat(), portProbe: () => hh!.Starter.StartCount >= 2);
+        hh = new Harness(ValidCat(), portProbe: () =>
+        {
+            var starts = hh!.Starter.StartCount;
+            if (starts == 0) return false;   // the in-use check before a start
+            if (Interlocked.Exchange(ref seenStarts, starts) != starts) Interlocked.Exchange(ref probesSince, 0);
+            return Interlocked.Increment(ref probesSince) > QuietProbes;
+        });
         await using var h = hh;
-        h.Supervisor.ChildRestarted += () => Interlocked.Increment(ref events);
-        await h.StartAsync();
-        await Poll.UntilAsync(() => h.Starter.StartCount == 1);
-        await h.WaitForPollsAsync(20);
-        Volatile.Read(ref events).Should().Be(0, "the first start never notifies");
+        h.Supervisor.ChildListening += () => { heardAt.Enqueue(Volatile.Read(ref probesSince)); Interlocked.Increment(ref events); };
 
+        await h.StartAsync();
+        await Poll.UntilAsync(() => Volatile.Read(ref events) == 1, timeoutMessage: () => "no event for the first start");
+
+        // The restart: the port is free again until the new child is started.
         h.Starter.Processes[0].Exit(1);
         var delay = await h.NextBackoffAsync();
+        Interlocked.Exchange(ref seenStarts, -1);
         h.Release(delay);
-        await Poll.UntilAsync(() => h.Starter.StartCount == 2);
-        await Poll.UntilAsync(() => Volatile.Read(ref events) == 1, timeoutMessage: () => "no restart event");
+        await Poll.UntilAsync(() => Volatile.Read(ref events) == 2, timeoutMessage: () => "no event for the restart");
+
+        heardAt.Should().OnlyContain(n => n > QuietProbes, "never before the child listens");
+    }
+
+    [Fact(DisplayName = "FR-140: T27: a child that never listens raises nothing")]
+    public async Task Supervisor_NeverListens_NoEvent()
+    {
+        var events = 0;
+        await using var h = new Harness(ValidCat());   // the port never listens
+        h.Supervisor.ChildListening += () => Interlocked.Increment(ref events);
+        await h.StartAsync();
+        await Poll.UntilAsync(() => h.Starter.StartCount == 1);
+
+        await h.WaitForPollsAsync(200);   // well past the longest wait for the port
+
+        Volatile.Read(ref events).Should().Be(0);
+    }
+
+    // ── T29: a relaunched instance waits for the one it replaces (FR-140) ────
+
+    private sealed class FakePrevious : IPreviousInstance
+    {
+        private readonly TaskCompletionSource _gone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _waiters;
+        public int Waiters => Volatile.Read(ref _waiters);
+        public void Exit() => _gone.TrySetResult();
+        public Task WaitForExitAsync(CancellationToken ct) { Interlocked.Increment(ref _waiters); return _gone.Task.WaitAsync(ct); }
+    }
+
+    [Fact(DisplayName = "FR-140: T29: no port probe and no launch until the previous instance has exited")]
+    public async Task Supervisor_WaitsForPreviousInstance()
+    {
+        var probes   = 0;
+        var previous = new FakePrevious();
+        await using var h = new Harness(ValidCat(), portProbe: () => { Interlocked.Increment(ref probes); return false; },
+            previous: previous);
+        await h.StartAsync();
+        await Poll.UntilAsync(() => previous.Waiters == 1);
+
+        Volatile.Read(ref probes).Should().Be(0);
+        h.Starter.StartCount.Should().Be(0);
+
+        previous.Exit();
+        await Poll.UntilAsync(() => h.Starter.StartCount == 1);
+    }
+
+    [Fact(DisplayName = "FR-140: T29: the gate completes when the process exits, logs the wait once for all waiters")]
+    public async Task Gate_CompletesOnExit_LogsOnce()
+    {
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var log    = new RigCapturingLogger<PreviousInstanceGate>();
+        var gate   = new PreviousInstanceGate(1234, log, (_, _) => exited.Task,
+            (_, ct) => Task.Delay(Timeout.InfiniteTimeSpan, ct));
+
+        var first  = gate.WaitForExitAsync(CancellationToken.None);
+        var second = gate.WaitForExitAsync(CancellationToken.None);
+        first.IsCompleted.Should().BeFalse();
+        second.IsCompleted.Should().BeFalse();
+
+        exited.SetResult();
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
+
+        log.Entries.Should().ContainSingle().Which.Message.Should()
+            .Be("Waiting for the previous instance (PID 1234) to exit before using the radio.");
+    }
+
+    [Fact(DisplayName = "FR-140: T29: a process that never exits: the gate gives up at 15 s")]
+    public async Task Gate_NeverExits_GoesOnAfterTheBound()
+    {
+        var bound       = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        TimeSpan? asked = null;
+        var log  = new RigCapturingLogger<PreviousInstanceGate>();
+        var gate = new PreviousInstanceGate(1234, log,
+            (_, ct) => Task.Delay(Timeout.InfiniteTimeSpan, ct),
+            (d, _) => { asked = d; return bound.Task; });
+
+        var wait = gate.WaitForExitAsync(CancellationToken.None);
+        wait.IsCompleted.Should().BeFalse();
+        asked.Should().Be(TimeSpan.FromSeconds(15));
+
+        bound.SetResult();
+        await wait.WaitAsync(TimeSpan.FromSeconds(5));
+        log.Entries.Should().Contain(e => e.Level == LogLevel.Warning);
+    }
+
+    [Fact(DisplayName = "FR-140: T29: the real process watcher keeps waiting on a live process, until the bound")]
+    public async Task Gate_RealWatcher_LiveProcess()
+    {
+        var bound = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate  = new PreviousInstanceGate(Environment.ProcessId, new RigCapturingLogger<PreviousInstanceGate>(),
+            delay: (_, _) => bound.Task);
+
+        var wait = gate.WaitForExitAsync(CancellationToken.None);
+        wait.IsCompleted.Should().BeFalse("this test process is still running");
+
+        bound.SetResult();
+        await wait.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact(DisplayName = "FR-140: T29: the real process watcher goes on at once when no such process exists")]
+    public async Task Gate_RealWatcher_NoSuchProcess()
+    {
+        var gate = new PreviousInstanceGate(int.MaxValue - 7, new RigCapturingLogger<PreviousInstanceGate>(),
+            delay: (_, ct) => Task.Delay(Timeout.InfiniteTimeSpan, ct));
+
+        await gate.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact(DisplayName = "FR-140: T29: an ordinary start waits for nothing and logs nothing")]
+    public void Gate_NoRelaunch_CompletedAtOnce()
+    {
+        var log  = new RigCapturingLogger<PreviousInstanceGate>();
+        var gate = new PreviousInstanceGate(null, log);
+
+        gate.WaitForExitAsync(CancellationToken.None).IsCompletedSuccessfully.Should().BeTrue();
+        log.Entries.Should().BeEmpty();
     }
 
     // ── T18: launch change while keyed ───────────────────────────────────────
@@ -233,11 +360,12 @@ public sealed class RigctldSupervisorTests
         private readonly ConcurrentQueue<(TimeSpan Duration, TaskCompletionSource Gate)> _parked = new();
         private int _polls;
 
-        public Harness(CatConfig cat, bool fileExists = true, bool portListening = false, Func<bool>? portProbe = null)
+        public Harness(CatConfig cat, bool fileExists = true, bool portListening = false, Func<bool>? portProbe = null,
+            IPreviousInstance? previous = null)
         {
             Store = new RigTestConfigStore(new AppConfig() with { Cat = cat });
             Supervisor = new RigctldSupervisor(
-                Store, Starter, Log, Tracker, Time, Delay, _ => fileExists, (_, _) => portProbe?.Invoke() ?? portListening);
+                Store, Starter, Log, Tracker, Time, Delay, _ => fileExists, (_, _) => portProbe?.Invoke() ?? portListening, previous);
         }
 
         public Task StartAsync() => Supervisor.StartAsync(CancellationToken.None);

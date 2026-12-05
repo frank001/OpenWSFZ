@@ -306,7 +306,8 @@ internal static class WebSocketHub
         int? lastChunkAgeMs,
         CaptureRecoveryState? captureRecovery,
         bool deviceConfiguredAndDecodingEnabled,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? pttMethodRunning = null)
     {
         RegisterSocket(ws, scope);
         logger.LogInformation("WebSocket connection accepted.");
@@ -315,7 +316,7 @@ internal static class WebSocketHub
         {
             var statusMsg = BuildStatusMessage(
                 configStore, captureHealth, catState, shimVersion, hashTableRejectCount, cycleArchiveDroppedCycles,
-                captureLoss, lastChunkAgeMs, captureRecovery, deviceConfiguredAndDecodingEnabled);
+                captureLoss, lastChunkAgeMs, captureRecovery, deviceConfiguredAndDecodingEnabled, pttMethodRunning);
 
             await SendStatusAsync(ws, statusMsg, ct);
 
@@ -381,7 +382,8 @@ internal static class WebSocketHub
     internal static WsMessage BuildStatusMessage(
         IConfigStore configStore, CaptureHealthMonitor? captureHealth, ICatState? catState, int shimVersion,
         int hashTableRejectCount, long cycleArchiveDroppedCycles, CaptureLossSnapshot captureLoss, int? lastChunkAgeMs,
-        CaptureRecoveryState? captureRecovery, bool deviceConfiguredAndDecodingEnabled)
+        CaptureRecoveryState? captureRecovery, bool deviceConfiguredAndDecodingEnabled,
+        string? pttMethodRunning = null)
     {
         // Built from the same sources as GET /api/v1/status. captureActive/audioActive both come from the
         // daemon-lifetime CaptureHealthMonitor's latest snapshot (capture-stall-detection-
@@ -418,7 +420,13 @@ internal static class WebSocketHub
                 deviceConfiguredAndDecodingEnabled, initialSnapshot.CaptureActive) ?? "Idle",
             CaptureRestartCount: captureRecovery?.CaptureRestartCount ?? 0,
             ConsecutiveCaptureFailures: captureRecovery?.ConsecutiveCaptureFailures ?? 0,
-            LastCaptureError: captureRecovery?.LastCaptureError);
+            LastCaptureError: captureRecovery?.LastCaptureError)
+        {
+            TransmitAllowed = txCfg.TransmitAllowed,
+            CatReason       = catState?.Reason,
+            CatPttNote      = catState?.PttNote,
+            PttMethodRunning = pttMethodRunning,
+        };
         return new WsMessage(Type: "status", Payload: status);
     }
 
@@ -535,14 +543,15 @@ internal static class WebSocketHub
     /// </para>
     /// </summary>
     internal static void BroadcastCatStatus(
-        Guid scope, CatConnectionStatus status, double? dialFrequencyMHz, RigStatusFields? rig = null)
+        Guid scope, CatConnectionStatus status, double? dialFrequencyMHz, RigStatusFields? rig = null,
+        string? reason = null, string? pttNote = null)
     {
         if (ActiveSockets.IsEmpty) return;
 
         var payload = new CatStatusPayload(
             status.ToString(), dialFrequencyMHz,
             rig?.RfPowerWatts, rig?.RfPowerFraction, rig?.Mode, rig?.StateAgeMs,
-            rig?.LaunchState, rig?.RestartCount);
+            rig?.LaunchState, rig?.RestartCount, reason, pttNote);
         var msg     = new WsCatStatusMessage(Type: "cat_status", Payload: payload);
         var json    = JsonSerializer.Serialize(msg, AppJsonContext.Default.WsCatStatusMessage);
         var bytes   = Encoding.UTF8.GetBytes(json);
