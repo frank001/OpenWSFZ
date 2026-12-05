@@ -379,4 +379,57 @@ once and drew a conclusion; that is the defect.
   extra `TX0;` and confirmed. `TX1` throughout gives one extra `TX0;` only, then the Error + page reason. Never throws
   in any of them.
 
+**Outcome (Captain, via QA):** the radio went straight back to receive. So `TX2` right after `TX0;` was the
+switch-back, as inferred, and §11 stands.
+
+## 12. Part G: the daemon restart and a live CAT switch must not leave CAT dead (Captain: "include the restart problem in the sprint")
+
+**Evidence (QA, today's logs, CAT = RigCtld with the daemon-launched rigctld):** every page **Restart Daemon** (4 of 4)
+goes the same way:
+1. The new instance logs ERR "rigctld launch skipped: 127.0.0.1:4532 is already listening" (the OLD instance's child,
+   still up).
+2. It logs "CAT connected via RigCtld" (to that old child).
+3. 1-3 s later: "radio connection lost … forcibly closed" (the old instance stopped its child).
+4. A few seconds on: "rigctld started" (the new child).
+5. **No reconnect.** CAT stays Error until a manual Retry.
+
+Same overlap on a live switch RigCtld → SerialCat: "Access to the path COM6 is denied", because the CAT loop reopens
+before the rigctld child that holds the port is gone ("did not close within 2 s; killing it" about 1 s later).
+
+**Code, at QA's `3b4a5453`:**
+- `RigctldSupervisor.cs` (start branch, ~L250-256) raises `ChildRestarted` only `if (_everStarted)`, so never for the
+  instance's first child: that is step 5.
+- The port probe (~L226-240) treats the old instance's child as a foreign rigctld (`PortInUse`, re-probed every 5 s):
+  that is steps 1-2.
+- `Program.cs:1095` already knows the instance is a relaunch (`RelaunchedFromPid`), but only the HTTP bind uses that.
+- `CatPollingService.OnChildRestarted` (~L136) only sets `_retryRequested`, which only the suspended state consumes; a
+  healthy link is not touched.
+
+**Requirements:**
+- **G1. Every start of our own child is announced.** Drop the `_everStarted` gate: the supervisor raises the event
+  (rename it `ChildListening` if cheap, doc updated) once the new child listens, first start included.
+  `OnChildRestarted` is unchanged: a suspended CAT link reconnects by itself, a healthy one is left alone. This alone
+  fixes step 5.
+- **G2. A relaunched instance does not touch the radio until the instance it replaces has exited.** With
+  `RelaunchedFromPid` set, the rigctld supervisor's first probe or launch and the CAT loop's first connect wait until
+  that PID has exited, **at most 15 s** (a decision value; the old instance's shutdown includes the 2 s rigctld close
+  grace and a kill). After the timeout they go on as today, and G1 still recovers. Log once: "waiting for the previous
+  instance (PID n) to exit before using the radio". This removes steps 1-3: no ERR line, and no false
+  "connected" / "lost" pair at every restart (#312's point: what the log and page say must be true).
+- **G3. A live CAT switch waits for the old rigctld child to go.** When the CAT loop reconnects after a config change
+  and the new transport is not RigCtld, it waits while the supervisor still has a child (state `Starting`, `Running`
+  or `Restarting`), **at most 5 s**, before opening the port. Still denied after that: C2's "in use by another
+  program" sentence, as today.
+- **Tests (fake clock, fake port probe, fake process):**
+  - **T27:** the first child start raises the event once it listens; a start that never listens raises nothing.
+  - **T28:** CAT connected, then lost (suspended), then the event: it reconnects with no Retry. With a healthy link,
+    the event changes nothing.
+  - **T29:** with `RelaunchedFromPid` of a live fake process, no port probe, no launch and no CAT connect happen until
+    it exits. A process that never exits: they go on at 15 s.
+  - **T30:** switch RigCtld → SerialCat with the child still `Running`: the serial open waits until the state leaves
+    it, then opens once, with no denied error. A child that never goes: the open is tried at 5 s.
+- **Live check (reported, not a gate; restarts only, no keying):** two page restarts with RigCtld. CAT reconnects by
+  itself, with no ERR line and no "connection lost". Then one live switch RigCtld → SerialCat with no denied error.
+- **QA's second item** (the Settings CAT status not updating while the page is open, under C2): no objection.
+
 *Architect. Docs only; `src/`/`native/` diff empty.*
