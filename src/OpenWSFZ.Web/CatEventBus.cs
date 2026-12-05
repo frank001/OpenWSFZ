@@ -37,6 +37,10 @@ public sealed class CatEventBus
     /// Latest polled VFO-A frequency in MHz, or <c>null</c> when unavailable.
     /// </param>
     /// <param name="rig">Rig fields (issue #252); <c>null</c> sends them as null.</param>
-    public void Publish(CatConnectionStatus status, double? dialFrequencyMHz, RigStatusFields? rig = null)
-        => WebSocketHub.BroadcastCatStatus(_appScope, status, dialFrequencyMHz, rig);
+    /// <param name="reason">The operator sentence about the last failure (FR-136), or <c>null</c>.</param>
+    /// <param name="pttNote">The unconfirmed-PTT note while keyed (FR-135), or <c>null</c>.</param>
+    public void Publish(
+        CatConnectionStatus status, double? dialFrequencyMHz, RigStatusFields? rig = null,
+        string? reason = null, string? pttNote = null)
+        => WebSocketHub.BroadcastCatStatus(_appScope, status, dialFrequencyMHz, rig, reason, pttNote);
 }

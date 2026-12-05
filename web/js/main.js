@@ -33,6 +33,7 @@ import { classifyDecodeRow, applyDecodeRowClasses }                         from
 import { shouldCaptureDecode, buildTranscriptEntry, pushTranscriptEntry,
          hasEnteredNewActiveTxState, cacheRealRowText, pickRowText,
          TRANSCRIPT_LOG_MAX }                                               from './qsoTranscript.js';
+import { describeAbortReason } from './pttReasons.js';
 
 const MAX_DECODE_ROWS = 200;
 
@@ -1439,12 +1440,34 @@ function setTransmitAllowed(allowed) {
   if (notice) notice.hidden = allowed !== false;
 }
 
+/** The daemon's current CAT failure sentence (FR-136), for the page line and the transcript. */
+let currentCatReason = null;
+
+/**
+ * FR-136: why CAT last failed (or that the radio may still be transmitting), and FR-135: the note
+ * while the radio is keyed without confirmation.
+ */
+function setCatNotices(reason, pttNote) {
+  currentCatReason = reason ?? null;
+  const reasonEl = document.getElementById('cat-reason');
+  if (reasonEl) {
+    reasonEl.textContent = currentCatReason ?? '';
+    reasonEl.hidden = !currentCatReason;
+  }
+  const noteEl = document.getElementById('tx-ptt-note');
+  if (noteEl) {
+    noteEl.textContent = pttNote ?? '';
+    noteEl.hidden = !pttNote;
+  }
+}
+
 /**
  * Apply `GET /api/v1/status`: device, decode button, dial and CAT badge. Idempotent.
  * @param {any} status
  */
 function applyDaemonStatus(status) {
   setTransmitAllowed(status.transmitAllowed);
+  setCatNotices(status.catReason, status.catPttNote);
   setAudioDeviceName(status.audioDevice ?? '(no device)');
   setDecodingState(status.decodingEnabled ?? true, !!status.audioDevice);
   // With CAT connected the cat_status frames drive the dial and the badge; this answer may be older than they are.
@@ -2339,6 +2362,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (event.type === 'status' && event.payload) {
       setTransmitAllowed(event.payload.transmitAllowed);
+      setCatNotices(event.payload.catReason, event.payload.catPttNote);
       const { audioDevice, audioActive } = event.payload;
       setAudioDeviceName(audioDevice ?? '(no device)');
       setAudioActive(audioActive ?? false);
@@ -2396,6 +2420,7 @@ document.addEventListener('DOMContentLoaded', () => {
       updateDialFreq(event.payload.status, event.payload.dialFrequencyMHz);
       updateRigReadout(event.payload.rigRfPowerWatts, event.payload.rigMode);
       setCatStatus(event.payload.status);
+      setCatNotices(event.payload.reason, event.payload.pttNote);
       return;
     }
 
@@ -2427,7 +2452,7 @@ document.addEventListener('DOMContentLoaded', () => {
       // transcript, when the daemon reports an abort reason (superseding the prior FR-UX-002
       // abort-only log this section replaced).
       if (event.abortReason) {
-        appendTranscriptEntry('abort', event.abortReason, event.partner ?? null);
+        appendTranscriptEntry('abort', describeAbortReason(event.abortReason, currentCatReason), event.partner ?? null);
       }
       return;
     }

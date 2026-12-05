@@ -184,7 +184,7 @@ public partial class CatPollingService
         var now = CurrentRigFields();
         if (now is null || now.SameAs(_lastBroadcastRig)) return;
         _lastBroadcastRig = now;
-        _catEventBus.Publish(_catState.Status, _catState.DialFrequencyMHz, now);
+        Publish(_catState.Status, _catState.DialFrequencyMHz, now);
     }
 
     // ── Change log (FR-115) ───────────────────────────────────────────────────

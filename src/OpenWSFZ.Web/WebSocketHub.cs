@@ -421,6 +421,8 @@ internal static class WebSocketHub
             LastCaptureError: captureRecovery?.LastCaptureError)
         {
             TransmitAllowed = txCfg.TransmitAllowed,
+            CatReason       = catState?.Reason,
+            CatPttNote      = catState?.PttNote,
         };
         return new WsMessage(Type: "status", Payload: status);
     }
@@ -538,14 +540,15 @@ internal static class WebSocketHub
     /// </para>
     /// </summary>
     internal static void BroadcastCatStatus(
-        Guid scope, CatConnectionStatus status, double? dialFrequencyMHz, RigStatusFields? rig = null)
+        Guid scope, CatConnectionStatus status, double? dialFrequencyMHz, RigStatusFields? rig = null,
+        string? reason = null, string? pttNote = null)
     {
         if (ActiveSockets.IsEmpty) return;
 
         var payload = new CatStatusPayload(
             status.ToString(), dialFrequencyMHz,
             rig?.RfPowerWatts, rig?.RfPowerFraction, rig?.Mode, rig?.StateAgeMs,
-            rig?.LaunchState, rig?.RestartCount);
+            rig?.LaunchState, rig?.RestartCount, reason, pttNote);
         var msg     = new WsCatStatusMessage(Type: "cat_status", Payload: payload);
         var json    = JsonSerializer.Serialize(msg, AppJsonContext.Default.WsCatStatusMessage);
         var bytes   = Encoding.UTF8.GetBytes(json);

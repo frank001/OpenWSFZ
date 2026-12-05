@@ -423,6 +423,8 @@ public static class WebApp
                 RigctldLaunchState  = rigFields.LaunchState,
                 RigctldRestartCount = rigFields.RestartCount,
                 TransmitAllowed     = store.Current.Tx?.TransmitAllowed ?? true,
+                CatReason           = catState?.Reason,
+                CatPttNote          = catState?.PttNote,
             });
         });
 
@@ -821,6 +823,8 @@ public static class WebApp
                 LastCaptureError:    startRecovery.LastCaptureError)
             {
                 TransmitAllowed = store.Current.Tx?.TransmitAllowed ?? true,
+                CatReason       = catState?.Reason,
+                CatPttNote      = catState?.PttNote,
             });
         });
 
@@ -857,6 +861,8 @@ public static class WebApp
                 LastCaptureError:    stopRecovery.LastCaptureError)
             {
                 TransmitAllowed = store.Current.Tx?.TransmitAllowed ?? true,
+                CatReason       = catState?.Reason,
+                CatPttNote      = catState?.PttNote,
             });
         });
 

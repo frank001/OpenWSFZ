@@ -139,6 +139,12 @@ public sealed record DaemonStatus(
     /// <summary><c>tx.transmitAllowed</c> (FR-134); the main page says so while it is false.</summary>
     public bool TransmitAllowed { get; init; } = true;
 
+    /// <summary>The operator sentence about the last CAT or PTT failure (FR-136), or null.</summary>
+    public string? CatReason { get; init; }
+
+    /// <summary>The unconfirmed-PTT note while the radio is keyed (FR-135), or null.</summary>
+    public string? CatPttNote { get; init; }
+
     // Rig fields (issue #252, FR-113): null when the link cannot report (SerialCat, CAT off) or
     // before the first reading, so the rest of the status is identical to the build before.
 

@@ -123,7 +123,9 @@ internal sealed record CatStatusPayload(
     string? RigMode            = null,
     long?   RigStateAgeMs      = null,
     string? RigctldLaunchState = null,
-    int?    RigctldRestartCount = null);
+    int?    RigctldRestartCount = null,
+    string? Reason             = null,
+    string? PttNote            = null);
 
 /// <summary>Request body for <c>POST /api/v1/tune</c> (FR-045).</summary>
 internal sealed record TuneRequest(double? FrequencyMHz);

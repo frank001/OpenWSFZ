@@ -282,6 +282,7 @@ html::-webkit-scrollbar-thumb:hover,
   font-size: 0.85rem;
 }
 .tx-notice a { color: inherit; }
+.page-notice { padding: 0.25rem 0.75rem; }
 
 /* ── TX panel: QSO Transcript section (feat/qso-transcript-own-section) ─── */
 /* The independent scroll region: grows to fill remaining space below the

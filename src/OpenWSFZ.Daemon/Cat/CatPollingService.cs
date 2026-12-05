@@ -113,6 +113,8 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
     private double?             _lastBroadcastFreq;
     private CatConnectionStatus _lastBroadcastStatus;
     private RigStatusFields?    _lastBroadcastRig;
+    private string?             _lastBroadcastReason;
+    private string?             _lastBroadcastNote;
 
     // Rig control (issue #252). All optional so existing callers and tests construct the service
     // exactly as before; with none of them supplied the service behaves as the build before.
@@ -271,7 +273,7 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
             // published (F-006 Root C).
             _catState.Update(frequencyMHz, _catState.Status);
             _lastBroadcastFreq = frequencyMHz;
-            _catEventBus.Publish(_catState.Status, frequencyMHz, CurrentRigFields());
+            Publish(_catState.Status, frequencyMHz, CurrentRigFields());
         }
         finally
         {
@@ -340,6 +342,7 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
         }
         finally
         {
+            PublishNoticesIfChanged();
             _connectionLock.Release();
         }
     }
@@ -366,6 +369,7 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
         }
         finally
         {
+            PublishNoticesIfChanged();
             _connectionLock.Release();
         }
     }
@@ -433,6 +437,7 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
                         ex.Message);
                 }
                 _keyedOn = null;   // this connection is gone either way
+                PublishNoticesIfChanged();
             }
         }
         finally
@@ -468,6 +473,8 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
         // loop idles without attempting further connections so the daemon does not
         // hammer an unresponsive radio.
         bool              suspendedAfterFailure = false;
+        // FR-136: "connected" is said only once the radio has answered a frequency read.
+        bool              announceConnected     = false;
 
         try
         {
@@ -571,8 +578,9 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
                         await connection.ConnectAsync(ct).ConfigureAwait(false);
                         _activeConnection = connection; // expose to SetDialFrequencyAsync
                         _retryRequested   = false;      // a pending reconnect request is now satisfied
+                        announceConnected = true;
                         _logger.LogInformation(
-                            "CAT connected via {RigModel}.", config.RigModel);
+                            "CAT port opened via {RigModel}.", config.RigModel);
 
                         // Settle delay — see PostConnectSettleDelay for full rationale.
                         // Must run inside the connected try-block so that an
@@ -602,16 +610,18 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
                         // configuration problem and are logged at Warning.
                         if (ex is TimeoutException)
                             _logger.LogInformation(
-                                "CAT: no response from radio via {RigModel} — radio may be off " +
-                                "or CAT cable disconnected. Polling suspended; turn on the radio " +
-                                "to reconnect.",
+                                "CAT: no response from radio via {RigModel} — another program may be using " +
+                                "the radio's CAT; otherwise check that the radio is on, the cable and the " +
+                                "baud rate. Polling suspended; Retry to reconnect.",
                                 config.RigModel);
                         else
                             _logger.LogWarning(
                                 "CAT: could not connect via {RigModel} — {Message}. " +
-                                "Polling suspended; check the CAT port settings to retry.",
+                                "Polling suspended; another program may be using the radio's CAT, otherwise " +
+                                "check the CAT port settings.",
                                 config.RigModel, ex.Message);
 
+                        _catState.FailureReason = CatReasons.For(ex, config, connecting: true);
                         _catState.Update(null, CatConnectionStatus.Error);
                         _activeConnection = null;
                         EmitIfChanged(null, CatConnectionStatus.Error);
@@ -640,6 +650,11 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
                         // _lastBroadcastFreq is updated atomically with respect to
                         // any concurrent SetDialFrequencyAsync (F-006 Root C).
                         EmitIfChanged(freq, CatConnectionStatus.Connected);
+                        if (announceConnected)
+                        {
+                            announceConnected = false;
+                            _logger.LogInformation("CAT connected via {RigModel}.", config.RigModel);
+                        }
                     }
                     finally
                     {
@@ -683,8 +698,10 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
                     // emitted; the message already contains the relevant description.
                     _logger.LogWarning(
                         "CAT: radio connection lost via {RigModel} — {Message}. " +
-                        "Polling suspended; check the radio and CAT cable.",
+                        "Polling suspended; another program may be using the radio's CAT, otherwise check " +
+                        "the radio, the cable and the baud rate.",
                         config.RigModel, ex.Message);
+                    _catState.FailureReason = CatReasons.For(ex, config, connecting: false);
                     _catState.Update(null, CatConnectionStatus.Error);
                     _activeConnection = null;
                     EmitIfChanged(null, CatConnectionStatus.Error);
@@ -756,13 +773,30 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
         var freqChanged   = HasFreqChanged(_lastBroadcastFreq, newFreq);
         var statusChanged = _lastBroadcastStatus != newStatus;
 
-        if (!freqChanged && !statusChanged) return;
+        if (!freqChanged && !statusChanged && !NoticesChanged()) return;
 
         _lastBroadcastFreq   = newFreq;
         _lastBroadcastStatus = newStatus;
 
         _lastBroadcastRig    = CurrentRigFields();
-        _catEventBus.Publish(newStatus, newFreq, _lastBroadcastRig);
+        Publish(newStatus, newFreq, _lastBroadcastRig);
+    }
+
+    private bool NoticesChanged()
+        => _lastBroadcastReason != _catState.Reason || _lastBroadcastNote != _catState.PttNote;
+
+    /// <summary>Sends <c>cat_status</c> when only the reason or the PTT note changed (FR-135, FR-136).</summary>
+    private void PublishNoticesIfChanged()
+    {
+        if (NoticesChanged())
+            Publish(_catState.Status, _catState.DialFrequencyMHz, CurrentRigFields());
+    }
+
+    private void Publish(CatConnectionStatus status, double? freqMHz, RigStatusFields? rig)
+    {
+        _lastBroadcastReason = _catState.Reason;
+        _lastBroadcastNote   = _catState.PttNote;
+        _catEventBus.Publish(status, freqMHz, rig, _lastBroadcastReason, _lastBroadcastNote);
     }
 
     /// <summary>

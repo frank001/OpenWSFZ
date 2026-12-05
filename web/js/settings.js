@@ -10,6 +10,7 @@
 import { isEmbedded, getConfig, getDevices, getOutputDevices, postConfig, getStatus, getSerialPorts, getFrequencies, postFrequencies, postCatRetry, postPttTest, postSystemRestart, getApiKey, getLogsTail, getRegionDataStatus, postRegionDataRefresh, getRegionDataLookup } from './api.js';
 import { resolveUnknownCheckboxDisplay } from './decodeNoiseSuppression.js';
 import { changedSetting } from './settingsLogic.js';
+import { pttRefusalSentence } from './pttReasons.js';
 import { decoderEffortShown, decoderThreadsPayload, decoderThreadsLoaded, decoderThreadsAutoHint, decoderChoicePayload } from './decoderThreads.js';
 
 const deviceSelect          = /** @type {HTMLSelectElement} */ (document.getElementById('device-select'));
@@ -931,7 +932,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     catSerialPort.value = configuredPort;
 
     // Show live CAT status from the daemon status endpoint.
-    updateCatStatusBadge(status?.catConnectionStatus ?? null);
+    updateCatStatusBadge(status?.catConnectionStatus ?? null, status?.catReason);
 
     // Native shim version, read-only (daemon-status-visibility).
     if (shimVersionValue) {
@@ -1117,7 +1118,13 @@ function resetPttTestBadge() {
  * Update the read-only CAT status badge and retry button visibility.
  * @param {string|null} status  'Connected', 'Connecting', 'Error', 'Disabled', or null
  */
-function updateCatStatusBadge(status) {
+function updateCatStatusBadge(status, reason) {
+  const reasonEl = document.getElementById('cat-reason');
+  if (reasonEl) {
+    reasonEl.textContent = reason ?? '';
+    reasonEl.hidden = !reason;
+  }
+
   const s = (status ?? 'Disabled').toLowerCase();
   catStatusValue.textContent = status ?? 'Disabled';
   catStatusValue.className   = `cat-status-badge cat-${s}`;
@@ -1144,12 +1151,12 @@ catRetryBtn.addEventListener('click', async () => {
     // Re-fetch live status and refresh the badge.
     const status       = await getStatus();
     const newCatStatus = status?.catConnectionStatus ?? null;
-    updateCatStatusBadge(newCatStatus);
+    updateCatStatusBadge(newCatStatus, status?.catReason);
 
     if (newCatStatus === 'Connected') {
       showFeedback('CAT connected ✓', 'success');
     } else {
-      showFeedback('CAT still unavailable — verify radio and CAT cable.', 'error');
+      showFeedback(status?.catReason ?? 'CAT still unavailable.', 'error');
     }
   } catch (err) {
     showFeedback(`Retry failed — ${err.message}`, 'error');
@@ -1172,6 +1179,11 @@ pttTestBtn.addEventListener('click', async () => {
     if (result?.result === 'pass') {
       pttTestBadge.textContent = 'Pass';
       pttTestBadge.className   = 'ptt-test-badge ptt-test-pass';
+    } else if (result?.result === 'refused') {
+      // FR-136: a refusal in words; "not connected" also says why.
+      const catReason = result.reason === 'cat-not-connected' ? (await getStatus())?.catReason : null;
+      pttTestBadge.textContent = pttRefusalSentence(result.reason, catReason) ?? `Refused: ${result.reason}`;
+      pttTestBadge.className   = 'ptt-test-badge ptt-test-error';
     } else {
       pttTestBadge.textContent = result?.message ? `Error — ${result.message}` : 'Error';
       pttTestBadge.className   = 'ptt-test-badge ptt-test-error';

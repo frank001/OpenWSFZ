@@ -41,6 +41,9 @@
     </nav>
   </header>
 
+  <!-- FR-136: why CAT last failed, in words, directly under the CAT indicator. -->
+  <p id="cat-reason" class="tx-notice page-notice" role="alert" hidden></p>
+
   <!-- Main content -->
   <div id="app">
 
@@ -137,6 +140,7 @@
           <div class="tx-state-row">
             <span class="tx-state-label">State</span>
             <span id="tx-state-display" class="tx-state-idle">Idle</span>
+            <span id="tx-ptt-note" class="tx-notice" hidden></span>
           </div>
 
           <!-- Standard FT8 message rows (Tx 1–3) -->
