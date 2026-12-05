@@ -288,4 +288,20 @@ non-transmission.
 | TS3 | T9 (never the wrong unkey) and T11 (lock release) pass on the Developer's first commit | 0.70 | C |
 | TS4 | When he first uses CAT-command PTT with an antenna, set N9 keys and confirms on the first try. **Scored only then.** | 0.70 | H |
 
+## 9. QA's (k) review, 2026-12-05 14:41Z: accepted, three additions accepted by the Architect
+
+TS1 and TS2 HIT (§0.1 refs hold on `b4cdb668`; manual: set `TXP1;`, read `TX;`, answer `TXP1;`, 2 answer-only).
+`TX;\r` matches the `FA;\r` poll. The manual does not say what a set command answers. Next FR = FR-134, history 1.95,
+VERSION 1.9.
+
+- **K1 (B3, safety):** once the key command is written, **every** exit that is not a confirmation (cancellation,
+  port `IOException`, anything) writes the unkey (`TX0;`; set N11 `RX;`) before the exception leaves, with
+  `CancellationToken.None`. Nothing else would unkey at that point: `_pttAsserted` is still false and the watchdog is
+  not armed. Test: T6 gains "cancelled during the read" and "IOException on the read".
+- **K2 (B3/B5):** discard the input buffer before the `TX;` read, as the poll does before `FA;`, so a stale reply
+  cannot confirm. A late `?;` to the set command then shows up as a malformed answer: unkey and refuse (safe side).
+- **K3 (E1):** with the synthetic option, the saved friendly name is the **stored** one, never the option's label
+  (F2 matches on it). T18 asserts it.
+- **Note, no change:** a `TX2` answer after `TX1;` counts as confirmed (the radio is keyed, from its own side).
+
 *Architect. Docs only; `src/`/`native/` diff empty.*
