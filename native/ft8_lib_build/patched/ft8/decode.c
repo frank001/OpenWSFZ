@@ -287,6 +287,18 @@ static int ft4_sync_score(const ftx_waterfall_t* wf, const ftx_candidate_t* cand
     return score;
 }
 
+// #328 (OpenWSFZ FR-133): the time offsets (in symbols) the candidate search scans, [*first, *end), keyed by protocol. FT8 starts 13 symbols (2.08 s) before the window, so a
+// signal arriving up to about 2 s early gets a candidate; FT4 is unchanged at -10. The ONE definition: ftx_find_candidates and the lean engine's grid capacity both read it.
+#define FT8_TIME_OFFSET_FIRST (-13)
+#define FT4_TIME_OFFSET_FIRST (-10)
+#define FTX_TIME_OFFSET_END   20
+
+void ftx_time_offset_range(ftx_protocol_t protocol, int* first, int* end)
+{
+    *first = (protocol == FTX_PROTOCOL_FT4) ? FT4_TIME_OFFSET_FIRST : FT8_TIME_OFFSET_FIRST;
+    *end = FTX_TIME_OFFSET_END;
+}
+
 int ftx_find_candidates(const ftx_waterfall_t* wf, int num_candidates, ftx_candidate_t heap[], int min_score)
 {
     int (*sync_fun)(const ftx_waterfall_t*, const ftx_candidate_t*) = (wf->protocol == FTX_PROTOCOL_FT4) ? ft4_sync_score : ft8_sync_score;
@@ -294,6 +306,8 @@ int ftx_find_candidates(const ftx_waterfall_t* wf, int num_candidates, ftx_candi
 
     int heap_size = 0;
     ftx_candidate_t candidate;
+    int time_first, time_end;
+    ftx_time_offset_range(wf->protocol, &time_first, &time_end);
 
     // Here we allow time offsets that exceed signal boundaries, as long as we still have all data bits.
     // I.e. we can afford to skip the first 7 or the last 7 Costas symbols, as long as we track how many
@@ -302,7 +316,7 @@ int ftx_find_candidates(const ftx_waterfall_t* wf, int num_candidates, ftx_candi
     {
         for (candidate.freq_sub = 0; candidate.freq_sub < wf->freq_osr; ++candidate.freq_sub)
         {
-            for (candidate.time_offset = -10; candidate.time_offset < 20; ++candidate.time_offset)
+            for (candidate.time_offset = time_first; candidate.time_offset < time_end; ++candidate.time_offset)
             {
                 for (candidate.freq_offset = 0; (candidate.freq_offset + num_tones - 1) < wf->num_bins; ++candidate.freq_offset)
                 {

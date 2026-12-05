@@ -1001,7 +1001,8 @@ static ftx_callsign_hash_interface_t s_hash_if = { cb_lookup_hash, cb_save_hash 
  * HSM-SCRATCH g_ftz_call_lock ftz_decoder.c:118  the process-wide call lock
  * HSM-SCRATCH g_ftz_pool ftz_decoder.c:185  the worker pool (threads, rebuilt only when the thread count changes)
  * HSM-SCRATCH g_ftz_cf ftz_decoder.c:305  one coherent context per worker: scratch, each candidate sets its own carrier and reads only what it computed
- * HSM-SCRATCH g_park subfeas_fit.c:119  test seam (ft8_subfeas_set_test_park): written only by a test
+ * HSM-SCRATCH g_park subfeas_fit.c:129  test seam (ft8_subfeas_set_test_park): written only by a test
+ * HSM-SCRATCH g_edge_fit subfeas_fit.c:135  test seam (#328, ft8_subfeas_set_edge_fit): written only by a test; each fit reads it once
  */
 typedef struct {
     callsign_table_t session_table;                        /* g_session_hash_table          */

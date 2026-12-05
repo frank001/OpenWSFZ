@@ -188,7 +188,7 @@ typedef struct
     int32_t n_results;          /* results this round published                                                             */
     int32_t n_ungated;          /* tier-B rows this round published only because of the ungating                            */
     int32_t n_fit_skipped;      /* re-encodable results the fit-skip rule left unfitted (step 2e)                           */
-    int32_t reserved;
+    int32_t n_fit_edge;         /* #328: fits that answered 0 at an edge position (the signal starts before or ends after the window) */
     int64_t sub_wall_us;        /* the whole subtract step: the fits and the sum into the residual                          */
     int64_t fit_cpu_us;         /* CPU of the fits, summed over the workers                                                  */
     int64_t sum_cpu_us;         /* CPU of the sum into the residual (calling thread)                                         */

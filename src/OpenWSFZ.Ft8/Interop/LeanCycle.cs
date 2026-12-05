@@ -176,7 +176,7 @@ internal readonly record struct LeanProbeRow(
 [StructLayout(LayoutKind.Sequential)]
 internal struct FtzRoundWire
 {
-    public int NFits, NSubtracted, NFitNone, NFound, NKept, NTierA, NResults, NUngated, NFitSkipped, Reserved;
+    public int NFits, NSubtracted, NFitNone, NFound, NKept, NTierA, NResults, NUngated, NFitSkipped, NFitEdge;
     public long SubWallUs, FitCpuUs, SumCpuUs;
     public long SpecWallUs, SpecCpuUs;
     public long SearchWallUs, SearchCpuUs;
@@ -224,6 +224,9 @@ internal readonly record struct LeanRoundStats(
     /// <summary>Step 2e: re-encodable results the fit-skip rule left unfitted in this round's subtract step.</summary>
     public int FitSkipped { get; init; }
 
+    /// <summary>#328: fits of this round that were subtracted at an edge position (the signal starts before the window or ends after it).</summary>
+    public int FitEdge { get; init; }
+
     /// <summary>The subtract step's CPU: the fits plus the sum.</summary>
     public long SubCpuUs => FitCpuUs + SumCpuUs;
 
@@ -232,6 +235,7 @@ internal readonly record struct LeanRoundStats(
         r.SubWallUs, r.FitCpuUs, r.SumCpuUs, r.SpecWallUs, r.SpecCpuUs, r.SearchWallUs, r.SearchCpuUs, r.DecodeWallUs, r.DecodeCpuUs)
     {
         FitSkipped = r.NFitSkipped,
+        FitEdge = r.NFitEdge,
     };
 }
 
@@ -302,6 +306,8 @@ internal readonly record struct LeanCycleStats(
 
     /// <summary>Step 2e: signals the fit-skip rule left unfitted, over rounds 1 to 3.</summary>
     public int S3FitSkipped => Rounds.Skip(1).Sum(r => r.FitSkipped);
+    /// <summary>#328: edge fits over rounds 1 to 3 (for a cross-cycle round's stats, its one round).</summary>
+    public int S3FitEdge => Rounds.Skip(1).Sum(r => r.FitEdge);
     /// <summary>The CPU of every round's fits (the subtract step), microseconds: the S3 cost of fitting.</summary>
     public long S3FitCpuUs => Rounds.Skip(1).Sum(r => r.FitCpuUs);
     /// <summary>The CPU of every round's candidate search (<c>ftx_find_candidates</c> and the patch rule), microseconds.</summary>
