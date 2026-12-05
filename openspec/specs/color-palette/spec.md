@@ -37,6 +37,20 @@ The daemon SHALL offer list, read, create or replace, copy, rename, delete, set-
 - **WHEN** the main page is opened with `?palette=default` and Settings is opened from it
 - **THEN** both SHALL show the built-in colours
 
+### Requirement: Every open page follows a palette change without a reload
+
+After Use, and after Save, Delete, Rename or Reset of the palette in use, the daemon SHALL send a `paletteChanged` notice without content on the existing WebSocket; it SHALL NOT send it for other changes. The main page SHALL then fetch and apply the CSS, rebuild the waterfall table and pass it to its Settings frame. `active.css` SHALL carry an `ETag` and answer 304 when unchanged, and every page SHALL re-check it every 10 s and when it becomes visible or gains focus, so that pages without a WebSocket and hand-edited files are followed. Pages with `?palette=default` SHALL ignore both. A Colours tab with unsaved edits SHALL keep them and its preview when a change arrives, SHALL refresh its list, and, only if the palette being edited was changed, renamed or deleted elsewhere, SHALL offer "Load theirs" or "Keep mine". Leaving the tab SHALL restore the palette in use at that moment.
+
+#### Scenario: Changed from another screen
+
+- **WHEN** one screen presses Use
+- **THEN** every other open page SHALL show that palette without a reload
+
+#### Scenario: Unsaved edits meet a change
+
+- **WHEN** the palette being edited is saved from another screen while this tab has unsaved edits
+- **THEN** the edits SHALL be kept and the page SHALL offer to load theirs or keep its own
+
 ### Requirement: A "Colours" tab in Settings edits palettes with a live preview
 
 Settings SHALL have a "Colours" tab with: a list of palettes marking the one in use, with Use, Copy, Rename, Delete, Reset to built-in; the waterfall as one gradient bar with its five stops; a "Show group" choice listing each group with its count; and for each colour of that group a swatch that opens the picker, its label, boxes for R, G and B, and an A box only where the colour has alpha, two per row (one per row, stacked, on a phone, with the list as a select box); Undo changes and Save. At the 1280 px layout the tab SHALL fit on one screen, and the Settings tab bar SHALL be one row, scrolling sideways when narrow. Rename and Delete SHALL be disabled on `Default`; Reset SHALL be enabled only on `Default`; Delete and Reset SHALL ask for confirmation.
