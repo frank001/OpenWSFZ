@@ -109,15 +109,14 @@ public sealed class SerialCatConnectionTests
         freq.Should().BeApproximately(7.074, precision: 1e-9);
     }
 
-    [Fact(DisplayName = "FR-032: GetDialFrequencyMhzAsync sends FA; with carriage-return terminator (required by Yaesu firmware)")]
+    [Fact(DisplayName = "FR-032: GetDialFrequencyMhzAsync sends FA; with carriage-return terminator (required by some radio firmware)")]
     public async Task GetDialFrequencyMhzAsync_SendsCommandWithCarriageReturn()
     {
-        // Regression guard: the \r terminator is required by Yaesu FT-991A (and other
-        // Yaesu rigs) to flush and execute the command.  Without it the rig buffers
-        // the bytes and never responds, causing a 500 ms TimeoutException.
-        // Kenwood rigs send a spurious ?; in response to the bare \r, but that is
-        // cleared by the DiscardInBuffer() call at the start of the next poll (F-003).
-        // Do NOT remove the \r — doing so regresses the FT-991A (observed 2026-06-07).
+        // Regression guard: some radio firmware needs the \r terminator to flush and execute
+        // the command.  Without it the rig buffers the bytes and never responds, causing a
+        // 500 ms TimeoutException.  Other firmware sends a spurious ?; in response to the bare
+        // \r, but that is cleared by the DiscardInBuffer() call at the start of the next poll
+        // (F-003).  Do NOT remove the \r (regression observed 2026-06-07).
         var port = Substitute.For<ISerialPort>();
         port.IsOpen.Returns(true);
         port.ReadTo(";").Returns("FA00014074000");
@@ -327,38 +326,58 @@ public sealed class SerialCatConnectionTests
         port.DidNotReceive().ReadTo(Arg.Any<string>());
     }
 
-    // ── SetPttAsync (FR-056, task 12.1) ───────────────────────────────────────
+    // ── SetPttAsync (FR-056, FR-135) ──────────────────────────────────────────
+    // The command set comes from the probe reply. SerialCatPttTests holds the full table.
 
-    [Fact(DisplayName = "CatTx-Ptt: SetPttAsync(true) writes TX; to the serial port")]
-    public async Task SetPttAsync_True_WritesTxCommand()
+    private static async Task<(ISerialPort Port, SerialCatConnection Sut)> ConnectedAsync(
+        string probe, string pttReply = "TX0")
     {
         var port = Substitute.For<ISerialPort>();
-        var sut  = new SerialCatConnection(port);
-
-        await sut.SetPttAsync(true);
-
-        port.Received(1).Write("TX;");
+        port.IsOpen.Returns(true);
+        port.ReadTo(";").Returns(probe, pttReply);
+        var sut = new SerialCatConnection(port);
+        await sut.ConnectAsync();
+        port.ClearReceivedCalls();
+        return (port, sut);
     }
 
-    [Fact(DisplayName = "CatTx-Ptt: SetPttAsync(false) writes RX; to the serial port")]
-    public async Task SetPttAsync_False_WritesRxCommand()
+    [Fact(DisplayName = "FR-135: SetPttAsync(true) writes TX1; on a 9-digit radio, and TX; on an 11-digit one")]
+    public async Task SetPttAsync_True_WritesTheKeyCommandOfThatRadio()
     {
-        var port = Substitute.For<ISerialPort>();
-        var sut  = new SerialCatConnection(port);
+        var (nine, nineSut) = await ConnectedAsync("FA014074000", "TX1");
+        await nineSut.SetPttAsync(true);
+        nine.Received(1).Write("TX1;");
 
-        await sut.SetPttAsync(false);
-
-        port.Received(1).Write("RX;");
+        var (eleven, elevenSut) = await ConnectedAsync("FA00014074000");
+        await elevenSut.SetPttAsync(true);
+        eleven.Received(1).Write("TX;");
+        eleven.DidNotReceive().Write("TX1;");
     }
 
-    [Fact(DisplayName = "CatTx-Ptt: SetPttAsync does not read back a confirmation")]
-    public async Task SetPttAsync_DoesNotReadBack()
+    [Fact(DisplayName = "FR-135: SetPttAsync(false) writes TX0; on a 9-digit radio, and RX; on an 11-digit one")]
+    public async Task SetPttAsync_False_WritesTheUnkeyCommandOfThatRadio()
     {
-        var port = Substitute.For<ISerialPort>();
-        var sut  = new SerialCatConnection(port);
+        var (nine, nineSut) = await ConnectedAsync("FA014074000");
+        await nineSut.SetPttAsync(false);
+        nine.Received(1).Write("TX0;");
+        nine.DidNotReceive().Write("RX;");
 
-        await sut.SetPttAsync(true);
+        var (eleven, elevenSut) = await ConnectedAsync("FA00014074000");
+        await elevenSut.SetPttAsync(false);
+        eleven.Received(1).Write("RX;");
+        eleven.DidNotReceive().Write("TX0;");
+    }
 
-        port.DidNotReceive().ReadTo(Arg.Any<string>());
+    [Fact(DisplayName = "FR-135: SetPttAsync reads the state back on a 9-digit radio only")]
+    public async Task SetPttAsync_ReadsBackOnNineDigitsOnly()
+    {
+        var (nine, nineSut) = await ConnectedAsync("FA014074000", "TX1");
+        await nineSut.SetPttAsync(true);
+        nine.Received(1).ReadTo(";");
+
+        var (eleven, elevenSut) = await ConnectedAsync("FA00014074000");
+        await elevenSut.SetPttAsync(true);
+        await elevenSut.SetPttAsync(false);
+        eleven.DidNotReceive().ReadTo(Arg.Any<string>());
     }
 }

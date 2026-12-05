@@ -5,8 +5,8 @@ using OpenWSFZ.Rig.Internal;
 namespace OpenWSFZ.Rig;
 
 /// <summary>
-/// Implements <see cref="IRadioConnection"/> using a direct serial port and the
-/// Kenwood/Yaesu serial CAT protocol (FR-031, FR-032, FR-045).
+/// Implements <see cref="IRadioConnection"/> using a direct serial port and the serial CAT
+/// command set (FR-031, FR-032, FR-045, FR-135).
 ///
 /// <para>
 /// Constructable from a port name and baud rate.  All serial I/O uses a 500 ms
@@ -15,10 +15,9 @@ namespace OpenWSFZ.Rig;
 ///
 /// <para>
 /// Frequency query (<see cref="GetDialFrequencyMhzAsync"/>): sends <c>FA;\r</c>
-/// (semicolon + carriage-return — the CR is required by Yaesu firmware to flush the
-/// command buffer; Kenwood rigs accept and ignore it), reads the response up to the
-/// <c>;</c> delimiter.  The response must start with <c>FA</c> followed by 8–11
-/// decimal Hz digits.
+/// (semicolon + carriage-return — some firmware needs the CR to flush its command buffer,
+/// others ignore it), reads the response up to the <c>;</c> delimiter.  The response must
+/// start with <c>FA</c> followed by 8–11 decimal Hz digits.
 /// Example: <c>FA00014074000;</c> (11-digit) or <c>FA007074000;</c> (9-digit) → 7.074 MHz.
 /// The receive buffer is flushed via <c>DiscardInBuffer</c> before each query to
 /// clear any transient rig response from a preceding set command.
@@ -35,21 +34,48 @@ namespace OpenWSFZ.Rig;
 /// </para>
 ///
 /// <para>
-/// PTT set (<see cref="SetPttAsync"/>): sends <c>TX;</c> to key the transmitter or
-/// <c>RX;</c> to unkey it — the same Kenwood/Yaesu-family dialect and no-<c>\r</c>
-/// fire-and-forget convention as <see cref="SetDialFrequencyMhzAsync"/> (FR-056).
-/// No read-back is performed; any rig response is cleared by the next
-/// <c>GetDialFrequencyMhzAsync</c> call, exactly as for a frequency set.
+/// PTT (<see cref="SetPttReportedAsync"/>): the command set is fixed for the life of this
+/// object by the digit count of its own validated connect probe, and by nothing else:
 /// </para>
+/// <list type="table">
+///   <item><term>9 digits</term><description><c>TX1;</c> keys, <c>TX0;</c> unkeys, <c>TX;</c>
+///   reads the state back (<c>TXn;</c>).</description></item>
+///   <item><term>11 digits</term><description><c>TX;</c> keys, <c>RX;</c> unkeys, no read-back.
+///   (In this set <c>TX0;</c> and <c>TX1;</c> <b>key</b>, so the two sets are never mixed.)</description></item>
+///   <item><term>8 or 10 digits, or no probe</term><description>no PTT byte is ever written.</description></item>
+/// </list>
 /// </summary>
-public sealed class SerialCatConnection : IRadioConnection, IDisposable
+public sealed class SerialCatConnection : IRadioConnection, IPttReportingConnection, IDisposable
 {
     private const int    ReadTimeoutMs    = 500;
     private const int    DefaultFreqWidth = 11;
+    private const int    MinFreqDigits    = 8;
+    private const int    MaxFreqDigits    = 11;
     private const string CatCommand       = "FA;\r";
     private const string ResponseDelim    = ";";
-    private const string PttOnCommand     = "TX;";
-    private const string PttOffCommand    = "RX;";
+
+    /// <summary>Which PTT commands this connection may write; decided by the probe only.</summary>
+    private enum PttCommandSet
+    {
+        None,
+        NineDigit,
+        ElevenDigit,
+    }
+
+    // 9-digit family.
+    private const string NineKeyCommand   = "TX1;";
+    private const string NineUnkeyCommand = "TX0;";
+    private const string NineReadCommand  = "TX;\r";
+    private const string NineUnkeyed      = "TX0";   // replies as ReadTo(";") returns them
+    private const string NineKeyedByCat   = "TX1";
+    private const string NineKeyedByRadio = "TX2";
+
+    // 11-digit family.
+    private const string ElevenKeyCommand   = "TX;";
+    private const string ElevenUnkeyCommand = "RX;";
+
+    // Written only by ConnectAsync, from the validated probe reply (FR-135).
+    private volatile PttCommandSet _pttSet = PttCommandSet.None;
 
     private readonly ISerialPort _port;
     private readonly ILogger?    _logger;
@@ -90,20 +116,16 @@ public sealed class SerialCatConnection : IRadioConnection, IDisposable
 
     /// <summary>
     /// Opens the serial port (8N1, 500 ms read timeout) and probes the rig with
-    /// an <c>FA;</c> command to confirm it is present and responsive.
+    /// an <c>FA;</c> command. Only a valid frequency reply counts (FR-136); its digit count also
+    /// fixes the PTT command set of this connection (FR-135).
     /// </summary>
     /// <remarks>
     /// Opening a serial port succeeds even when the radio is powered off — the
     /// USB-Serial adapter answers for the OS.  The probe distinguishes "port open"
-    /// from "radio connected": if the rig does not reply within 500 ms the port is
-    /// closed immediately and a <see cref="TimeoutException"/> is thrown so the
-    /// caller sees an unambiguous connection failure rather than an open-but-deaf port.
+    /// from "radio connected": on any failure the port is closed before the exception
+    /// leaves, so the caller sees a connection failure and not an open-but-deaf port.
     ///
-    /// A non-timeout response (including a malformed one) is treated as evidence that
-    /// the radio IS present; the port is left open and the poll loop will handle any
-    /// dialect mismatch on the first <see cref="GetDialFrequencyMhzAsync"/> call.
-    ///
-    /// A well-formed probe response also primes <c>_freqWidth</c> so
+    /// The probe reply also primes <c>_freqWidth</c> so
     /// <see cref="SetDialFrequencyMhzAsync"/> uses the correct digit width from the
     /// very first call, without waiting for the first poll cycle.
     /// </remarks>
@@ -117,51 +139,39 @@ public sealed class SerialCatConnection : IRadioConnection, IDisposable
     /// The port opened but the rig did not respond to the <c>FA;</c> probe within
     /// 500 ms — there is no radio on this port.
     /// </exception>
+    /// <exception cref="CatReplyException">
+    /// The port answered, but not with a frequency reply.
+    /// </exception>
     public Task ConnectAsync(CancellationToken cancellationToken = default)
     {
+        _pttSet = PttCommandSet.None;
         _port.Open();
 
-        // Probe: send FA; and expect a response within the read timeout.
-        // Any TimeoutException (or the equivalent IOException some drivers surface)
-        // means the radio is absent or powered off — close the port so IsConnected
-        // stays false and throw so the caller sees a clean failure.
         try
         {
             _port.DiscardInBuffer();
             _port.Write(CatCommand);
-
-            string raw;
-            try
-            {
-                raw = _port.ReadTo(ResponseDelim);
-            }
-            catch (TimeoutException)
-            {
-                throw new TimeoutException(
-                    $"Serial CAT: no response to FA; within {ReadTimeoutMs} ms.");
-            }
-            catch (System.IO.IOException ex) when (
-                ex.Message.Contains("timed out", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new TimeoutException(
-                    $"Serial CAT: no response to FA; within {ReadTimeoutMs} ms.", ex);
-            }
+            var raw = ReadReply("FA;");
 
             _logger?.LogDebug("Serial CAT PROBE: raw response '{Raw}'", raw);
 
+            if (!TryParseFrequency(raw, out _, out var digitCount))
+                throw new CatReplyException(
+                    $"Serial CAT: the port answered, but not with a frequency reply (raw='{raw}').");
+
             // Prime _freqWidth from the probe response (written once; idempotent thereafter).
-            var full       = raw + ";";
-            var digitCount = full.Length - 3; // strip "FA" prefix and ";" suffix
-            if (full.StartsWith("FA", StringComparison.Ordinal)
-                && digitCount is >= 8 and <= 11
-                && _freqWidth == 0)
+            if (_freqWidth == 0) _freqWidth = digitCount;
+
+            _pttSet = digitCount switch
             {
-                _freqWidth = digitCount;
-            }
+                9  => PttCommandSet.NineDigit,
+                11 => PttCommandSet.ElevenDigit,
+                _  => PttCommandSet.None,
+            };
         }
-        catch (TimeoutException)
+        catch
         {
-            // Radio not present — close the port so IsConnected returns false.
+            // Close the port so IsConnected returns false.
             try { _port.Close(); } catch { /* best-effort */ }
             throw;
         }
@@ -175,7 +185,7 @@ public sealed class SerialCatConnection : IRadioConnection, IDisposable
     /// On the first successful call the digit count is recorded for use by
     /// <see cref="SetDialFrequencyMhzAsync"/>.
     /// </summary>
-    /// <exception cref="InvalidOperationException">
+    /// <exception cref="CatReplyException">
     /// The response does not start with <c>FA</c>, or its digit count is outside 8–11.
     /// </exception>
     /// <exception cref="TimeoutException">
@@ -190,43 +200,17 @@ public sealed class SerialCatConnection : IRadioConnection, IDisposable
         _port.DiscardInBuffer();
 
         _port.Write(CatCommand);
-
-        string raw;
-        try
-        {
-            raw = _port.ReadTo(ResponseDelim);
-        }
-        catch (TimeoutException)
-        {
-            throw new TimeoutException(
-                $"Serial CAT: no response to FA; within {ReadTimeoutMs} ms.");
-        }
-        catch (System.IO.IOException ex) when (
-            ex.Message.Contains("timed out", StringComparison.OrdinalIgnoreCase))
-        {
-            // Some OS/driver combinations surface the read timeout as an IOException.
-            throw new TimeoutException(
-                $"Serial CAT: no response to FA; within {ReadTimeoutMs} ms.", ex);
-        }
+        var raw = ReadReply("FA;");
 
         _logger?.LogDebug("Serial CAT GET: raw response '{Raw}'", raw);
 
         // ReadTo returns everything BEFORE the delimiter, so raw = "FA00014074000" (11-digit)
         // or "FA007074000" (9-digit — some rig families use fewer leading digits).
-        // Full response = raw + ";" = FA(2) + 8..11 Hz digits + semicolon(1).
-        var full       = raw + ";";
-        var digitCount = full.Length - 3; // strip "FA" prefix and ";" suffix
-        if (!full.StartsWith("FA", StringComparison.Ordinal) || digitCount < 8 || digitCount > 11)
+        if (!TryParseFrequency(raw, out var hz, out var digitCount))
         {
-            throw new InvalidOperationException(
+            throw new CatReplyException(
                 $"Serial CAT: unexpected FA; response (raw='{raw}'). " +
                 "Expected format: FA<8–11 digit Hz>;");
-        }
-
-        if (!long.TryParse(full.AsSpan(2, digitCount), out var hz) || hz < 0)
-        {
-            throw new InvalidOperationException(
-                $"Serial CAT: cannot parse Hz value from response '{raw}'.");
         }
 
         // Self-calibrate: record the rig's native digit width on the first successful
@@ -261,19 +245,202 @@ public sealed class SerialCatConnection : IRadioConnection, IDisposable
         return Task.CompletedTask;
     }
 
-    /// <summary>
-    /// Sends <c>TX;</c> to key the transmitter (<paramref name="transmitting"/> = <c>true</c>)
-    /// or <c>RX;</c> to unkey it (<paramref name="transmitting"/> = <c>false</c>) (FR-056) —
-    /// the same Kenwood/Yaesu-family dialect, and the same no-<c>\r</c> fire-and-forget
-    /// convention, as <see cref="SetDialFrequencyMhzAsync"/>. No read-back is performed;
-    /// any rig response is cleared by the next <see cref="GetDialFrequencyMhzAsync"/> call.
-    /// </summary>
+    /// <inheritdoc/>
     public Task SetPttAsync(bool transmitting, CancellationToken cancellationToken = default)
+        => SetPttReportedAsync(transmitting, cancellationToken);
+
+    /// <summary>
+    /// Keys or unkeys with this connection's own command set (FR-135). For 9 digits the key is
+    /// confirmed by reading the state back; every exit from a key that is not a confirmation
+    /// writes the unkey before the exception leaves. A release is written first, never refused,
+    /// and its read-back never throws.
+    /// </summary>
+    /// <exception cref="PttRefusedException">
+    /// Key only: <c>cat-ptt-unsupported</c> (no command set; nothing written) or
+    /// <c>ptt-not-confirmed</c> (the radio did not confirm; the unkey has been written).
+    /// </exception>
+    public Task<PttOutcome> SetPttReportedAsync(bool transmitting, CancellationToken cancellationToken = default)
+        => Task.FromResult(transmitting ? Key(cancellationToken) : Unkey());
+
+    private PttOutcome Key(CancellationToken ct)
     {
-        var command = transmitting ? PttOnCommand : PttOffCommand;
+        var set = _pttSet;
+        if (set == PttCommandSet.None)
+            throw new PttRefusedException("cat-ptt-unsupported");
+
+        ct.ThrowIfCancellationRequested();
+
+        var succeeded = false;
+        try
+        {
+            // The key write is inside the try: a write that throws part-way may still have keyed.
+            if (set == PttCommandSet.ElevenDigit)
+            {
+                Send(ElevenKeyCommand);
+                _logger?.LogInformation(
+                    "Serial CAT: PTT sent, not confirmed (no read-back for this command set).");
+                succeeded = true;
+                return PttOutcome.SentUnconfirmed;
+            }
+
+            Send(NineKeyCommand);
+
+            string reply;
+            try
+            {
+                reply = ReadPttState();
+            }
+            catch (TimeoutException)
+            {
+                _logger?.LogWarning("Serial CAT: no reply to the PTT read-back — PTT not confirmed, unkeying.");
+                throw new PttRefusedException("ptt-not-confirmed");
+            }
+
+            ct.ThrowIfCancellationRequested();
+
+            if (reply is NineKeyedByCat or NineKeyedByRadio)
+            {
+                _logger?.LogInformation("Serial CAT: PTT confirmed ({Reply}).", reply);
+                succeeded = true;
+                return PttOutcome.Confirmed;
+            }
+
+            _logger?.LogWarning(
+                "Serial CAT: PTT not confirmed (read-back '{Reply}'), unkeying.", reply);
+            throw new PttRefusedException("ptt-not-confirmed");
+        }
+        finally
+        {
+            // K1: whatever left the try without a success (refusal, cancellation, I/O error,
+            // anything), nothing else would unkey at this point.
+            if (!succeeded)
+                TryUnkeyAfterFailedKey(set);
+        }
+    }
+
+    private void TryUnkeyAfterFailedKey(PttCommandSet set)
+    {
+        try
+        {
+            Send(set == PttCommandSet.NineDigit ? NineUnkeyCommand : ElevenUnkeyCommand);
+        }
+        catch (Exception ex)
+        {
+            // Not rethrown: the failure that brought us here is the one to report.
+            _logger?.LogError(ex,
+                "Serial CAT: could not write the unkey after a failed key — the radio may still be transmitting.");
+        }
+    }
+
+    private PttOutcome Unkey()
+    {
+        switch (_pttSet)
+        {
+            case PttCommandSet.ElevenDigit:
+                Send(ElevenUnkeyCommand);
+                return PttOutcome.SentUnconfirmed;
+
+            case PttCommandSet.NineDigit:
+                Send(NineUnkeyCommand);   // a failed write (port gone) is the only thing that throws
+                return ConfirmUnkey();
+
+            default:
+                _logger?.LogDebug("Serial CAT: no PTT command set for this radio — nothing written on release.");
+                return PttOutcome.NotSupported;
+        }
+    }
+
+    private PttOutcome ConfirmUnkey()
+    {
+        var retried = false;
+        try
+        {
+            while (true)
+            {
+                var reply = ReadPttState();
+                switch (reply)
+                {
+                    case NineUnkeyed:
+                        _logger?.LogInformation("Serial CAT: PTT release confirmed.");
+                        return PttOutcome.Confirmed;
+
+                    case NineKeyedByCat when !retried:
+                        retried = true;
+                        Send(NineUnkeyCommand);
+                        continue;
+
+                    case NineKeyedByCat:
+                        _logger?.LogError(
+                            "Serial CAT: the radio still reports PTT after a second unkey — the radio may still be transmitting.");
+                        return PttOutcome.StillTransmitting;
+
+                    case NineKeyedByRadio:
+                        _logger?.LogWarning("Serial CAT: the radio is transmitting by itself (not by CAT).");
+                        return PttOutcome.TransmittingByItself;
+
+                    default:
+                        _logger?.LogWarning(
+                            "Serial CAT: unexpected PTT read-back '{Reply}' after the unkey.", reply);
+                        return PttOutcome.Unverified;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            if (retried)
+            {
+                // The radio said it was still keyed and we cannot show that it stopped.
+                _logger?.LogError(ex,
+                    "Serial CAT: could not confirm the second unkey — the radio may still be transmitting.");
+                return PttOutcome.StillTransmitting;
+            }
+
+            _logger?.LogWarning("Serial CAT: the PTT release could not be read back — {Message}", ex.Message);
+            return PttOutcome.Unverified;
+        }
+    }
+
+    /// <summary>Discards stale input (so an old reply cannot confirm), asks for the state, reads it.</summary>
+    private string ReadPttState()
+    {
+        _port.DiscardInBuffer();
+        _port.Write(NineReadCommand);
+        return ReadReply("TX;");
+    }
+
+    private void Send(string command)
+    {
         _logger?.LogDebug("Serial CAT PTT: writing '{Command}'", command);
         _port.Write(command);
-        return Task.CompletedTask;
+    }
+
+    /// <summary>Reads one reply up to <c>;</c>; every flavour of read timeout becomes <see cref="TimeoutException"/>.</summary>
+    private string ReadReply(string query)
+    {
+        try
+        {
+            return _port.ReadTo(ResponseDelim);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"Serial CAT: no response to {query} within {ReadTimeoutMs} ms.");
+        }
+        catch (System.IO.IOException ex) when (
+            ex.Message.Contains("timed out", StringComparison.OrdinalIgnoreCase))
+        {
+            // Some OS/driver combinations surface the read timeout as an IOException.
+            throw new TimeoutException($"Serial CAT: no response to {query} within {ReadTimeoutMs} ms.", ex);
+        }
+    }
+
+    private static bool TryParseFrequency(string raw, out long hz, out int digitCount)
+    {
+        hz         = 0;
+        digitCount = raw.Length - 2; // strip the "FA" prefix; the ";" was consumed by ReadTo
+        return raw.StartsWith("FA", StringComparison.Ordinal)
+            && digitCount is >= MinFreqDigits and <= MaxFreqDigits
+            && long.TryParse(raw.AsSpan(2), System.Globalization.NumberStyles.None,
+                             System.Globalization.CultureInfo.InvariantCulture, out hz);
     }
 
     /// <summary>Closes the serial port.</summary>

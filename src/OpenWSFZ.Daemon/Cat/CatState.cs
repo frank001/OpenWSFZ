@@ -45,6 +45,17 @@ public sealed class CatState : ICatState
     /// <inheritdoc/>
     public CatConnectionStatus Status => _status;
 
+    // ── PTT notices (CatPollingService only) ──────────────────────────────────
+
+    private volatile string? _txAlert;
+    private volatile string? _pttNote;
+
+    /// <summary>"The radio may still be transmitting" (FR-135), until a release is confirmed.</summary>
+    internal string? TxAlert { get => _txAlert; set => _txAlert = value; }
+
+    /// <summary>The note for a key that could not be confirmed, while it is keyed (FR-135).</summary>
+    internal string? PttNote { get => _pttNote; set => _pttNote = value; }
+
     // ── Internal mutation (CatPollingService only) ────────────────────────────
 
     /// <summary>

@@ -312,13 +312,17 @@ public interface IRigctldLaunchState
     event Action? ChildRestarted;
 }
 
-/// <summary>Thrown by the PTT decorator when the interlock refuses a key-down (FR-116).</summary>
+/// <summary>Thrown when a key-down is refused (FR-116, FR-134, FR-135, FR-139). A release is never refused.</summary>
 public sealed class PttRefusedException : InvalidOperationException
 {
     /// <summary>Creates the exception with a machine-readable reason.</summary>
     public PttRefusedException(string reason)
-        : base($"Transmit refused by the rig interlock: {reason}.") => Reason = reason;
+        : base($"Transmit refused: {reason}") => Reason = reason;
 
-    /// <summary>One of rig-state-unknown, power-over-cap, power-unknown, mode-mismatch.</summary>
+    /// <summary>
+    /// One of rig-state-unknown, power-over-cap, power-unknown, mode-mismatch (rig interlock),
+    /// transmit-off, cat-off, cat-not-connected, cat-ptt-unsupported, ptt-not-confirmed,
+    /// output-device-missing.
+    /// </summary>
     public string Reason { get; }
 }
