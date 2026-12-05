@@ -829,6 +829,7 @@ static int ftz_prepare_pool(int threads, int n_items)
 
 /* ── The fits of one round (one item per signal, FTZ_FIT_CHUNK at a time) ──────────────────────────────────────────────────────────────────── */
 
+#define FTZ_SAMPLES_PER_SYMBOL 1920   /* 0.16 s at 12 kHz: FT8_NN of them are the fit's template length */
 #define FTZ_FIT_CHUNK 16   /* signals fitted per job: bounds the shat buffers (16 x 720 kB) and is independent of the thread count, so the sum is too */
 
 typedef char ftz_assert_pcm_len[(FT8_EXPECTED_SAMPLES == 180000) ? 1 : -1];   /* SUBFEAS_PCM_LEN */
@@ -842,17 +843,25 @@ typedef struct
     float           dt[FTZ_FIT_CHUNK];
     float           freq[FTZ_FIT_CHUNK];
     int             rc[FTZ_FIT_CHUNK];
+    int             edge[FTZ_FIT_CHUNK];  /* #328: 1 when the fit answered 0 at a position that leaves the window */
     float*          shat;                 /* FTZ_FIT_CHUNK x FT8_EXPECTED_SAMPLES */
     volatile int*   cancel;
 } ftz_fit_job_t;
+
+/* subfeas_fit.c: the fit with its parameters out ([3] = the fitted start sample). Declared here: ft8_shim.h declares only the plain form. */
+int ft8_subfeas_fit_signal_ex(const float* x_a_re, const float* x_a_im, const uint8_t* tones, float decoded_dt_s, float decoded_freq_hz,
+                              float* out_shat, double* out_params, const volatile int* cancel_flag);
 
 static void ftz_fit_item(void* vctx, int i, int worker)
 {
     ftz_fit_job_t* j = (ftz_fit_job_t*)vctx;
     (void)worker;
     if (i < 0 || i >= j->n || i >= FTZ_FIT_CHUNK) return;
-    j->rc[i] = ft8_subfeas_fit_signal(j->xa_re, j->xa_im, j->tones[i], j->dt[i], j->freq[i],
-                                      j->shat + (size_t)i * (size_t)FT8_EXPECTED_SAMPLES, j->cancel);
+    double fitted[5];
+    j->rc[i] = ft8_subfeas_fit_signal_ex(j->xa_re, j->xa_im, j->tones[i], j->dt[i], j->freq[i],
+                                         j->shat + (size_t)i * (size_t)FT8_EXPECTED_SAMPLES, fitted, j->cancel);
+    const int start = j->rc[i] == 0 ? (int)fitted[3] : 0;
+    j->edge[i] = j->rc[i] == 0 && (start < 0 || start > FT8_EXPECTED_SAMPLES - FT8_NN * FTZ_SAMPLES_PER_SYMBOL);
 }
 
 /* The round-0 hand-off under a guard: on MSVC an access violation in the callee is caught and reported (1). */
@@ -928,10 +937,30 @@ static int ftz_thin_sorted(const ftx_candidate_t* sorted, int n, int cap, int ti
     return kept;
 }
 
-/* The most positions ftx_find_candidates can score for a waterfall: time offsets -10 to 19 (30) x num_bins x both sub-positions. */
+/* patched/ft8/decode.c: the time offsets ftx_find_candidates scans, [first, end), keyed by protocol. Declared here, not in the vendored decode.h. */
+void ftx_time_offset_range(ftx_protocol_t protocol, int* first, int* end);
+
+/* The most positions ftx_find_candidates can score for a waterfall: its time offsets (the same definition it scans) x num_bins x both sub-positions. */
 static size_t ftz_grid_capacity(const ftx_waterfall_t* wf)
 {
-    return (size_t)30 * (size_t)(wf->num_bins > 0 ? wf->num_bins : 0) * (size_t)wf->time_osr * (size_t)wf->freq_osr;
+    int first, end;
+    ftx_time_offset_range(wf->protocol, &first, &end);
+    return (size_t)(end - first) * (size_t)(wf->num_bins > 0 ? wf->num_bins : 0) * (size_t)wf->time_osr * (size_t)wf->freq_osr;
+}
+
+/* TEST EXPORT (#328): the candidate search's time-offset range for a protocol (0 = FT4, 1 = FT8, ftx_protocol_t's values) and the grid capacity of a waterfall of num_bins at the
+ * given osr. out = { first, end, capacity }. Returns 0, or FTZ_ERR_ARG. Not used by the decoder. */
+int ftz_test_grid_capacity(int protocol, int num_bins, int time_osr, int freq_osr, int32_t* out)
+{
+    if (out == NULL || (protocol != (int)FTX_PROTOCOL_FT4 && protocol != (int)FTX_PROTOCOL_FT8) || num_bins <= 0 || num_bins > 4096
+        || time_osr < 1 || time_osr > 4 || freq_osr < 1 || freq_osr > 4) return FTZ_ERR_ARG;
+    ftx_waterfall_t wf;
+    memset(&wf, 0, sizeof(wf));
+    wf.protocol = (ftx_protocol_t)protocol; wf.num_bins = num_bins; wf.time_osr = time_osr; wf.freq_osr = freq_osr;
+    int first, end;
+    ftx_time_offset_range(wf.protocol, &first, &end);
+    out[0] = first; out[1] = end; out[2] = (int32_t)ftz_grid_capacity(&wf);
+    return 0;
 }
 
 /* scratch holds scratch2_n candidates (twice ftz_grid_capacity: the list and the sort's workspace). out holds cap. */
@@ -1289,6 +1318,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
                         fitjob->freq[t] = (float)results[k].freq_hz;
                     }
                     fitjob->rc[t]   = 0;
+                    fitjob->edge[t] = 0;
                 }
                 int64_t cpu_us = 0;
                 if (ftz_run_job_ex(ftz_fit_item, fitjob, m, use_pool, &cpu_us, &cancel, fit_cancel_at)) { rc = FTZ_ERR_FAULT; goto done; }
@@ -1300,6 +1330,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
                     else if (frc == -3) rs->n_fit_none++;                      /* "no valid fit": contributes zero */
                     else if (frc == -2) { rc = FTZ_ERR_FAULT; goto done; }     /* an access violation the fit caught */
                     else if (frc != 0)  { rc = FTZ_ERR_NOMEM; goto done; }     /* -1: a bad argument or no workspace */
+                    rs->n_fit_edge += fitjob->edge[t];                         /* #328 */
                 }
                 if (cancelled) break;
                 int64_t sc0 = ftz_thread_cpu_us();

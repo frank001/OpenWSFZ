@@ -491,7 +491,7 @@ internal static class Ft8LibInterop
     /// <c>ft8_coherent_fallback_set_groups</c>) with the new structs <c>FT8CohSetOutcome</c> and <c>FT8CohSetsResult</c>; nothing in the
     /// decode path calls them, no existing export or struct changes.
     /// </remarks>
-    private const int ExpectedShimVersion = 20260087;
+    private const int ExpectedShimVersion = 20260088;
 
     /// <summary>
     /// The native shim's actual loaded ABI version, as read once by the startup ABI
@@ -1134,6 +1134,33 @@ internal static class Ft8LibInterop
     {
         EnsureInitialized();
         NativeSubfeasSetTestPark(on ? 1 : 0);
+    }
+
+    [DllImport("libft8.dll", EntryPoint = "ft8_subfeas_set_edge_fit", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void NativeSubfeasSetEdgeFit(int on);
+
+    /// <summary>
+    /// #328 (FR-133, test seam): on (the default) a signal only partly inside the window is fitted and subtracted; off, only a segment wholly inside it is. Call with no fit in flight.
+    /// </summary>
+    internal static void SubfeasSetEdgeFit(bool on)
+    {
+        EnsureInitialized();
+        NativeSubfeasSetEdgeFit(on ? 1 : 0);
+    }
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_test_grid_capacity", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzTestGridCapacity(int protocol, int numBins, int timeOsr, int freqOsr, [Out] int[] result);
+
+    /// <summary>
+    /// #328 (test seam): the candidate search's time-offset range [First, End) in symbols for a protocol (0 = FT4, 1 = FT8) and the grid capacity the lean engine sizes for it.
+    /// </summary>
+    internal static (int First, int End, int Capacity) LeanTestGridCapacity(int protocol, int numBins, int timeOsr, int freqOsr)
+    {
+        EnsureInitialized();
+        var result = new int[3];
+        int rc = NativeFtzTestGridCapacity(protocol, numBins, timeOsr, freqOsr, result);
+        if (rc != 0) throw new ArgumentException($"ftz_test_grid_capacity returned {rc}.");
+        return (result[0], result[1], result[2]);
     }
 
     [DllImport("libft8.dll", EntryPoint = "ftz_fit_needed", CallingConvention = CallingConvention.Cdecl)]

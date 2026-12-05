@@ -760,6 +760,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         string xcOutcome = "off";
         int xcDetected = 0;
         int xcQsoAttempts = 0, xcQsoDecodes = 0, xcQsoMismatch = 0;   // QSO-AP: the XC round's counts, added to the cycle's in the log line
+        int xcFitEdge = 0;   // #328: the XC round's edge fits, added to the cycle's in the log line
         string xcRoundDetail = "";   // XC-ROUND: empty unless the round was attempted (so a cycle without it logs exactly what it did before)
         if (xcOn)
         {
@@ -804,6 +805,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
                 }
                 xcRoundDetail = FormatLeanXcRound(xr.Stats, xcDetections.Count, batch4.Count);
                 xcQsoAttempts = xr.Stats.QsoApAttempts; xcQsoDecodes = xr.Stats.QsoApDecodes; xcQsoMismatch = xr.Stats.QsoApMismatch;
+                xcFitEdge = xr.Stats.S3FitEdge;
             }
         }
         sw.Stop();
@@ -816,7 +818,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             "wall_ms spectrogram={SpecWall:F1} candidates={CandWall:F1} tierA={TierAWall:F1} tierB={TierBWall:F1} cqAp={CqWall:F1} unpack={UnpackWall:F1} total={TotalWall:F1} " +
             "cpu_ms spectrogram={SpecCpu:F1} candidates={CandCpu:F1} tierA={TierACpu:F1} tierB={TierBCpu:F1} cqAp={CqCpu:F1} unpack={UnpackCpu:F1} total={TotalCpu:F1} " +
             "s3: rounds={RoundsRun} ungated={Ungated} fitSkipped={S3Skipped} wall_ms={S3Wall:F1} cpu_ms={S3Cpu:F1} fitCpu_ms={S3Fit:F1} searchCpu_ms={S3Search:F1} decodeCpu_ms={S3Decode:F1} otherCpu_ms={S3Other:F1}{RoundDetail} " +
-            "effort={Effort} batches: b1={B1} b2={B2} b3={B3} xc={XcOutcome} xcDetected={XcDetected}{XcRound}.",
+            "effort={Effort} batches: b1={B1} b2={B2} b3={B3} xc={XcOutcome} xcDetected={XcDetected}{XcRound} fit_edge={FitEdge}.",
             timeStr, st.Candidates, st.TierADecodes, st.Results, st.Threads, st.Abandoned ? 1 : 0, st.Error,
             st.TierBEligible, st.TierBAttempted, st.TierBCrcValid, st.TierBF1b, st.TierBGated, st.TierBPublished, st.TierBEdge, st.TierBSkipped,
             st.CqApAttempts, st.CqApDecodes,
@@ -828,7 +830,8 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             FormatLeanRounds(st),
             effort == DecoderEffort.Fast ? DecoderEffortNames.Fast : DecoderEffortNames.Normal,
             batch1Delivered ? 1 : 0, batch2Delivered ? 1 : 0, batch3Delivered ? 1 : 0, xcOutcome, xcDetected,
-            xcRoundDetail.Length == 0 ? "" : $" b4={(batch4Delivered ? 1 : 0)}{xcRoundDetail}");
+            xcRoundDetail.Length == 0 ? "" : $" b4={(batch4Delivered ? 1 : 0)}{xcRoundDetail}",
+            st.S3FitEdge + xcFitEdge);   // #328: edge fits over the residual rounds and the cross-cycle round
 
         // The ordinary cycle line, so the log parsers that read it keep working for a lean cycle too (the count is every decode of the cycle, all batches).
         _logger?.LogInformation(

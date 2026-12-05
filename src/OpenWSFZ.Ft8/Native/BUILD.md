@@ -182,6 +182,8 @@ link /DLL /OUT:libft8.dll ^
    /EXPORT:ft8_subfeas_fit_signal ^
    /EXPORT:ft8_subfeas_fit_signal_ex ^
    /EXPORT:ft8_subfeas_set_test_park ^
+   /EXPORT:ft8_subfeas_set_edge_fit ^
+   /EXPORT:ftz_test_grid_capacity ^
    /EXPORT:ft8_subfeas_pool_configure ^
    /EXPORT:ft8_subfeas_pool_shutdown ^
    /EXPORT:ft8_subfeas_pool_get_stats ^
@@ -204,6 +206,8 @@ copy libft8.dll ..\..\src\OpenWSFZ.Ft8\Native\win-x64\libft8.dll
 > `ft8_shim.c`, so the committed binary is always superseded on the Ubuntu leg.
 
 Prerequisites: GCC ≥ 10, `build-essential`. WSL2 running Debian is acceptable.
+
+On Windows build with `wsl -d Debian -- bash native/ft8_lib_build/build_linux.sh`: the script refuses a library that needs a newer glibc than `GLIBC_FLOOR` (`tools/check_glibc_floor.py`), as a distro with a newer glibc produces.
 
 Run from `native/ft8_lib/` inside the repository root:
 

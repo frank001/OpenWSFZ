@@ -221,6 +221,8 @@ link /DLL ^
   /EXPORT:ftz_test_waterfall ^
   /EXPORT:ft8_subfeas_set_reference_mode ^
   /EXPORT:ft8_subfeas_set_test_park ^
+  /EXPORT:ft8_subfeas_set_edge_fit ^
+  /EXPORT:ftz_test_grid_capacity ^
   "%FT8_ROOT%\native\ft8_lib_build\obj\constants.obj" ^
   "%FT8_ROOT%\native\ft8_lib_build\obj\crc.obj" ^
   "%FT8_ROOT%\native\ft8_lib_build\obj\decode.obj" ^
