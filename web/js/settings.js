@@ -12,6 +12,7 @@ import { resolveUnknownCheckboxDisplay } from './decodeNoiseSuppression.js';
 import { changedSetting, unlistedDevice, deviceFriendlyName } from './settingsLogic.js';
 import { pttRefusalSentence } from './pttReasons.js';
 import { waitForNewInstance, followCatUntilSettled } from './restartLogic.js';
+import { startStatusPoll } from './statusPoll.js';
 import { decoderEffortShown, decoderThreadsPayload, decoderThreadsLoaded, decoderThreadsAutoHint, decoderChoicePayload } from './decoderThreads.js';
 
 const deviceSelect          = /** @type {HTMLSelectElement} */ (document.getElementById('device-select'));
@@ -79,6 +80,10 @@ const pttRestartNoticeLink = /** @type {HTMLAnchorElement} */ (document.getEleme
 let _loadedPtt = null;
 /** @type {string|null} */
 let _pttRunning = null;
+/** The saved ptt.method as this page last knew it; null until the configuration is loaded. */
+let _savedPttMethod = null;
+/** True while a PTT test is in progress, so a status poll does not re-enable the button. */
+let _pttTestRunning = false;
 
 // FR-134: the one switch that stops all transmitting.
 const txTransmitAllowed = /** @type {HTMLInputElement} */ (document.getElementById('tx-transmit-allowed'));
@@ -941,12 +946,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const interlock = (config.tx ?? {}).rigInterlock ?? {};
     txInterlockEnabled.checked = interlock.enabled      ?? false;
     txInterlockMode.value      = interlock.requiredMode ?? '';
-    catLaunchState.textContent = status?.rigctldLaunchState
-      ? `${status.rigctldLaunchState} (restarts: ${status.rigctldRestartCount ?? 0})`
-      : '\u2014';
-    const launchHint = document.getElementById('cat-launch-path-hint');
-    if (launchHint) launchHint.textContent = status?.rigctldLaunchState === 'Invalid'
-      ? 'Launch not started: check the path, the model number and the CAT settings (see the log).' : '';
+    showLaunchState(status);
     updateCatVisibility();
 
     // Pre-populate the serial port select with the configured value so the Save
@@ -1014,8 +1014,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     // The Test button reflects the RUNNING method, not the form's current selection —
     // see _livePttMethodIsAudioVox's own doc comment.
     _pttRunning = status?.pttMethodRunning ?? null;
-    _livePttMethodIsAudioVox = pttNeverKeys(_pttRunning ?? ptt.method ?? 'AudioVox');
-    showRunningPtt(ptt.method ?? 'AudioVox');
+    _savedPttMethod = ptt.method ?? 'AudioVox';
+    _livePttMethodIsAudioVox = pttNeverKeys(_pttRunning ?? _savedPttMethod);
+    showRunningPtt(_savedPttMethod);
     updatePttTestAvailability();
     resetPttTestBadge();
 
@@ -1172,6 +1173,35 @@ function resetPttTestBadge() {
   pttTestBadge.className   = 'ptt-test-badge ptt-test-idle';
 }
 
+/** The state of the rigctld child the daemon starts, and the hint when it could not. */
+function showLaunchState(status) {
+  catLaunchState.textContent = status?.rigctldLaunchState
+    ? `${status.rigctldLaunchState} (restarts: ${status.rigctldRestartCount ?? 0})`
+    : '\u2014';
+  const launchHint = document.getElementById('cat-launch-path-hint');
+  if (launchHint) launchHint.textContent = status?.rigctldLaunchState === 'Invalid'
+    ? 'Launch not started: check the path, the model number and the CAT settings (see the log).' : '';
+}
+
+/**
+ * Redraws everything on the radio tab that comes from the daemon status (FR-136, FR-137). Called
+ * while the page is open; `null` means the daemon does not answer.
+ */
+function applyRadioStatus(status) {
+  if (_savedPttMethod === null) return;   // the page has not loaded yet
+
+  updateCatStatusBadge(status ? status.catConnectionStatus : 'Unknown', status?.catReason);
+  if (!status) return;
+
+  showLaunchState(status);
+  _pttRunning = status.pttMethodRunning ?? null;
+  _livePttMethodIsAudioVox = pttNeverKeys(_pttRunning ?? _savedPttMethod);
+  showRunningPtt(_savedPttMethod);
+  if (!_pttTestRunning) updatePttTestAvailability();
+}
+
+startStatusPoll({ getStatus, onStatus: applyRadioStatus, page: window });
+
 /**
  * Update the read-only CAT status badge and retry button visibility.
  * @param {string|null} status  'Connected', 'Connecting', 'Error', 'Disabled', or null
@@ -1179,7 +1209,8 @@ function resetPttTestBadge() {
 function updateCatStatusBadge(status, reason) {
   const reasonEl = document.getElementById('cat-reason');
   if (reasonEl) {
-    reasonEl.textContent = reason ?? '';
+    // Only on a change: the element is an alert and this runs on every poll.
+    if (reasonEl.textContent !== (reason ?? '')) reasonEl.textContent = reason ?? '';
     reasonEl.hidden = !reason;
   }
 
@@ -1228,6 +1259,7 @@ catRetryBtn.addEventListener('click', async () => {
 // ── PTT test (cat-tx-ptt, task 17.6, FR-057) ─────────────────────────────
 
 pttTestBtn.addEventListener('click', async () => {
+  _pttTestRunning          = true;
   pttTestBtn.disabled      = true;
   pttTestBadge.textContent = 'Testing…';
   pttTestBadge.className   = 'ptt-test-badge ptt-test-idle';
@@ -1252,6 +1284,7 @@ pttTestBtn.addEventListener('click', async () => {
   } finally {
     // Restore to the live-method-derived state rather than unconditionally re-enabling —
     // the live method hasn't changed just because a test ran.
+    _pttTestRunning = false;
     updatePttTestAvailability();
   }
 });
@@ -1285,6 +1318,7 @@ async function showRestartedDaemon(status) {
   const config      = await getConfig();
   const savedMethod = config.ptt?.method ?? 'AudioVox';
 
+  _savedPttMethod          = savedMethod;
   _pttRunning              = status.pttMethodRunning ?? null;
   _livePttMethodIsAudioVox = pttNeverKeys(_pttRunning ?? savedMethod);
   showRunningPtt(savedMethod);
@@ -1713,6 +1747,7 @@ saveBtn.addEventListener('click', async () => {
     }
     _loadedTransmitAllowed = txTransmitAllowed.checked;
     _loadedPtt = ptt;
+    _savedPttMethod = ptt.method;
     showRunningPtt(ptt.method);
     _cleanSnapshot = snapshotForm();
     syncDirtyUI();          // clears the badge and removes the beforeunload guard
