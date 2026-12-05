@@ -94,6 +94,9 @@ internal sealed class CapturingLogger<T> : ILogger<T>
 
 public sealed class CaptureManagerTests
 {
+    // #287: a stalled CI runner overran a 5 s wait for CaptureFailed; a passing run does not wait.
+    private static readonly TimeSpan NaturalEndFailureTimeout = TimeSpan.FromSeconds(15);
+
     // Task 12.4
     [Fact(DisplayName = "FR-003: CaptureManager.IsCapturing is false before StartAsync")]
     public async Task IsCapturing_IsFalse_BeforeStartAsync()
@@ -179,7 +182,7 @@ public sealed class CaptureManagerTests
         await cm.StartAsync("mic-b19");
 
         // Assert — CaptureFailed must fire and carry an AudioCaptureException.
-        var caughtEx = await failureTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var caughtEx = await failureTcs.Task.WaitAsync(NaturalEndFailureTimeout);
 
         caughtEx.Should().BeOfType<AudioCaptureException>(
             "Case 2 (unexpected source end) must raise CaptureFailed with " +

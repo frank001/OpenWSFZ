@@ -131,6 +131,75 @@ public class PollTests
         sw.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1), "it must not wait out the 5s timeout for a non-tolerated exception");
     }
 
+    // ── The check made after the deadline (#332) ────────────────────────────
+    // A stalled runner can resume the poll delay after the deadline has passed. The condition must
+    // be looked at once more before giving up, or a wait fails although what it waited for happened.
+
+    [Fact(DisplayName = "TestSupport: Poll.UntilAsync with a zero timeout returns when its condition is already true")]
+    public async Task UntilAsync_Returns_WhenTimeoutIsZeroAndConditionIsTrue()
+    {
+        var act = () => Poll.UntilAsync(() => true, timeout: TimeSpan.Zero);
+
+        await act.Should().NotThrowAsync();
+    }
+
+    [Fact(DisplayName = "TestSupport: Poll.UntilAsync returns when its condition turns true only after the deadline has passed")]
+    public async Task UntilAsync_Returns_WhenConditionIsTrueOnlyAtTheCheckAfterTheDeadline()
+    {
+        // The first evaluation holds the thread until the deadline is over and answers false, so the
+        // only evaluation that can answer true is one made after the loop has ended. The poller set
+        // its deadline before that first evaluation, so "timeout after the first evaluation began"
+        // is never earlier than the poller's own deadline.
+        var timeout = TimeSpan.FromSeconds(1);
+        var tickCount = 0;
+        bool Condition()
+        {
+            if (++tickCount > 1) return true;
+
+            var pastDeadline = DateTime.UtcNow + timeout;
+            SpinWait.SpinUntil(() => DateTime.UtcNow >= pastDeadline);
+            return false;
+        }
+
+        var act = () => Poll.UntilAsync(Condition, timeout: timeout);
+
+        await act.Should().NotThrowAsync();
+        tickCount.Should().Be(2, "one check inside the deadline and one after it");
+    }
+
+    [Fact(DisplayName = "TestSupport: Poll.UntilAsync checks a false condition once after the deadline and then times out with the caller's message")]
+    public async Task UntilAsync_ThrowsTimeoutException_WhenConditionIsStillFalseAfterTheDeadline()
+    {
+        var tickCount = 0;
+        var act = () => Poll.UntilAsync(
+            () => { tickCount++; return false; },
+            timeout: TimeSpan.Zero,
+            timeoutMessage: () => "still false");
+
+        (await act.Should().ThrowAsync<TimeoutException>()).WithMessage("still false");
+        tickCount.Should().Be(1);
+    }
+
+    [Fact(DisplayName = "TestSupport: Poll.UntilAsync keeps an IOException from the check after the deadline as the InnerException")]
+    public async Task UntilAsync_KeepsIOExceptionFromTheCheckAfterTheDeadline()
+    {
+        var thrown = new IOException("simulated sharing violation at the last check");
+
+        var act = () => Poll.UntilAsync(() => throw thrown, timeout: TimeSpan.Zero);
+
+        (await act.Should().ThrowAsync<TimeoutException>()).Which.InnerException.Should().BeSameAs(thrown);
+    }
+
+    [Fact(DisplayName = "TestSupport: Poll.UntilAsync lets a non-IOException from the check after the deadline propagate")]
+    public async Task UntilAsync_LetsOtherExceptionTypes_PropagateFromTheCheckAfterTheDeadline()
+    {
+        var act = () => Poll.UntilAsync(
+            () => throw new InvalidOperationException("not tolerated"),
+            timeout: TimeSpan.Zero);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
     // ── WaitForEqualAsync ───────────────────────────────────────────────────
 
     [Fact(DisplayName = "TestSupport: Poll.WaitForEqualAsync returns once the observed value equals the expected value")]

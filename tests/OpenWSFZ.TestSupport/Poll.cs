@@ -27,7 +27,10 @@ public static class Poll
 
     /// <summary>
     /// Polls <paramref name="condition"/> at <paramref name="pollInterval"/> intervals until it
-    /// returns <see langword="true"/> or <paramref name="timeout"/> elapses.
+    /// returns <see langword="true"/> or <paramref name="timeout"/> elapses. When the deadline has
+    /// passed, the condition is evaluated one last time before the poll gives up, so a delay that
+    /// resumes late cannot fail a wait whose condition is by then true. A zero timeout therefore
+    /// means "check once".
     /// </summary>
     /// <param name="condition">The condition to poll. Evaluated synchronously on each tick.</param>
     /// <param name="timeout">Overall deadline. Defaults to <see cref="DefaultTimeout"/>.</param>
@@ -37,7 +40,8 @@ public static class Poll
     /// it can read the condition's current (failing) state at that moment.
     /// </param>
     /// <exception cref="TimeoutException">
-    /// Thrown if <paramref name="condition"/> never returns <see langword="true"/> before the deadline.
+    /// Thrown if <paramref name="condition"/> returns <see langword="true"/> neither before the
+    /// deadline nor at the last check made after it.
     /// </exception>
     /// <remarks>
     /// A transient <see cref="IOException"/> raised by <paramref name="condition"/> (e.g. a
@@ -62,21 +66,31 @@ public static class Poll
         IOException? lastTransientError = null;
         while (DateTime.UtcNow < deadline)
         {
-            try
-            {
-                if (condition()) return;
-            }
-            catch (IOException ex)
-            {
-                lastTransientError = ex;
-            }
+            if (Check()) return;
 
             await Task.Delay(interval);
         }
 
+        // The delay may resume long after the deadline (a stalled runner), and the condition may
+        // have become true in the meantime: look once more before giving up (#332).
+        if (Check()) return;
+
         throw new TimeoutException(
             timeoutMessage?.Invoke() ?? "Condition not met within timeout.",
             lastTransientError);
+
+        bool Check()
+        {
+            try
+            {
+                return condition();
+            }
+            catch (IOException ex)
+            {
+                lastTransientError = ex;
+                return false;
+            }
+        }
     }
 
     /// <summary>
