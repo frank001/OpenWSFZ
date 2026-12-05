@@ -73,6 +73,10 @@ comparison, not a truth source. Counts: `wsjtx_check.txt`, `unconfirmed.txt`, `e
   frequency fit a real station whose clock is about 2 s early and more; random false decodes would not repeat one text.
   **This is an inference, not a verification.** That WSJT-X does not search that early is a possible reason it is absent,
   also not verified.
+  Provenance (Architect's question; repeat run of the new build, rows identical to the first, `prov.txt`): **none of the
+  14 is an AP decode**. 5 are ordinary decodes, 1 a coherent-fallback decode and 8 come from the cross-cycle template
+  stage, which works from a previously heard message and so can repeat one. The first of the 14 is ordinary, and the
+  6 non-template ones need no earlier message.
 - **8 are other rows, wholly inside the window.** Weak real signals and false decodes cannot be told apart here. 8 of the
   other 146 new-only rows is 5 %, against 1 % for rows both builds found.
 
