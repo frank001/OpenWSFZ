@@ -304,4 +304,52 @@ VERSION 1.9.
   (F2 matches on it). T18 asserts it.
 - **Note, no change:** a `TX2` answer after `TX1;` counts as confirmed (the radio is keyed, from its own side).
 
+## 10. Amendment after the live failure on `31f10b78` (Architect, 2026-12-05): no `\r` on any serial CAT command
+
+**What failed (QA, live, no keying):** with serial CAT and the CAT-command PTT method, the first frequency poll after
+the unkey-on-connect read `?` and the link dropped, 3/3. **The cause was B3's `TX;\r`, the Architect's error.**
+`CatPollingService.cs:48-75` already documented that the `\r` draws a late `?;`.
+
+**QA's read-only byte probe** (station radio, 9600 8N1, read commands only; nothing keyed):
+
+| sent | answer | n |
+|---|---|---|
+| `FA;` | `FA007074000;` | 3/3 |
+| `TX;` | `TX0;` | 3/3 |
+| `FA;\r` | `FA007074000;?;` | 3/3 |
+| `TX;\r` | `TX0;?;` | 3/3 |
+| `TX;\r`, read to the first `;`, then at once `FA;\r` | `;?;`: **the FA command is lost** | 3/3 |
+| `TX;` first, then `FA;\r` | FA answered normally | 3/3 |
+| `FA;\r`, read to the first `;`, then at once `TX;` | nothing or `;`: **the TX; is lost** | 5/5 |
+| `FA;` first, then `TX;` | `TX0;` | 5/5 |
+
+So the radio treats the `\r` as a command and **swallows the next command written right after it**. That is why
+`TX;\r` broke the next poll. It also means today's `FA;\r` poll and probe can swallow a PTT command written straight
+after them: a key (a spurious `ptt-not-confirmed`) or, worse, **an unkey (TX0; lost)**. Skipping `?` replies cannot
+recover a swallowed command.
+
+**Amendment (replaces the `\r` in B3 and the `\r` in the FA poll and the connect probe):**
+
+- **A10.1** No serial CAT command carries a `\r`: the probe `FA;`, the poll `FA;`, the PTT read `TX;`, the sets
+  (`FA<Hz>;`, `TX1;`, `TX0;`, `TX;`, `RX;`) as today. `CatCommand = "FA;"`. The "some firmware needs the CR" comment is
+  unverified and is removed. The Captain is the only user, and this probe shows his radio answers `FA;` cleanly.
+  `PostConnectSettleDelay` stays at 150 ms (harmless); its comment is rewritten to "settle after open", without the
+  `\r` story.
+- **A10.2** The reader skips a lone `?` or empty reply and reads on within the same 500 ms deadline, for the poll and
+  the `TX;` read. A skipped reply never counts as a frequency or a confirmation. If no valid answer arrives, the
+  outcome is a timeout: the poll fails as today, and the set N9 key gets unkey + `ptt-not-confirmed` (K1 unchanged).
+- **A10.3** **Release retry on an unusable read-back** (QA's question: yes). After `TX0;`, a timeout or a malformed
+  answer gets one more `TX0;` and one more read, as for `TX1`. Still `TX1` or still unusable: Error "the radio may
+  still be transmitting" plus the C2 page reason. `TX0;` repeated is harmless. The release path still never throws
+  because of a read.
+- **A10.4** `CatPollingService.CreateConnection` / `RigModelFactory.Create` pass the logger factory, so B3/B5's lines
+  exist in production. A test asserts that the production construction path gives the connection a logger.
+- **Tests added:** T21 the bytes on the port contain no `\r` for the probe, poll, read and every set. T22 a fake port
+  that answers a `\r` with `?;` and **drops the next command** (the probe's behaviour): with A10.1 the sequence unkey,
+  read, poll, key, read, release succeeds with no lost command. T23 a late `?;` before a valid reply: skipped, no link
+  drop, no false confirmation. T24 the A10.3 release retry (timeout, then `TX0;`; timeout twice gives an Error). T25 the
+  logger (A10.4). Rewrite the existing tests that assert `FA;\r`.
+- **The live check QA ran is repeated on the fixed build** (read and unkey only, as before: connect, unkey on connect,
+  then polls for a few minutes with no drop). Reported, not a gate. Still no keying (antenna off).
+
 *Architect. Docs only; `src/`/`native/` diff empty.*
