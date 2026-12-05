@@ -55,6 +55,29 @@ For comparison, of the rows **both** builds found that are not at an edge, 2.3 %
 - 24 rows are lost. Why was not examined.
 - No time cost: the median wall time did not rise.
 
+## The extra decodes against WSJT-X (added on the Captain's word, "check the extra decodes")
+
+WSJT-X's live log of the same night, all 400 cycles (43.5 rows per cycle). Matched by message text; WSJT-X is a
+comparison, not a truth source. Counts: `wsjtx_check.txt`, `unconfirmed.txt`, `early.txt`.
+
+| rows | n | WSJT-X lists the text in the same cycle | only in another cycle of the night | never |
+|---|---:|---:|---:|---:|
+| found by both builds | 16,738 | 15,651 (94 %) | 897 (5 %) | 190 (1 %) |
+| **new only** | 160 | **118 (74 %)** | 20 (13 %) | 22 (14 %) |
+| old only | 24 | 15 (62 %) | not broken down | not broken down |
+
+**The 22 never listed by WSJT-X:**
+
+- **14 are one message from what looks like one station:** 17:00:15 to 17:13:15, always the same 30 s slot phase, 1053 to
+  1055 Hz, DT -2.0 / -2.1, found only in later rounds. The old build never shows it. The regular timing and fixed
+  frequency fit a real station whose clock is about 2 s early and more; random false decodes would not repeat one text.
+  **This is an inference, not a verification.** That WSJT-X does not search that early is a possible reason it is absent,
+  also not verified.
+- **8 are other rows, wholly inside the window.** Weak real signals and false decodes cannot be told apart here. 8 of the
+  other 146 new-only rows is 5 %, against 1 % for rows both builds found.
+
+Of the new-only rows next to an edge signal, 84 % are in the same WSJT-X cycle (82 of 98).
+
 ## Predictions (the Architect's; scored at the ruling)
 
 | # | prediction | outcome |
@@ -67,7 +90,7 @@ For comparison, of the rows **both** builds found that are not at an edge, 2.3 %
 ## Limits
 
 - One night, one band slice, one machine. One run per build.
-- Whether the extra decodes are real signals was not checked: no comparison with WSJT-X's log was made.
+- The WSJT-X comparison shows agreement, not truth. A false-decode rate cannot be derived from it.
 - Rows are matched by message text, per cycle.
 
 ## Files
