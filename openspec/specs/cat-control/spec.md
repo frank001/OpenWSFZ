@@ -56,7 +56,9 @@ The earlier p16 restriction prohibiting frequency-set commands was amended by th
 
 No setting and no default SHALL choose a command set. With no command set, a key request SHALL be refused with reason `cat-ptt-unsupported` and no PTT byte SHALL ever be written.
 
-For 9 digits, the input buffer SHALL be discarded before each `TX;` read. The key SHALL be confirmed only by `TX1;` or `TX2;`. After `TX1;` has been written, every exit that is not a confirmation, including cancellation and an I/O exception, SHALL write `TX0;` before the exception leaves; an unconfirmed key SHALL be refused with reason `ptt-not-confirmed`. A release SHALL write `TX0;` first, SHALL then read back, SHALL retry the unkey once if the answer is `TX1;`, and the read-back SHALL NOT throw.
+For 9 digits, the input buffer SHALL be discarded before each `TX;` read. The key SHALL be confirmed only by `TX1;` or `TX2;`. After `TX1;` has been written, every exit that is not a confirmation, including cancellation and an I/O exception, SHALL write `TX0;` before the exception leaves; an unconfirmed key SHALL be refused with reason `ptt-not-confirmed`. A release SHALL write `TX0;` first, SHALL then read back, SHALL retry the unkey once if the answer is `TX1;`, times out or is malformed, SHALL report that the radio may still be transmitting if the second answer is no better, and the read-back SHALL NOT throw.
+
+No serial CAT command SHALL carry a carriage return or any byte after its `;`: a radio may treat it as a command of its own and lose the command written next. A lone `?` or an empty reply SHALL be skipped within the same read deadline and SHALL never count as a frequency or a confirmation. The production connection SHALL be given a logger.
 
 For 11 digits there is no read-back: the key SHALL be logged and shown as "PTT sent, not confirmed".
 
