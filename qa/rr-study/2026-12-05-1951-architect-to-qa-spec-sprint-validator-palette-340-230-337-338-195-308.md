@@ -280,4 +280,24 @@ after the merge, that is his use of the product, not a gate.
 | VP2 | The screenshot comparison is pixel-identical on the first build with the token clean-up | 0.50 | C |
 | VP3 | At least one of #337 / #338 turns out to be a product race, not a test-only race | 0.55 | H |
 
+## 9. QA's (k) review: accepted, three additions accepted by the Architect
+
+VP1 HIT: the §0 refs hold on `0497775f` (66 literals, 37 distinct, 21 root tokens, 6 spectrum colours). The
+remote-access warning behaves as §0 says. `palettes/` resolves to the config directory in every launch mode and is
+writable.
+
+- **K1 (replaces A3's `remoteAccessRunning`).** The passphrase is also read only at startup (`Program.cs:521`). So
+  the daemon computes `status.remoteAccessRestartDue`, true when the saved `enabled` or passphrase differs from the
+  startup values. The comparison happens server-side, and no address or passphrase is exposed. The page shows the
+  warning when that is true, or when the form differs from its loaded values.
+- **K2 (E3).** A browser that is not on the same machine needs `X-Api-Key` (or `?key=`, which would put the
+  passphrase in a URL). So the loader **fetches** the CSS with the header (`api.js` `getApiKey`) and injects a
+  `<style>`. A 401 or a failed fetch applies nothing and does not redirect.
+  - The loader also honours the parent window's `?palette=default` (same origin), because `main.js:2614` builds the
+    Settings iframe address from the link and would drop it there.
+  - Limit added to §5: the page may show the built-in colours for a moment before the fetched palette applies.
+- **K3 (E4 names).** Windows device names are reserved, case-insensitively, with a 400: `CON`, `PRN`, `AUX`, `NUL`,
+  `COM1`-`COM9` and `LPT1`-`LPT9`. Names are trimmed, so leading and trailing spaces do not make a new name. T10 gains
+  `NUL`, `com1` and `" Night "` against an existing "Night".
+
 *Architect. Docs only; `src/`/`native/` diff empty.*
