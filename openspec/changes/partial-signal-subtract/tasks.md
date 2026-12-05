@@ -18,6 +18,6 @@
 ## 3. Verification
 
 - [x] 3.1 Full unfiltered `dotnet test OpenWSFZ.slnx -c Release`; `openspec validate --all --strict`; `python tools/check_version_bump.py origin/main`; TraceabilityCheck. Do NOT run ASan/UBSan/fuzz locally.
-- [ ] 3.2 QA: HK-039 review of each Developer commit.
-- [ ] 3.3 QA: the one replay (spec §4.3).
+- [x] 3.2 QA: HK-039 review of each Developer commit.
+- [x] 3.3 QA: the one replay (spec §4.3).
 - [ ] 3.4 QA: `pre_merge_check` from a clean checkout; push on the Captain's go.

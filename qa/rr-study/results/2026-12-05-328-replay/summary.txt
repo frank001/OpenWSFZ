@@ -1,0 +1,14 @@
+cycles 400
+decodes (distinct texts per cycle): old 16762 (41.91/cycle), new 16898 (42.24/cycle), difference +136 (+0.81 %)
+  old density 0-29: 5 cycles, old 27.20, new 27.40, +0.74 %
+  old density 30-39: 116 cycles, old 36.62, new 37.01, +1.06 %
+  old density 40-49: 256 cycles, old 43.69, new 44.04, +0.81 %
+  old density 50-+: 23 cycles, old 51.91, new 51.87, -0.08 %
+new only: 160 rows; itself at an edge 16 (10 %); not at an edge but within 50 Hz of an edge row 98 (61 %); starts earlier than -1.6 s 14 (9 %); by batch {1: 1, 2: 106, 3: 40, 4: 13}
+old only: 24 rows; itself at an edge 1 (4 %); not at an edge but within 50 Hz of an edge row 2 (8 %); starts earlier than -1.6 s 0 (0 %); by batch {1: 3, 2: 14, 3: 7}
+cycles with more decodes 110, fewer 12, equal 278
+old: rows at an edge 382 of 16762 (2.28 %)
+new: rows at an edge 397 of 16898 (2.35 %)
+old: wall ms median 951 / P90 1055 / max 1189; fitNone/cycle 0.750; fit_edge/cycle 0.000; round-0 candidates median 439 / max 563, cycles at max 1; abandoned 0; lean lines [1.0]
+new: wall ms median 943 / P90 1054 / max 1204; fitNone/cycle 0.000; fit_edge/cycle 1.008; round-0 candidates median 446 / max 557, cycles at max 1; abandoned 0; lean lines [1.0]
+baseline: rows found by both builds, not at an edge: 377 of 16357 (2.3 %) are within 50 Hz of an edge row
