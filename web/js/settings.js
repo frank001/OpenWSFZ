@@ -9,7 +9,7 @@
 
 import { isEmbedded, getConfig, getDevices, getOutputDevices, postConfig, getStatus, getSerialPorts, getFrequencies, postFrequencies, postCatRetry, postPttTest, postSystemRestart, getApiKey, getLogsTail, getRegionDataStatus, postRegionDataRefresh, getRegionDataLookup } from './api.js';
 import { resolveUnknownCheckboxDisplay } from './decodeNoiseSuppression.js';
-import { changedSetting } from './settingsLogic.js';
+import { changedSetting, unlistedDevice, deviceFriendlyName } from './settingsLogic.js';
 import { pttRefusalSentence } from './pttReasons.js';
 import { decoderEffortShown, decoderThreadsPayload, decoderThreadsLoaded, decoderThreadsAutoHint, decoderChoicePayload } from './decoderThreads.js';
 
@@ -359,6 +359,24 @@ let catOpaqueFields = {};
  * @type {{audioDeviceId?: string|null, audioDeviceFriendlyName?: string|null}}
  */
 let audioOpaqueFields = {};
+
+// FR-138: the configured devices the daemon did not list when the page loaded.
+/** @type {ReturnType<typeof unlistedDevice>} */
+let _unlistedCapture = null;
+/** @type {ReturnType<typeof unlistedDevice>} */
+let _unlistedOutput = null;
+
+/** Adds the "not in the current device list" option when the configured id is not offered. */
+function addUnlistedOption(select, configuredId, configuredName) {
+  const unlisted = unlistedDevice(configuredId, configuredName, Array.from(select.options, o => o.value));
+  if (unlisted) {
+    const opt = document.createElement('option');
+    opt.value       = unlisted.id;
+    opt.textContent = unlisted.label;
+    select.appendChild(opt);
+  }
+  return unlisted;
+}
 
 // D-LINUX-001: once the operator deliberately interacts with the device
 // dropdown, its value (including an explicit "(none)") is authoritative —
@@ -833,6 +851,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Pre-select the configured device (p7: use audioDeviceId, not audioDeviceName).
     // On Linux (empty device list) fall back to 'pulse' so the synthetic
     // "System default (PulseAudio)" option is always pre-selected.
+    _unlistedCapture = addUnlistedOption(deviceSelect, config.audioDeviceId, config.audioDeviceFriendlyName);
     deviceSelect.value = config.audioDeviceId || (devices.length === 0 ? 'pulse' : '');
 
     // D-LINUX-001: audioOpaqueFields is retained as a safety net for any edge
@@ -859,12 +878,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       outputDeviceSelect.appendChild(opt);
     }
 
-    // Pre-select configured output device; fall back to placeholder if null or not found.
+    // Pre-select the configured output device; one that is not listed is kept (FR-138).
+    _unlistedOutput = addUnlistedOption(
+      outputDeviceSelect, config.audioOutputDeviceId, config.audioOutputFriendlyName);
     outputDeviceSelect.value = config.audioOutputDeviceId ?? '';
-    if (outputDeviceSelect.value !== (config.audioOutputDeviceId ?? '')) {
-      // Device no longer present — select the placeholder.
-      outputDeviceSelect.value = '';
-    }
 
     // Pre-fill port.
     portInput.value = String(config.port);
@@ -1442,15 +1459,14 @@ saveBtn.addEventListener('click', async () => {
       ? deviceSelectValue
       : (audioOpaqueFields.audioDeviceId ?? null);
   const audioDeviceFriendlyName = deviceSelectValue
-      ? (selectedOption?.textContent?.trim() || null)
+      ? deviceFriendlyName(deviceSelectValue, selectedOption?.textContent, _unlistedCapture)
       : (audioOpaqueFields.audioDeviceFriendlyName ?? null);
 
   // Audio output device (TX pipeline routing).
   const audioOutputDeviceId       = outputDeviceSelect.value.trim() || null;
   const selectedOutputOption      = outputDeviceSelect.options[outputDeviceSelect.selectedIndex];
-  const audioOutputFriendlyName   = audioOutputDeviceId
-      ? (selectedOutputOption?.textContent?.trim() || null)
-      : null;
+  const audioOutputFriendlyName   = deviceFriendlyName(
+      audioOutputDeviceId ?? '', selectedOutputOption?.textContent, _unlistedOutput);
 
   const port               = parseInt(portInput.value, 10);
   const showCycleCountdown = cycleCountdownToggle.checked;
