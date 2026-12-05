@@ -2,8 +2,9 @@
 
 An open-source, cross-platform, AGPL-3.0-licensed weak-signal amateur-radio
 application for amateur radio operators. Version 1.x covers FT8 only; the other
-WSJT-X family modes (FT4, JS8, JT9, JT65, WSPR, and related) are goals for later
-versions, not features of the current release.
+WSJT-X family modes (FT4, JT9, JT65, WSPR, and related) are goals for later
+versions, not features of the current release. The plan, with FT4 and then WSPR
+first, is in [`docs/multi-mode/PLAN.md`](docs/multi-mode/PLAN.md).
 
 ## Project intent
 

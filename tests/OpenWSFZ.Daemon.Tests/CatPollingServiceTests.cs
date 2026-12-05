@@ -376,8 +376,7 @@ public sealed class CatPollingServiceTests
         var readsAfterBurst = connection.ReceivedCalls()
             .Count(c => c.GetMethodInfo().Name == nameof(IRadioConnection.GetDialFrequencyMhzAsync));
         await Poll.WaitForCallCountAsync(() => connection.ReceivedCalls(),
-            nameof(IRadioConnection.GetDialFrequencyMhzAsync), readsAfterBurst + 1,
-            timeout: TimeSpan.FromSeconds(2));
+            nameof(IRadioConnection.GetDialFrequencyMhzAsync), readsAfterBurst + 1);
 
         await svc.StopAsync(CancellationToken.None);
 
