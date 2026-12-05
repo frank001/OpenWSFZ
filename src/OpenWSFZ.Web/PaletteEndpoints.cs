@@ -26,8 +26,10 @@ internal static class PaletteEndpoints
         {
             var (names, invalid, active) = store.List();
             var tokens = new JsonArray();
+            // (JsonNode?) everywhere something goes into a JsonArray: without it the generic Add<T> is
+            // chosen, which needs reflection and breaks the AOT publish (IL2026, IL3050).
             foreach (var t in store.Tokens)
-                tokens.Add(new JsonObject
+                tokens.Add((JsonNode?)new JsonObject
                 {
                     ["token"] = t.Token, ["group"] = t.Group, ["label"] = t.Label, ["default"] = t.Default,
                 });
@@ -113,7 +115,7 @@ internal static class PaletteEndpoints
     private static JsonArray Array(IEnumerable<string> values)
     {
         var array = new JsonArray();
-        foreach (var value in values) array.Add(JsonValue.Create(value));
+        foreach (var value in values) array.Add((JsonNode?)JsonValue.Create(value));
         return array;
     }
 

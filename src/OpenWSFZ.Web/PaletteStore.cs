@@ -353,7 +353,7 @@ internal sealed partial class PaletteStore
         {
             var stops = new JsonArray();
             for (var i = 0; i < StopCount; i++)
-                stops.Add(entries.TryGetValue(StopPrefix + i, out var stop) ? JsonValue.Create(stop) : null);
+                stops.Add((JsonNode?)(entries.TryGetValue(StopPrefix + i, out var stop) ? JsonValue.Create(stop) : null));
             document["waterfall"] = stops;
         }
 
