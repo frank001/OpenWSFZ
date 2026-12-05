@@ -264,6 +264,38 @@ public sealed class ConfigSaveOverlayTests
         JsonNode.Parse(await GetConfigJsonAsync(client))!["ptt"]!["method"]!.GetValue<string>().Should().Be("CatCommand");
     }
 
+    // The page half of FR-138 is web/js/settingsLogic.test.js (T18).
+    [Theory(DisplayName = "FR-138: T18: a save carrying an unlisted device keeps its id and stored name; (none) clears it")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnlistedDevice_SaveKeepsOrClears(bool keep)
+    {
+        using var factory = new WebTestFactory();
+        var client = factory.CreateClient();
+        await SeedAsync(factory, new AppConfig
+        {
+            AudioDeviceId = "gone-capture", AudioDeviceFriendlyName = "Microphone Q",
+            AudioOutputDeviceId = "gone-output", AudioOutputFriendlyName = "Speaker Q",
+        });
+
+        var stored = JsonNode.Parse(await GetConfigJsonAsync(client))!;
+        var body   = SettingsPayload.BodyFrom(stored, includeArchive: false);
+        if (!keep)
+        {
+            body["audioOutputDeviceId"]     = null;
+            body["audioOutputFriendlyName"] = null;
+        }
+
+        (await PostAsync(client, body.ToJsonString())).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var after = JsonNode.Parse(await GetConfigJsonAsync(client))!;
+        after["audioDeviceId"]!.GetValue<string>().Should().Be("gone-capture");
+        after["audioDeviceFriendlyName"]!.GetValue<string>().Should().Be("Microphone Q");
+        after["audioOutputDeviceId"]?.GetValue<string>().Should().Be(keep ? "gone-output" : null);
+        after["audioOutputFriendlyName"]?.GetValue<string>().Should().Be(keep ? "Speaker Q" : null);
+        if (!keep) after["audioOutputDeviceId"].Should().BeNull();
+    }
+
     // ── T4 ──────────────────────────────────────────────────────────────────
 
     [Fact(DisplayName = "FR-074: T4: POST {} against a config whose every leaf is non-default changes nothing (reflection-enumerated)")]
