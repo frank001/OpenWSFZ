@@ -37,6 +37,20 @@ The daemon SHALL offer list, read, create or replace, copy, rename, delete, set-
 - **WHEN** the main page is opened with `?palette=default` and Settings is opened from it
 - **THEN** both SHALL show the built-in colours
 
+### Requirement: Shipped palettes are built-ins like Default
+
+The built-in palettes SHALL be `Default` and every file in the application's shipped palette folder. A built-in SHALL be editable; its edits SHALL be stored in the user folder under its name as only the differing entries, a save with no difference deleting the file; "Reset to built-in" SHALL restore any changed built-in. A built-in SHALL NOT be renamed or deleted, and Copy or Rename to its name SHALL answer 409. A user file bearing a built-in's name SHALL be read as that built-in's edits, never listed twice, hidden or refused, and the upgrade SHALL change nothing on disk. The list SHALL show `Default`, then shipped palettes, then the user's, each group alphabetical, marked "(built-in)", "(changed)" and "(in use)". Wherever this specification says `Default` may not be renamed or deleted, or may be reset, it applies to every built-in.
+
+#### Scenario: A user file that equals a shipped palette
+
+- **WHEN** the user folder holds a full file with a shipped palette's name and values
+- **THEN** the list SHALL show that palette once, built-in and not changed
+
+#### Scenario: Reset a changed shipped palette
+
+- **WHEN** a shipped palette with stored edits is reset
+- **THEN** its shipped values SHALL apply and the user file SHALL be deleted
+
 ### Requirement: Every open page follows a palette change without a reload
 
 After Use, and after Save, Delete, Rename or Reset of the palette in use, the daemon SHALL send a `paletteChanged` notice without content on the existing WebSocket; it SHALL NOT send it for other changes. The main page SHALL then fetch and apply the CSS, rebuild the waterfall table and pass it to its Settings frame. `active.css` SHALL carry an `ETag` and answer 304 when unchanged, and every page SHALL re-check it every 10 s and when it becomes visible or gains focus, so that pages without a WebSocket and hand-edited files are followed. Pages with `?palette=default` SHALL ignore both. A Colours tab with unsaved edits SHALL keep them and its preview when a change arrives, SHALL refresh its list, and, only if the palette being edited was changed, renamed or deleted elsewhere, SHALL offer "Load theirs" or "Keep mine". Leaving the tab SHALL restore the palette in use at that moment.
