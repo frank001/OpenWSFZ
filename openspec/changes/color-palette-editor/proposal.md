@@ -9,8 +9,8 @@ Spec: Architect `qa/rr-study/2026-12-05-1951-architect-to-qa-spec-sprint-validat
 
 ## What Changes
 
-- Every colour literal becomes a role-named token; with no palette files the pages render pixel-identical to
-  `0497775f` (FR-146).
+- Every colour literal becomes a role-named token, with no change of appearance in that step (FR-146).
+- Then the default waterfall map changes from blue to green (the Captain, 2026-12-05; spec §10).
 - Palette files `palettes/<name>.json` and `palettes/active.json` beside `config.json`, an API for them, and a CSS
   endpoint the pages load (FR-144).
 - A Settings tab "Colours" with live preview, a contrast warning and `?palette=default` as the way back (FR-145).

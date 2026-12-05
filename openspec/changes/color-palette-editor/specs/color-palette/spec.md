@@ -18,12 +18,12 @@ Names SHALL be 1 to 40 characters of letters, digits, space, `_` and `-`, trimme
 
 ### Requirement: The built-in Default is editable and resettable
 
-Today's colours SHALL be listed as `Default`. Edits to it SHALL be saved as only the changed entries; "Reset to built-in" SHALL delete that file. `Default` SHALL NOT be renamed or deleted. Deleting the active palette SHALL make `Default` active. With no palette files every page SHALL render as before this change.
+The built-in colours SHALL be listed as `Default`. Edits to it SHALL be saved as only the changed entries; "Reset to built-in" SHALL delete that file. `Default` SHALL NOT be renamed or deleted. Deleting the active palette SHALL make `Default` active. With no palette files every page SHALL render as before this change, except for the waterfall, whose built-in map is green.
 
 #### Scenario: No palette files
 
 - **WHEN** no `palettes` folder exists
-- **THEN** the CSS endpoint SHALL return an empty body and the pages SHALL look unchanged
+- **THEN** the CSS endpoint SHALL return an empty body and the pages SHALL show the built-in colours
 
 ### Requirement: Palette API and loading
 
@@ -45,9 +45,9 @@ Settings SHALL have a "Colours" tab with the palette selector, Copy, Rename, Del
 
 ### Requirement: Every colour is a token, and the waterfall map follows the palette
 
-No colour literal SHALL remain in `app.css` outside `:root` or in the spectrum drawing code; each new token's default SHALL equal the literal it replaces, and tokens SHALL be named by role. The waterfall look-up table SHALL be built from `--wf-stop-0` to `--wf-stop-4`; from the default stops it SHALL equal the previous table entry for entry.
+No colour literal SHALL remain in `app.css` outside `:root` or in the spectrum drawing code; each new token's default SHALL equal the literal it replaces, and tokens SHALL be named by role. The waterfall look-up table SHALL be built from `--wf-stop-0` to `--wf-stop-4`, at entries 0, 64, 128, 192 and 255 with the same linear interpolation as before. The built-in stops SHALL be `#000000`, `#00461e`, `#009646`, `#50e650`, `#e6ffe6`.
 
 #### Scenario: Default waterfall
 
-- **WHEN** no stop is overridden
-- **THEN** all 256 entries SHALL equal those of the previous colour map
+- **WHEN** no stop is overridden, also after "Reset to built-in"
+- **THEN** entries 0, 64, 128, 192 and 255 SHALL equal the five built-in stops
