@@ -205,6 +205,8 @@ copy libft8.dll ..\..\src\OpenWSFZ.Ft8\Native\win-x64\libft8.dll
 
 Prerequisites: GCC ≥ 10, `build-essential`. WSL2 running Debian is acceptable.
 
+On Windows build with `wsl -d Debian -- bash native/ft8_lib_build/build_linux.sh`: the script refuses a library that needs a newer glibc than `GLIBC_FLOOR` (`tools/check_glibc_floor.py`), as a distro with a newer glibc produces.
+
 Run from `native/ft8_lib/` inside the repository root:
 
 ```bash
