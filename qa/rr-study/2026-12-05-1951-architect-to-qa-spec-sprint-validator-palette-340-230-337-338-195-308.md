@@ -455,4 +455,61 @@ point of the escape.
   the notice is shown only when the edited palette itself changed. Load theirs and Keep mine behave as specified.
 - **T26 (JS):** with `?palette=default`, nothing is fetched or applied on the notice or the re-check.
 
+## 13. Amendment: palettes shipped with the application (Captain, 2026-12-05, via QA)
+
+**The Captain,** about the palettes QA made on his station: *"these palettes will be part of the application as
+published."* The files, as he approved them, are in `D:\Projects\claude\_qa-scratch\palette\ship\`: `Crimson red.json`
+and `Navy blue.json` (certain), and `Pastel.json` (he dislikes it because it is light; QA is asking him whether it
+ships). **The list is data:** a palette ships if and only if its file is in the shipped folder. Default (green B, §10)
+does not change.
+
+**A13.1 One rule for all built-ins: they behave like Default.**
+- The **built-in palettes** are Default plus every file in the shipped folder, a folder of the web assets (for example
+  `web/palettes/`, the Developer's choice). Each is copied there **byte for byte** from QA's `ship\` folder.
+- Missing tokens in a shipped file mean Default's built-in value.
+- Built-ins are editable. Edits are stored in the user folder as `palettes/<name>.json`, holding **only the entries
+  that differ from that built-in**; a save that leaves no difference deletes the file.
+- **Reset to built-in** is available on **every** built-in that has such a file: it deletes the file and restores
+  that palette's shipped values (Default: green B; Navy blue: its shipped file).
+- Built-ins **cannot be renamed or deleted**. To get your own variant, Copy it.
+
+**A13.2 A user file with a built-in's name is that built-in's edits, never a clash.**
+- A file in the user folder whose name matches a built-in (case-insensitively) is read as **that built-in's edits**.
+  It is not a second palette, is not hidden, and is not refused.
+- **His station already has full files named "Crimson red", "Navy blue" and "Pastel"** (made today, before they
+  shipped). Their values equal the shipped ones, so after the upgrade each appears **once**, as the built-in, with the
+  same colours and no "changed" mark. Nothing on his disk is renamed, moved or rewritten by the upgrade; the first save
+  of that palette rewrites the file as differences only.
+- **If Pastel does not ship**, his `Pastel.json` simply stays a user palette, as today.
+- An unreadable file with a built-in's name: the built-in's own values apply, and one Warning is logged (E1's rule).
+
+**A13.3 Names.**
+- Built-in names are reserved, case-insensitively and after trimming, for **new** user palettes: Copy to that name and
+  Rename to that name answer **409**.
+- `PUT /api/v1/palettes/{built-in}` saves edits to that built-in (A13.1). Rename and Delete of a built-in answer **409**.
+- `POST /api/v1/palettes/{built-in}/reset` replaces `Default/reset` and works for every built-in (Default's path still
+  works).
+- The reserved-name rules of E4 and K3 stand.
+
+**A13.4 The list.**
+- Order: Default first, then the shipped palettes alphabetically, then the user's palettes alphabetically.
+- Built-ins carry the mark **"(built-in)"**, plus **"(changed)"** when edits are stored. The "(in use)" mark is
+  unchanged.
+- The buttons follow A11.3, with "Default" read as "any built-in": Rename and Delete are disabled on built-ins, and
+  Reset is enabled on a built-in with edits.
+- `GET /api/v1/palettes` gains `builtIn` and `changed` per palette.
+
+**Tests added:**
+- **T27:** the built-in list comes from the shipped folder: with two files there are two shipped palettes, with three
+  there are three.
+- **T28:** a full user file named `Navy blue.json` with the shipped values appears once, built-in, not "(changed)",
+  same CSS. The same file with one value changed: "(changed)", that value applied. An unreadable one: shipped values
+  and one Warning.
+- **T29:** Rename and Delete of a built-in → 409; Copy or Rename *to* a built-in name → 409, trimmed and
+  case-insensitive; `PUT` to a built-in stores only the differences; a save with none deletes the file.
+- **T30:** Reset on a changed built-in restores its shipped values and deletes the file; Reset on Default is unchanged.
+- **T31:** the shipped files in the repository are byte-identical to QA's approved copies; QA compares them by SHA-256
+  at review.
+- **The §10 screenshot check is unaffected:** with no user files, Default is in use.
+
 *Architect. Docs only; `src/`/`native/` diff empty.*
