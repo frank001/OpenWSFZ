@@ -51,7 +51,7 @@ public sealed class SerialCatPttTests
     // ── T3: the command set comes from the probe's digit count ────────────────
 
     [Theory(DisplayName = "FR-135: T3: the probe's digit count picks the command set and frequency read still works")]
-    [InlineData(Nine,   "TX1;|TX;\r")]
+    [InlineData(Nine,   "TX1;|TX;")]
     [InlineData(Eleven, "TX;")]
     [InlineData(Eight,  "")]
     [InlineData(Ten,    "")]
@@ -104,20 +104,19 @@ public sealed class SerialCatPttTests
         var (radio, sut) = await ConnectAsync(Nine);
         radio.FrequencyReply = Eleven;
         await sut.GetDialFrequencyMhzAsync();
+        radio.FrequencyReply = Nine;   // the fake takes its width from this; the connection must not have
         radio.ClearWritten();
         Replies(radio, "TX1", "TX0");
 
         await sut.SetPttAsync(true);
         await sut.SetPttAsync(false);
 
-        radio.PttWritten.Should().Equal("TX1;", "TX;\r", "TX0;", "TX;\r");
+        radio.PttWritten.Should().Equal("TX1;", "TX;", "TX0;", "TX;");
     }
 
     // ── T4: only a frequency reply connects ──────────────────────────────────
 
     [Theory(DisplayName = "FR-136: T4: a probe reply that is not a frequency reply fails the connect and closes the port")]
-    [InlineData("?")]
-    [InlineData("")]
     [InlineData("XY1")]
     [InlineData("FA12A")]
     [InlineData("FA1234567")]       // 7 digits
@@ -131,6 +130,17 @@ public sealed class SerialCatPttTests
 
         await FluentActions.Awaiting(() => sut.ConnectAsync())
             .Should().ThrowAsync<CatReplyException>().WithMessage("*not with a frequency reply*");
+        sut.IsConnected.Should().BeFalse();
+    }
+
+    [Theory(DisplayName = "FR-136: T4: only ? or empty replies to the probe are skipped and end in a timeout")]
+    [InlineData("?")]
+    [InlineData("")]
+    public async Task Probe_OnlyNoise_Timeout(string reply)
+    {
+        var sut = new SerialCatConnection(new ScriptedPort(new ScriptedCatRadio { FrequencyReply = reply }));
+
+        await FluentActions.Awaiting(() => sut.ConnectAsync()).Should().ThrowAsync<TimeoutException>();
         sut.IsConnected.Should().BeFalse();
     }
 
@@ -155,7 +165,7 @@ public sealed class SerialCatPttTests
 
         (await sut.SetPttReportedAsync(true)).Should().Be(PttOutcome.Confirmed);
 
-        radio.PttWritten.Should().Equal("TX1;", "TX;\r");
+        radio.PttWritten.Should().Equal("TX1;", "TX;");
     }
 
     [Theory(DisplayName = "FR-135: T6: a key that is not confirmed writes TX0; and is refused")]
@@ -171,7 +181,7 @@ public sealed class SerialCatPttTests
         (await FluentActions.Awaiting(() => sut.SetPttAsync(true)).Should().ThrowAsync<PttRefusedException>())
             .Which.Reason.Should().Be("ptt-not-confirmed");
 
-        radio.PttWritten.Should().Equal("TX1;", "TX;\r", "TX0;");
+        radio.PttWritten.Should().Equal("TX1;", "TX;", "TX0;");
     }
 
     [Fact(DisplayName = "FR-135: T6 (K1): a token cancelled during the read still writes TX0; even though TX1 was read")]
@@ -185,7 +195,7 @@ public sealed class SerialCatPttTests
         await FluentActions.Awaiting(() => sut.SetPttAsync(true, cts.Token))
             .Should().ThrowAsync<OperationCanceledException>();
 
-        radio.PttWritten.Should().Equal("TX1;", "TX;\r", "TX0;");
+        radio.PttWritten.Should().Equal("TX1;", "TX;", "TX0;");
     }
 
     [Fact(DisplayName = "FR-135: T6 (K1): an I/O error on the read still writes TX0; before it leaves")]
@@ -197,7 +207,7 @@ public sealed class SerialCatPttTests
         await FluentActions.Awaiting(() => sut.SetPttAsync(true))
             .Should().ThrowAsync<IOException>().WithMessage("device removed");
 
-        radio.PttWritten.Should().Equal("TX1;", "TX;\r", "TX0;");
+        radio.PttWritten.Should().Equal("TX1;", "TX;", "TX0;");
     }
 
     [Fact(DisplayName = "FR-135: T6 (K1): a failing write of the read query still writes TX0;")]
@@ -242,20 +252,23 @@ public sealed class SerialCatPttTests
 
         await FluentActions.Awaiting(() => sut.SetPttAsync(true)).Should().ThrowAsync<PttRefusedException>();
 
-        radio.PttWritten.Should().Equal("TX1;", "TX;\r", "TX0;");
+        radio.PttWritten.Should().Equal("TX1;", "TX;", "TX0;");
     }
 
     // ── T7: the 9-digit release ──────────────────────────────────────────────
 
-    [Theory(DisplayName = "FR-135: T7: a release writes TX0; first, reads back, never throws and reports what it saw")]
+    [Theory(DisplayName = "FR-135: T7, T24: a release writes TX0; first, retries it once on anything unusable, never throws")]
     [InlineData(new[] { "TX0" },        PttOutcome.Confirmed,            1)]
     [InlineData(new[] { "TX1", "TX0" }, PttOutcome.Confirmed,            2)]
     [InlineData(new[] { "TX1", "TX1" }, PttOutcome.StillTransmitting,    2)]
     [InlineData(new[] { "TX1" },        PttOutcome.StillTransmitting,    2)]   // second read times out
     [InlineData(new[] { "TX2" },        PttOutcome.TransmittingByItself, 1)]
-    [InlineData(new[] { "?" },          PttOutcome.Unverified,           1)]
-    [InlineData(new string[0],          PttOutcome.Unverified,           1)]   // timeout
-    public async Task NineDigit_Release(string[] replies, PttOutcome expected, int unkeys)
+    [InlineData(new[] { null, "TX0" },  PttOutcome.Confirmed,            2)]   // timeout, then unkeyed
+    [InlineData(new[] { "XY", "TX0" },  PttOutcome.Confirmed,            2)]   // nonsense, then unkeyed
+    [InlineData(new[] { "?", "TX0" },   PttOutcome.Confirmed,            2)]   // ? is skipped: a timeout
+    [InlineData(new string?[0],         PttOutcome.StillTransmitting,    2)]   // timeout twice
+    [InlineData(new[] { "XY", "XY" },   PttOutcome.StillTransmitting,    2)]
+    public async Task NineDigit_Release(string?[] replies, PttOutcome expected, int unkeys)
     {
         var (radio, sut) = await ConnectAsync(Nine);
         Replies(radio, replies);
@@ -264,16 +277,18 @@ public sealed class SerialCatPttTests
 
         radio.PttWritten[0].Should().Be("TX0;");
         radio.PttWritten.Count(w => w == "TX0;").Should().Be(unkeys);
-        radio.PttWritten.Should().OnlyContain(w => w == "TX0;" || w == "TX;\r");
+        radio.PttWritten.Should().OnlyContain(w => w == "TX0;" || w == "TX;");
     }
 
-    [Fact(DisplayName = "FR-135: T7: an I/O error on the release read-back does not throw")]
+    [Fact(DisplayName = "FR-135: T24: an I/O error on every read-back does not throw, retries the unkey and reports still transmitting")]
     public async Task NineDigit_ReleaseReadIoError_DoesNotThrow()
     {
         var (radio, sut) = await ConnectAsync(Nine);
         radio.PttReadThrows = new IOException("device removed");
 
-        (await sut.SetPttReportedAsync(false)).Should().Be(PttOutcome.Unverified);
+        (await sut.SetPttReportedAsync(false)).Should().Be(PttOutcome.StillTransmitting);
+
+        radio.PttWritten.Count(w => w == "TX0;").Should().Be(2);
     }
 
     [Fact(DisplayName = "FR-135: T7: a release ignores a cancelled token")]
@@ -294,6 +309,82 @@ public sealed class SerialCatPttTests
         radio.WriteThrows = _ => new IOException("port gone");
 
         await FluentActions.Awaiting(() => sut.SetPttAsync(false)).Should().ThrowAsync<IOException>();
+    }
+
+    // ── T21 to T23: no carriage return, and late noise ────────────────────────
+
+    [Theory(DisplayName = "FR-135: T21: no byte after the semicolon on the probe, the poll, the read or any set")]
+    [InlineData(Nine)]
+    [InlineData(Eleven)]
+    public async Task NoCommandCarriesAnythingAfterTheSemicolon(string probe)
+    {
+        var radio = new ScriptedCatRadio { FrequencyReply = probe };
+        var sut   = new SerialCatConnection(new ScriptedPort(radio));
+        Replies(radio, "TX1", "TX0");
+
+        await sut.ConnectAsync();
+        await sut.GetDialFrequencyMhzAsync();
+        await sut.SetDialFrequencyMhzAsync(14.074);
+        await sut.SetPttAsync(true);
+        await sut.SetPttAsync(false);
+
+        radio.Written.Should().NotBeEmpty().And.OnlyContain(w => w.EndsWith(';') && !w.Contains('\r'));
+    }
+
+    [Fact(DisplayName = "FR-135: T22: the fake radio loses the command after a carriage return, as the probe showed (control)")]
+    public void FakeRadio_SwallowsAfterCarriageReturn()
+    {
+        var radio = new ScriptedCatRadio();
+        radio.Open();
+
+        radio.Write("TX;\r");
+        radio.Write("TX0;");
+
+        radio.Swallowed.Should().Equal("TX0;");
+    }
+
+    [Fact(DisplayName = "FR-135: T22: unkey, read, poll, key, read, release against that radio loses no command")]
+    public async Task WholeSequence_LosesNoCommand()
+    {
+        var (radio, sut) = await ConnectAsync(Nine);
+        Replies(radio, "TX0", "TX1", "TX0");
+
+        (await sut.SetPttReportedAsync(false)).Should().Be(PttOutcome.Confirmed);
+        await sut.GetDialFrequencyMhzAsync();
+        (await sut.SetPttReportedAsync(true)).Should().Be(PttOutcome.Confirmed);
+        (await sut.SetPttReportedAsync(false)).Should().Be(PttOutcome.Confirmed);
+
+        radio.Swallowed.Should().BeEmpty();
+        radio.PttWritten.Should().Equal("TX0;", "TX;", "TX1;", "TX;", "TX0;", "TX;");
+    }
+
+    [Theory(DisplayName = "FR-135: T23: a late ?; or empty reply before a valid one is skipped by the poll and the read")]
+    [InlineData("?")]
+    [InlineData("")]
+    public async Task LateNoise_Skipped(string noise)
+    {
+        var (radio, sut) = await ConnectAsync(Nine);
+
+        radio.NoiseBeforeNextReply.Enqueue(noise);
+        (await sut.GetDialFrequencyMhzAsync()).Should().BeApproximately(14.074, 1e-9);
+
+        radio.NoiseBeforeNextReply.Enqueue(noise);
+        Replies(radio, "TX1");
+        (await sut.SetPttReportedAsync(true)).Should().Be(PttOutcome.Confirmed);
+    }
+
+    [Theory(DisplayName = "FR-135: T23: a skipped reply confirms nothing")]
+    [InlineData("TX0")]
+    [InlineData(null)]
+    public async Task LateNoise_NeverConfirms(string? reply)
+    {
+        var (radio, sut) = await ConnectAsync(Nine);
+        radio.NoiseBeforeNextReply.Enqueue("?");
+        Replies(radio, reply);
+
+        (await FluentActions.Awaiting(() => sut.SetPttAsync(true)).Should().ThrowAsync<PttRefusedException>())
+            .Which.Reason.Should().Be("ptt-not-confirmed");
+        radio.PttWritten.Should().Equal("TX1;", "TX;", "TX0;");
     }
 
     // ── T8: the 11-digit set ─────────────────────────────────────────────────

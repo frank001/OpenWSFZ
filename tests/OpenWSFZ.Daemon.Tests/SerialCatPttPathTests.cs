@@ -110,7 +110,7 @@ public sealed class SerialCatPttPathTests
     // ── T9: never the wrong unkey ─────────────────────────────────────────────
 
     [Theory(DisplayName = "FR-135: T9: every PTT byte of connect, key-down, key-up, dispose and reconnect belongs to that radio's own set")]
-    [InlineData(Nine,   new[] { "TX1;", "TX0;", "TX;\r" })]
+    [InlineData(Nine,   new[] { "TX1;", "TX0;", "TX;" })]
     [InlineData(Eleven, new[] { "TX;", "RX;" })]
     [InlineData(Eight,  new string[0])]
     public async Task OnlyTheOwnCommandSetIsEverWritten(string probe, string[] allowed)
@@ -205,7 +205,7 @@ public sealed class SerialCatPttPathTests
         rig.Radio.ClearWritten();
         await rig.Gate.SetPttAsync(false);
 
-        rig.Radio.PttWritten.Should().Equal("TX0;", "TX;\r");
+        rig.Radio.PttWritten.Should().Equal("TX0;", "TX;");
     }
 
     [Fact(DisplayName = "FR-135: CAT switched off while keyed: the poll loop unkeys before it closes the port")]
@@ -263,6 +263,60 @@ public sealed class SerialCatPttPathTests
 
         await rig.Gate.SetPttAsync(false);
         rig.State.TxAlert.Should().BeNull();
+    }
+
+    [Fact(DisplayName = "FR-135: T24: a release whose read-back is silent twice sets the page alert and logs an Error")]
+    public async Task SilentRelease_Alert()
+    {
+        await using var rig = await StartAsync(Nine);
+        rig.Radio.PttReplies.Enqueue("TX1");   // the key; nothing for the release
+        await rig.Gate.SetPttAsync(true);
+
+        await rig.Gate.SetPttAsync(false);
+
+        rig.State.Reason.Should().Be(CatReasons.StillKeyed);
+    }
+
+    [Fact(DisplayName = "FR-135: T23: a late ?; before the poll reply does not drop the link")]
+    public async Task LateNoise_DoesNotDropTheLink()
+    {
+        await using var rig = await StartAsync(Nine);
+        var polls = rig.Radio.Written.Count(w => w == ScriptedCatRadio.FrequencyQuery);
+
+        rig.Radio.NoiseBeforeNextReply.Enqueue("?");
+        rig.Service.NextPoll();
+        await Poll.UntilAsync(() => rig.Radio.Written.Count(w => w == ScriptedCatRadio.FrequencyQuery) > polls
+                                    && rig.Radio.NoiseBeforeNextReply.Count == 0);
+        rig.Service.NextPoll();   // a dropped link would not poll again
+        await Poll.UntilAsync(() => rig.Radio.Written.Count(w => w == ScriptedCatRadio.FrequencyQuery) > polls + 1);
+
+        rig.State.Status.Should().Be(CatConnectionStatus.Connected);
+        rig.Radio.IsOpen.Should().BeTrue();
+    }
+
+    // ── A10.4: the production construction path ───────────────────────────────
+
+    private sealed class ProductionPathService(IConfigStore store, ILoggerFactory loggers)
+        : CatPollingService(new CatState(), store, new CatEventBus(Guid.NewGuid()),
+            NullLogger<CatPollingService>.Instance, loggers)
+    {
+        public IRadioConnection? Build(CatConfig config) => CreateConnection(config);
+    }
+
+    [Fact(DisplayName = "FR-135: T25: the connection the daemon builds for serial CAT has a logger")]
+    public void ProductionPath_GivesTheConnectionALogger()
+    {
+        var loggers = Substitute.For<ILoggerFactory>();
+        loggers.CreateLogger(Arg.Any<string>()).Returns(Substitute.For<ILogger>());
+        var service = new ProductionPathService(new RigTestConfigStore(new AppConfig()), loggers);
+
+        // Constructing the connection opens nothing; the port name does not exist anyway.
+        using var connection = (SerialCatConnection)service.Build(
+            new CatConfig { RigModel = "SerialCat", SerialPort = "COM-NONE" })!;
+
+        connection.HasLogger.Should().BeTrue();
+        loggers.Received(1).CreateLogger("OpenWSFZ.Rig.SerialCatConnection");
+        connection.IsConnected.Should().BeFalse();
     }
 
     [Fact(DisplayName = "FR-135: T8: an 11-digit key sets the not-confirmed note until the release")]

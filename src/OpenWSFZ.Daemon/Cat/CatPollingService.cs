@@ -47,28 +47,10 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
 
     /// <summary>
-    /// Time to pause after a successful <see cref="IRadioConnection.ConnectAsync"/>
-    /// before issuing the first <see cref="IRadioConnection.GetDialFrequencyMhzAsync"/>
-    /// poll.
-    ///
-    /// <para>
-    /// Rationale: the probe command sent during <c>ConnectAsync</c> is <c>FA;\r</c>.
-    /// The radio answers <c>FA&lt;hz&gt;;</c> (consumed by <c>ReadTo(";")</c>), but
-    /// some radio firmware then processes the <c>\r</c> separately and emit
-    /// a trailing acknowledgement byte (<c>;</c> or <c>?;</c>) a few milliseconds
-    /// later.  If the very first poll's <c>DiscardInBuffer()</c> executes before that
-    /// byte has reached the OS receive buffer, it escapes the flush.  <c>ReadTo(";")</c>
-    /// then reads it immediately and returns <c>raw=''</c>, which fails the <c>FA</c>
-    /// prefix check and raises a spurious "connection lost" event — permanently
-    /// suspending polling until a config change.
-    /// </para>
-    ///
-    /// <para>
-    /// Waiting here gives the trailing byte time to land in the OS buffer so that the
-    /// first poll's <c>DiscardInBuffer()</c> can flush it before the exchange begins.
-    /// 150 ms is sufficient for any realistic radio response time over a USB-Serial
-    /// adapter at common baud rates (4 800 – 57 600).
-    /// </para>
+    /// Settle after open: the pause between a successful <see cref="IRadioConnection.ConnectAsync"/>
+    /// and the first <see cref="IRadioConnection.GetDialFrequencyMhzAsync"/> poll, so that anything
+    /// the radio or adapter still sends after the connect probe has arrived before the first poll
+    /// discards the input buffer.
     ///
     /// <para>
     /// Override to <see cref="TimeSpan.Zero"/> in test subclasses to eliminate
@@ -754,7 +736,8 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
     {
         try
         {
-            return RigModelFactory.Create(config);
+            // The logger factory goes with it, or the connection's PTT lines never reach the log.
+            return RigModelFactory.Create(config, _loggerFactory);
         }
         catch (ArgumentException ex)
         {

@@ -14,10 +14,15 @@ namespace OpenWSFZ.Rig;
 /// </para>
 ///
 /// <para>
-/// Frequency query (<see cref="GetDialFrequencyMhzAsync"/>): sends <c>FA;\r</c>
-/// (semicolon + carriage-return — some firmware needs the CR to flush its command buffer,
-/// others ignore it), reads the response up to the <c>;</c> delimiter.  The response must
-/// start with <c>FA</c> followed by 8–11 decimal Hz digits.
+/// No command carries a carriage return or any byte after its <c>;</c>: a radio may treat it as
+/// a command of its own and lose the command written next, an unkey included (FR-135).  A reply
+/// that is empty or a lone <c>?</c> is skipped within the same read deadline.
+/// </para>
+///
+/// <para>
+/// Frequency query (<see cref="GetDialFrequencyMhzAsync"/>): sends <c>FA;</c> and reads the
+/// response up to the <c>;</c> delimiter.  The response must start with <c>FA</c> followed by
+/// 8–11 decimal Hz digits.
 /// Example: <c>FA00014074000;</c> (11-digit) or <c>FA007074000;</c> (9-digit) → 7.074 MHz.
 /// The receive buffer is flushed via <c>DiscardInBuffer</c> before each query to
 /// clear any transient rig response from a preceding set command.
@@ -51,7 +56,7 @@ public sealed class SerialCatConnection : IRadioConnection, IPttReportingConnect
     private const int    DefaultFreqWidth = 11;
     private const int    MinFreqDigits    = 8;
     private const int    MaxFreqDigits    = 11;
-    private const string CatCommand       = "FA;\r";
+    private const string CatCommand       = "FA;";
     private const string ResponseDelim    = ";";
 
     /// <summary>Which PTT commands this connection may write; decided by the probe only.</summary>
@@ -65,7 +70,7 @@ public sealed class SerialCatConnection : IRadioConnection, IPttReportingConnect
     // 9-digit family.
     private const string NineKeyCommand   = "TX1;";
     private const string NineUnkeyCommand = "TX0;";
-    private const string NineReadCommand  = "TX;\r";
+    private const string NineReadCommand  = "TX;";
     private const string NineUnkeyed      = "TX0";   // replies as ReadTo(";") returns them
     private const string NineKeyedByCat   = "TX1";
     private const string NineKeyedByRadio = "TX2";
@@ -249,6 +254,9 @@ public sealed class SerialCatConnection : IRadioConnection, IPttReportingConnect
     public Task SetPttAsync(bool transmitting, CancellationToken cancellationToken = default)
         => SetPttReportedAsync(transmitting, cancellationToken);
 
+    /// <summary>True when a logger was supplied; for the test of the production construction path.</summary>
+    internal bool HasLogger => _logger is not null;
+
     /// <summary>
     /// Keys or unkeys with this connection's own command set (FR-135). For 9 digits the key is
     /// confirmed by reading the state back; every exit from a key that is not a confirmation
@@ -350,53 +358,55 @@ public sealed class SerialCatConnection : IRadioConnection, IPttReportingConnect
         }
     }
 
+    /// <summary>
+    /// Reads the state after the unkey. Anything but "unkeyed" or "keyed by the radio itself"
+    /// (still keyed, no reply, nonsense) gets one more unkey and one more read.
+    /// </summary>
     private PttOutcome ConfirmUnkey()
     {
         var retried = false;
-        try
+        while (true)
         {
-            while (true)
+            string? reply = null;
+            try
             {
-                var reply = ReadPttState();
-                switch (reply)
-                {
-                    case NineUnkeyed:
-                        _logger?.LogInformation("Serial CAT: PTT release confirmed.");
-                        return PttOutcome.Confirmed;
-
-                    case NineKeyedByCat when !retried:
-                        retried = true;
-                        Send(NineUnkeyCommand);
-                        continue;
-
-                    case NineKeyedByCat:
-                        _logger?.LogError(
-                            "Serial CAT: the radio still reports PTT after a second unkey — the radio may still be transmitting.");
-                        return PttOutcome.StillTransmitting;
-
-                    case NineKeyedByRadio:
-                        _logger?.LogWarning("Serial CAT: the radio is transmitting by itself (not by CAT).");
-                        return PttOutcome.TransmittingByItself;
-
-                    default:
-                        _logger?.LogWarning(
-                            "Serial CAT: unexpected PTT read-back '{Reply}' after the unkey.", reply);
-                        return PttOutcome.Unverified;
-                }
+                reply = ReadPttState();
             }
-        }
-        catch (Exception ex)
-        {
+            catch (Exception ex)
+            {
+                _logger?.LogWarning("Serial CAT: the PTT release could not be read back — {Message}", ex.Message);
+            }
+
+            switch (reply)
+            {
+                case NineUnkeyed:
+                    _logger?.LogInformation("Serial CAT: PTT release confirmed.");
+                    return PttOutcome.Confirmed;
+
+                case NineKeyedByRadio:
+                    _logger?.LogWarning("Serial CAT: the radio is transmitting by itself (not by CAT).");
+                    return PttOutcome.TransmittingByItself;
+            }
+
             if (retried)
             {
-                // The radio said it was still keyed and we cannot show that it stopped.
-                _logger?.LogError(ex,
-                    "Serial CAT: could not confirm the second unkey — the radio may still be transmitting.");
+                _logger?.LogError(
+                    "Serial CAT: no confirmation of the release after a second unkey (read-back '{Reply}') — " +
+                    "the radio may still be transmitting.", reply ?? "none");
                 return PttOutcome.StillTransmitting;
             }
 
-            _logger?.LogWarning("Serial CAT: the PTT release could not be read back — {Message}", ex.Message);
-            return PttOutcome.Unverified;
+            retried = true;
+            try
+            {
+                Send(NineUnkeyCommand);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex,
+                    "Serial CAT: could not write the second unkey — the radio may still be transmitting.");
+                return PttOutcome.StillTransmitting;
+            }
         }
     }
 
@@ -414,12 +424,26 @@ public sealed class SerialCatConnection : IRadioConnection, IPttReportingConnect
         _port.Write(command);
     }
 
-    /// <summary>Reads one reply up to <c>;</c>; every flavour of read timeout becomes <see cref="TimeoutException"/>.</summary>
+    /// <summary>
+    /// Reads the next reply up to <c>;</c> that says something: an empty reply or a lone <c>?</c>
+    /// is skipped, within one <see cref="ReadTimeoutMs"/> deadline for the whole read. Every flavour
+    /// of read timeout becomes <see cref="TimeoutException"/>.
+    /// </summary>
     private string ReadReply(string query)
     {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
-            return _port.ReadTo(ResponseDelim);
+            while (true)
+            {
+                var reply = _port.ReadTo(ResponseDelim);
+                if (reply is not ("" or "?")) return reply;
+
+                _logger?.LogDebug("Serial CAT: skipping reply '{Reply}' to {Query}", reply, query);
+                var left = ReadTimeoutMs - (int)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                if (left <= 0) throw new TimeoutException();
+                _port.ReadTimeout = left;
+            }
         }
         catch (TimeoutException)
         {
@@ -430,6 +454,10 @@ public sealed class SerialCatConnection : IRadioConnection, IPttReportingConnect
         {
             // Some OS/driver combinations surface the read timeout as an IOException.
             throw new TimeoutException($"Serial CAT: no response to {query} within {ReadTimeoutMs} ms.", ex);
+        }
+        finally
+        {
+            _port.ReadTimeout = ReadTimeoutMs;
         }
     }
 

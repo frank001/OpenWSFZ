@@ -2,8 +2,11 @@ namespace OpenWSFZ.TestSupport;
 
 /// <summary>
 /// A radio on a serial port, scripted (FR-135 tests): records every write, answers <c>FA;</c> with
-/// <see cref="FrequencyReply"/> and <c>TX;\r</c> with the next entry of <see cref="PttReplies"/>.
+/// <see cref="FrequencyReply"/> and, unless it is an 11-digit radio (where <c>TX;</c> keys),
+/// <c>TX;</c> with the next entry of <see cref="PttReplies"/>.
 /// It has an input buffer, so a stale reply is only gone if the code under test discards it.
+/// A carriage return behaves as the probe of 2026-12-05 showed: the radio answers it with <c>?;</c>
+/// and loses the command written next (<see cref="Swallowed"/>).
 /// No real port is ever opened. The test projects wrap this in their own
 /// <c>ISerialPort</c> adapter (the interface is internal to <c>OpenWSFZ.Rig</c>).
 /// </summary>
@@ -13,8 +16,18 @@ public sealed class ScriptedCatRadio
     private readonly List<string> _written = new();
     private readonly Queue<string> _buffer = new();
 
-    public const string FrequencyQuery = "FA;\r";
-    public const string PttQuery       = "TX;\r";
+    public const string FrequencyQuery = "FA;";
+    public const string PttQuery       = "TX;";
+    private const int ElevenDigitReplyLength = 13;   // "FA" + 11 digits
+
+    private readonly List<string> _swallowed = new();
+    private bool _swallowNext;
+
+    /// <summary>Commands the radio lost because they followed a carriage return.</summary>
+    public IReadOnlyList<string> Swallowed { get { lock (_gate) return _swallowed.ToArray(); } }
+
+    /// <summary>Replies that arrive just before the answer to the next query (late noise such as <c>?</c>).</summary>
+    public Queue<string> NoiseBeforeNextReply { get; } = new();
 
     /// <summary>The reply to a frequency query, without the <c>;</c>; null = silence (timeout).</summary>
     public string? FrequencyReply { get; set; } = "FA014074000";
@@ -59,16 +72,37 @@ public sealed class ScriptedCatRadio
             if (WriteThrows?.Invoke(text) is { } error) throw error;
             _written.Add(text);
 
-            if (text == FrequencyQuery && FrequencyReply is not null)
-                _buffer.Enqueue(FrequencyReply);
+            if (_swallowNext)
+            {
+                _swallowNext = false;
+                _swallowed.Add(text);
+                return;
+            }
 
-            if (text == PttQuery)
+            var command = text.TrimEnd('\r');
+
+            if (command == FrequencyQuery && FrequencyReply is not null)
+                Answer(FrequencyReply);
+
+            if (command == PttQuery && FrequencyReply?.Length != ElevenDigitReplyLength)
             {
                 _pttQueryPending = true;
-                if (PttReplies.Count > 0 && PttReplies.Dequeue() is { } reply)
-                    _buffer.Enqueue(reply);
+                var reply = PttReplies.Count > 0 ? PttReplies.Dequeue() : null;
+                Answer(reply);
+            }
+
+            if (command.Length != text.Length)
+            {
+                _buffer.Enqueue("?");
+                _swallowNext = true;
             }
         }
+    }
+
+    private void Answer(string? reply)
+    {
+        while (NoiseBeforeNextReply.Count > 0) _buffer.Enqueue(NoiseBeforeNextReply.Dequeue());
+        if (reply is not null) _buffer.Enqueue(reply);
     }
 
     public string ReadTo(string delimiter)

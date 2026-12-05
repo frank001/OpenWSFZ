@@ -9,14 +9,11 @@ public enum PttOutcome
     /// <summary>The command was written; this command set has no read-back.</summary>
     SentUnconfirmed,
 
-    /// <summary>Release only: the radio still reports being keyed by CAT after a second unkey.</summary>
+    /// <summary>Release only: no confirmation that the radio stopped, even after a second unkey.</summary>
     StillTransmitting,
 
     /// <summary>Release only: the radio reports it is transmitting by itself (not by CAT).</summary>
     TransmittingByItself,
-
-    /// <summary>Release only: the unkey was written but the read-back gave no usable answer.</summary>
-    Unverified,
 
     /// <summary>Release only: this connection has no PTT command set, so nothing was written.</summary>
     NotSupported,

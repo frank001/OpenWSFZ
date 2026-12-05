@@ -89,7 +89,7 @@ public sealed class CatFailureReasonTests
         await Poll.WaitForEqualAsync(() => state.Status, CatConnectionStatus.Connected);
         state.Reason.Should().BeNull();
 
-        radio.FrequencyReply = badReply ? "?" : null;
+        radio.FrequencyReply = badReply ? "XY1" : null;
         service.NextPoll();
         await Poll.WaitForEqualAsync(() => state.Status, CatConnectionStatus.Error);
         await service.StopAsync(CancellationToken.None);

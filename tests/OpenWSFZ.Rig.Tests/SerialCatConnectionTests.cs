@@ -27,7 +27,7 @@ public sealed class SerialCatConnectionTests
         await sut.ConnectAsync();
 
         port.Received(1).Open();
-        port.Received(1).Write("FA;\r");   // probe was issued
+        port.Received(1).Write("FA;");   // probe was issued
         sut.IsConnected.Should().BeTrue();
     }
 
@@ -91,7 +91,7 @@ public sealed class SerialCatConnectionTests
         var freq = await sut.GetDialFrequencyMhzAsync();
 
         freq.Should().BeApproximately(14.074, precision: 1e-9);
-        port.Received(1).Write("FA;\r");
+        port.Received(1).Write("FA;");
     }
 
     [Fact(DisplayName = "FR-032: GetDialFrequencyMhzAsync parses FA007074000; (9-digit) → 7.074 MHz")]
@@ -109,14 +109,9 @@ public sealed class SerialCatConnectionTests
         freq.Should().BeApproximately(7.074, precision: 1e-9);
     }
 
-    [Fact(DisplayName = "FR-032: GetDialFrequencyMhzAsync sends FA; with carriage-return terminator (required by some radio firmware)")]
-    public async Task GetDialFrequencyMhzAsync_SendsCommandWithCarriageReturn()
+    [Fact(DisplayName = "FR-135: T21: GetDialFrequencyMhzAsync writes FA; and nothing after the semicolon")]
+    public async Task GetDialFrequencyMhzAsync_SendsNoCarriageReturn()
     {
-        // Regression guard: some radio firmware needs the \r terminator to flush and execute
-        // the command.  Without it the rig buffers the bytes and never responds, causing a
-        // 500 ms TimeoutException.  Other firmware sends a spurious ?; in response to the bare
-        // \r, but that is cleared by the DiscardInBuffer() call at the start of the next poll
-        // (F-003).  Do NOT remove the \r (regression observed 2026-06-07).
         var port = Substitute.For<ISerialPort>();
         port.IsOpen.Returns(true);
         port.ReadTo(";").Returns("FA00014074000");
@@ -124,14 +119,13 @@ public sealed class SerialCatConnectionTests
 
         await sut.GetDialFrequencyMhzAsync();
 
-        port.Received(1).Write("FA;\r");
+        port.Received(1).Write("FA;");
+        port.Received(1).Write(Arg.Any<string>());
     }
 
-    [Fact(DisplayName = "FR-032: GetDialFrequencyMhzAsync throws InvalidOperationException when rig returns ? (command error)")]
-    public async Task GetDialFrequencyMhzAsync_RigCommandError_Throws()
+    [Fact(DisplayName = "FR-032: GetDialFrequencyMhzAsync times out when the rig only ever answers ? (never a frequency)")]
+    public async Task GetDialFrequencyMhzAsync_RigCommandError_TimesOut()
     {
-        // Regression: a stale ?; in the receive buffer (from a prior \r-induced error
-        // response) caused an alternating success/failure pattern.
         var port = Substitute.For<ISerialPort>();
         port.IsOpen.Returns(true);
         port.ReadTo(";").Returns("?");
@@ -139,8 +133,7 @@ public sealed class SerialCatConnectionTests
 
         var act = () => sut.GetDialFrequencyMhzAsync();
 
-        await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*'?'*");
+        await act.Should().ThrowAsync<TimeoutException>().WithMessage("*FA;*");
     }
 
     [Fact(DisplayName = "FR-032: GetDialFrequencyMhzAsync throws InvalidOperationException on malformed response")]
