@@ -83,13 +83,14 @@ public sealed class CatFailureReasonTests
         var state = new CatState();
         var store = new RigTestConfigStore(new AppConfig() with { Cat = Serial with { PollIntervalSeconds = 1 } });
         var service = new ScriptedCatService(radio, state, store,
-            new RigCapturingLogger<CatPollingService>(), new CatEventBus(Guid.NewGuid()), pollOnce: false);
+            new RigCapturingLogger<CatPollingService>(), new CatEventBus(Guid.NewGuid()));
 
         await service.StartAsync(CancellationToken.None);
         await Poll.WaitForEqualAsync(() => state.Status, CatConnectionStatus.Connected);
         state.Reason.Should().BeNull();
 
         radio.FrequencyReply = badReply ? "?" : null;
+        service.NextPoll();
         await Poll.WaitForEqualAsync(() => state.Status, CatConnectionStatus.Error);
         await service.StopAsync(CancellationToken.None);
 

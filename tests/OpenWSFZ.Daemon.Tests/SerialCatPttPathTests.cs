@@ -30,29 +30,28 @@ internal sealed class ScriptedPort(ScriptedCatRadio radio) : ISerialPort
 
 /// <summary>
 /// A <see cref="CatPollingService"/> on real <see cref="SerialCatConnection"/> objects over a
-/// scripted radio. With <c>pollOnce</c> the loop parks after its first poll, so only the test and
-/// the PTT gate talk to the radio.
+/// scripted radio. The loop parks after each poll until the test calls <see cref="NextPoll"/>, so
+/// between those calls only the test and the PTT gate talk to the radio.
 /// </summary>
 internal sealed class ScriptedCatService : CatPollingService
 {
     private readonly ScriptedCatRadio _radio;
-    private readonly bool _pollOnce;
+    private readonly SemaphoreSlim _ticks = new(0);
 
     public ScriptedCatService(
         ScriptedCatRadio radio, CatState state, IConfigStore store,
-        ILogger<CatPollingService> logger, CatEventBus bus, bool pollOnce)
+        ILogger<CatPollingService> logger, CatEventBus bus)
         : base(state, store, bus, logger, NullLoggerFactory.Instance)
     {
-        _radio    = radio;
-        _pollOnce = pollOnce;
+        _radio = radio;
     }
+
+    /// <summary>Lets the loop run once more: it re-reads the config and polls.</summary>
+    public void NextPoll() => _ticks.Release();
 
     protected override TimeSpan PostConnectSettleDelay => TimeSpan.Zero;
 
-    protected override Task PollDelayAsync(TimeSpan delay, CancellationToken ct)
-        => _pollOnce
-            ? Task.Delay(Timeout.InfiniteTimeSpan, ct)
-            : Task.Delay(TimeSpan.FromMilliseconds(20), ct);
+    protected override Task PollDelayAsync(TimeSpan delay, CancellationToken ct) => _ticks.WaitAsync(ct);
 
     protected override IRadioConnection? CreateConnection(CatConfig config)
         => new SerialCatConnection(new ScriptedPort(_radio));
@@ -86,7 +85,7 @@ public sealed class SerialCatPttPathTests
     }
 
     private static async Task<Rig> StartAsync(
-        string probe, bool pollOnce = true, string pttMethod = "CatCommand", params string?[] pttReplies)
+        string probe, string pttMethod = "CatCommand", params string?[] pttReplies)
     {
         var radio = new ScriptedCatRadio { FrequencyReply = probe };
         // The unkey after connect reads the state back once on a 9-digit radio.
@@ -100,7 +99,7 @@ public sealed class SerialCatPttPathTests
             Ptt = new PttConfig(method: pttMethod, leadTimeMs: 0, tailTimeMs: 0),
         });
         var log     = new RigCapturingLogger<CatPollingService>();
-        var service = new ScriptedCatService(radio, state, store, log, new CatEventBus(Guid.NewGuid()), pollOnce);
+        var service = new ScriptedCatService(radio, state, store, log, new CatEventBus(Guid.NewGuid()));
 
         await service.StartAsync(CancellationToken.None);
         await Poll.WaitForEqualAsync(() => state.Status, CatConnectionStatus.Connected);
@@ -116,7 +115,7 @@ public sealed class SerialCatPttPathTests
     [InlineData(Eight,  new string[0])]
     public async Task OnlyTheOwnCommandSetIsEverWritten(string probe, string[] allowed)
     {
-        await using var rig = await StartAsync(probe, pollOnce: false);
+        await using var rig = await StartAsync(probe);
         var keys = probe != Eight;
         if (probe == Nine)   // key, release, key, unkey before close, unkey after the reconnect
             foreach (var reply in new[] { "TX1", "TX0", "TX1", "TX0", "TX0" })
@@ -137,6 +136,7 @@ public sealed class SerialCatPttPathTests
         // A config change reconnects: the old link is closed (unkeyed first) and the new one unkeys.
         var connectLines = ConnectUnkeyLines(rig);
         await rig.Store.SaveAsync(rig.Store.Current with { Cat = rig.Store.Current.Cat! with { BaudRate = 38400 } });
+        rig.Service.NextPoll();
         if (keys)
             await Poll.UntilAsync(() => ConnectUnkeyLines(rig) > connectLines);
         else
@@ -196,7 +196,7 @@ public sealed class SerialCatPttPathTests
     [Fact(DisplayName = "FR-135: T10: CAT switched off while keyed: the release still writes the unkey")]
     public async Task CatDisabledWhileKeyed_ReleaseStillUnkeys()
     {
-        await using var rig = await StartAsync(Nine, pollOnce: true);
+        await using var rig = await StartAsync(Nine);
         rig.Radio.PttReplies.Enqueue("TX1");
         rig.Radio.PttReplies.Enqueue("TX0");
         await rig.Gate.SetPttAsync(true);
@@ -211,11 +211,12 @@ public sealed class SerialCatPttPathTests
     [Fact(DisplayName = "FR-135: CAT switched off while keyed: the poll loop unkeys before it closes the port")]
     public async Task CatDisabledWhileKeyed_LoopUnkeysBeforeClosing()
     {
-        await using var rig = await StartAsync(Eleven, pollOnce: false);
+        await using var rig = await StartAsync(Eleven);
         await rig.Gate.SetPttAsync(true);
         rig.Radio.ClearWritten();
 
         await rig.Store.SaveAsync(rig.Store.Current with { Cat = rig.Store.Current.Cat! with { Enabled = false } });
+        rig.Service.NextPoll();
         await Poll.UntilAsync(() => !rig.Radio.IsOpen);
 
         rig.Radio.PttWritten.Should().Equal("RX;");
@@ -227,11 +228,12 @@ public sealed class SerialCatPttPathTests
     [Fact(DisplayName = "FR-135: a lost link while keyed gets the unkey before the port is closed")]
     public async Task PollFailureWhileKeyed_UnkeysBeforeClosing()
     {
-        await using var rig = await StartAsync(Eleven, pollOnce: false);
+        await using var rig = await StartAsync(Eleven);
         await rig.Gate.SetPttAsync(true);
         rig.Radio.ClearWritten();
 
         rig.Radio.FrequencyReply = null;   // the next poll times out
+        rig.Service.NextPoll();
         await Poll.UntilAsync(() => !rig.Radio.IsOpen);
 
         rig.Radio.PttWritten.Should().Equal("RX;");
@@ -285,7 +287,7 @@ public sealed class SerialCatPttPathTests
         var store = new RigTestConfigStore(new AppConfig() with { Cat = new CatConfig { Enabled = enabled } });
         var service = new ScriptedCatService(
             new ScriptedCatRadio(), new CatState(), store,
-            NullLogger<CatPollingService>.Instance, new CatEventBus(Guid.NewGuid()), pollOnce: true);   // never started
+            NullLogger<CatPollingService>.Instance, new CatEventBus(Guid.NewGuid()));   // never started
         ICatPttGate gate = service;
 
         (await FluentActions.Awaiting(() => gate.SetPttAsync(true)).Should().ThrowAsync<PttRefusedException>())
