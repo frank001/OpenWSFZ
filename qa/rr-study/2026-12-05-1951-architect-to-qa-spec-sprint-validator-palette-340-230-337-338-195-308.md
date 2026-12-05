@@ -327,4 +327,77 @@ colour stays as it is.
 - **A10.4** "Reset to built-in" restores the green map. A palette file that sets `waterfall` keeps whatever it sets.
 - No era, decoder or `native/` effect; the waterfall's intensity scale and the time and frequency axes are unchanged.
 
+## 11. Amendment: the Colours tab redesigned (replaces E6's layout; Captain, 2026-12-05, via QA)
+
+**The Captain, having tried it on the station** (`qa/sprint-ui-engage` `32a7fbb3`): *"this is not manageable by a
+human. there needs to be some select boxes with the color palletes and buttons to manage them. the color bars need to
+be simplified, smaller and with a rgb inputbox etc."* Shown QA's sketch (`D:\Projects\claude\_qa-scratch\palette\
+mockup.png`, built from the real token list by `mockup.js`), he said: *"yes, go with this now. we'll see where we can
+improve after."* **The sketch is the layout.** The palette files, the API and the colour syntax (E1-E4) do not change.
+
+**A11.1 Layout, as drawn.**
+- **Left:**
+  - a list box of palettes, marking the one in use as "(in use)";
+  - under it, the buttons **Use, Copy, Rename, Delete, Reset to built-in**;
+  - short help text: the picker and R G B (0-255); A is opacity (0-1) and is shown only where used; the
+    `?palette=default` tip;
+  - the contrast warnings at the bottom.
+- **Right top:** the waterfall as one gradient bar (quiet to strong) and its five stops.
+- **Right below:** a drop-down **Show group** listing each group with its count. Only that group's colours are shown.
+- **Each colour row:** a small swatch that opens the native colour picker, the label, and R G B boxes. An A box
+  appears only where the colour has alpha. Two colours per row.
+- **Footer:** **Undo changes** and **Save**.
+- **The whole tab fits on one screen at the 1280 px layout.**
+
+**A11.2 Selecting is not using.**
+- Clicking a palette in the list **selects it for editing**. It does not change the palette in use; **Use** does.
+- **Preview** shows the palette being edited, with any unsaved changes, on the Settings page and on the main page
+  behind it, **while the Colours tab is open**. Leaving the tab or closing Settings restores the palette in use.
+- **Save** writes the selected palette's file and **does not change which palette is in use**. If the selected one is
+  in use, the saved colours stay live.
+
+**A11.3 Copy, Rename, Delete, Reset.**
+- **Copy** asks for a name (proposed: "<name> copy"), creates the copy and **selects it, without using it** (a change
+  from today, where the copy also became active).
+- **Rename** and **Delete** are disabled on Default.
+- **Reset to built-in** is enabled only on Default and asks for confirmation.
+- **Delete** asks for confirmation. Deleting the palette in use makes Default the one in use (E4, unchanged).
+
+**A11.4 Unsaved changes are never dropped silently.**
+- With unsaved edits, selecting another palette, Use, Copy, Rename, Delete, Reset, leaving the tab or closing Settings
+  asks: **Save / Discard / Cancel**.
+- Changing **Show group** keeps the edits (it only filters the view).
+- **Undo changes** returns the selected palette to its last saved state.
+- The existing Settings dirty-guard (FR-040/041) counts unsaved palette edits.
+
+**A11.5 Typed values.**
+- R, G and B are whole numbers from 0 to 255; A is a number from 0 to 1 with at most 2 decimals.
+- An empty, non-numeric or out-of-range box gets a red border and a short reason. The value is **not clamped** and
+  not applied to the preview, and **Save is disabled** while any box is invalid.
+- The picker writes the three boxes. Typing in the boxes updates the swatch.
+- **Storage format:** an opaque colour is saved as `#rrggbb`; a colour with alpha as `rgba(r, g, b, a)`.
+
+**A11.6 The tab bar is one row.**
+- Labels are the shortest clear words: "External" for "External Programs"; the others stay as they are if they fit.
+- When the window is still too narrow, the tab bar **scrolls sideways** rather than wrapping.
+
+**A11.7 Phone layout (#309): stacked, in this order.**
+1. The palette list as a **select box**, with the buttons in two rows.
+2. The waterfall bar and its five stops.
+3. Show group.
+4. The colours, **one per row**.
+5. The warnings.
+6. Undo and Save.
+
+**Tests added (unit, JS):**
+- **T17:** selecting a palette does not change which one is in use; Use does; Save does not.
+- **T18:** Copy selects the copy and leaves the one in use unchanged.
+- **T19:** with unsaved edits, each action in A11.4 asks; Cancel keeps everything; Discard drops; Save writes. A
+  group change keeps the edits.
+- **T20:** typed values 256, -1, 1.5 (in R), empty, `abc`, and A of 1.01: invalid, not applied, Save disabled.
+  Valid values update the swatch and the preview.
+- **T21:** storage format: opaque → `#rrggbb`, alpha → `rgba()`.
+- **The screenshot check of §10 is unaffected** (it compares the pages, not the Colours tab). QA adds one screenshot of
+  the new tab at each layout for the review. It is reviewed, not compared.
+
 *Architect. Docs only; `src/`/`native/` diff empty.*
