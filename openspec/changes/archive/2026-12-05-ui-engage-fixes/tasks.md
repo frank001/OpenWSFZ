@@ -25,4 +25,4 @@ addresses only; test names start with the FR number where there is one.
 
 - [x] 5.1 `REQUIREMENTS.md` FR-141 to FR-143, history row 1.96; `VERSION` 1.10.
 - [x] 5.2 Full unfiltered suite (T16), web tests, `openspec validate --all --strict`, version, traceability and test-delay checks.
-- [ ] 5.3 QA: HK-039 review, NFR-021/NFR-019 greps, `pre_merge_check` in a new worktree.
+- [x] 5.3 QA: HK-039 review, NFR-021/NFR-019 greps, `pre_merge_check` in a new worktree.

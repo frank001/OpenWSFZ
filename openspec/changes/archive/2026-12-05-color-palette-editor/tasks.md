@@ -22,4 +22,4 @@ FR number.
 
 - [x] 4.1 `REQUIREMENTS.md` FR-144 to FR-146; user documentation for the palette files.
 - [x] 4.2 Full unfiltered suite, web tests, `openspec validate --all --strict`, version and traceability checks. No local ASan/UBSan/fuzz.
-- [ ] 4.3 QA: screenshot comparison, HK-039 review, `pre_merge_check` in a new worktree.
+- [x] 4.3 QA: screenshot comparison, HK-039 review, `pre_merge_check` in a new worktree.

@@ -1,0 +1,144 @@
+{
+ "decoders": {
+  "OpenWSFZ": {
+   "alltxt_lines": 544,
+   "alltxt_other_lines": 447,
+   "parts": {
+    "S3c-E50": {
+     "L": -2.0,
+     "X": 32,
+     "cycles_total": 4,
+     "cycles_with_decode": 4,
+     "descriptive": true,
+     "descriptive_reason": "cycle-clustered, effective n ~ cycles",
+     "k_star": 4,
+     "n": 32,
+     "pass": true,
+     "r_ref": 0.28165331009809136,
+     "rate": 1.0
+    },
+    "S3c-E90": {
+     "L": -1.75,
+     "X": 32,
+     "cycles_total": 4,
+     "cycles_with_decode": 4,
+     "descriptive": false,
+     "descriptive_reason": "",
+     "k_star": 24,
+     "n": 32,
+     "pass": true,
+     "r_ref": 0.8928208002353198,
+     "rate": 1.0
+    },
+    "S3c-L50": {
+     "L": 3.0,
+     "X": 1,
+     "cycles_total": 4,
+     "cycles_with_decode": 1,
+     "descriptive": true,
+     "descriptive_reason": "k* = 0",
+     "k_star": 0,
+     "n": 32,
+     "pass": true,
+     "r_ref": 0.0,
+     "rate": 0.03125
+    },
+    "S3c-L90": {
+     "L": 2.75,
+     "X": 32,
+     "cycles_total": 4,
+     "cycles_with_decode": 4,
+     "descriptive": false,
+     "descriptive_reason": "",
+     "k_star": 24,
+     "n": 32,
+     "pass": true,
+     "r_ref": 0.8928208002353198,
+     "rate": 1.0
+    }
+   },
+   "planted_slots_with_decode_pass": 8,
+   "wrong_cycle_decodes": 0
+  },
+  "WSJT-X": {
+   "alltxt_lines": 562,
+   "alltxt_other_lines": 466,
+   "parts": {
+    "S3c-E50": {
+     "L": -2.0,
+     "X": 32,
+     "cycles_total": 4,
+     "cycles_with_decode": 4,
+     "descriptive": false,
+     "descriptive_reason": "",
+     "k_star": 22,
+     "n": 32,
+     "pass": true,
+     "r_ref": 0.8425573603233156,
+     "rate": 1.0
+    },
+    "S3c-E90": {
+     "L": -1.75,
+     "X": 32,
+     "cycles_total": 4,
+     "cycles_with_decode": 4,
+     "descriptive": false,
+     "descriptive_reason": "",
+     "k_star": 24,
+     "n": 32,
+     "pass": true,
+     "r_ref": 0.8928208002353198,
+     "rate": 1.0
+    },
+    "S3c-L50": {
+     "L": 3.0,
+     "X": 0,
+     "cycles_total": 4,
+     "cycles_with_decode": 0,
+     "descriptive": true,
+     "descriptive_reason": "k* = 0",
+     "k_star": 0,
+     "n": 32,
+     "pass": true,
+     "r_ref": 0.0,
+     "rate": 0.0
+    },
+    "S3c-L90": {
+     "L": 2.75,
+     "X": 32,
+     "cycles_total": 4,
+     "cycles_with_decode": 4,
+     "descriptive": false,
+     "descriptive_reason": "",
+     "k_star": 24,
+     "n": 32,
+     "pass": true,
+     "r_ref": 0.8928208002353198,
+     "rate": 1.0
+    }
+   },
+   "planted_slots_with_decode_pass": 8,
+   "wrong_cycle_decodes": 0
+  }
+ },
+ "guard_pass": true,
+ "meta": {
+  "build_sha": "ef214bd5a8d83f6b6f9d768040e8d5c850f00c40",
+  "dll_sha256_prefix": "379cd1f66419f424",
+  "scenario_sha256": "dc3a3fe87de0f227bf51e952cd085888ef3c873cc2a912f345c909a0af9604aa",
+  "subtraction_enabled": "unknown"
+ },
+ "points": {
+  "S3c-E50": -2.0,
+  "S3c-E90": -1.75,
+  "S3c-L50": 3.0,
+  "S3c-L90": 2.75
+ },
+ "rows": {
+  "S3c-OWSFZ (guard)": "PASS",
+  "S3c-WSJT-X (validity)": "PASS"
+ },
+ "scenario": "S3c",
+ "state": "VALID",
+ "validity_pass": true
+}
