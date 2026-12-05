@@ -104,6 +104,11 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
     private readonly PttKeyTracker?   _keyTracker;
     private readonly IServiceProvider? _services;
     private readonly IRigctldLaunchState? _launchState;
+    private readonly IPreviousInstance?   _previous;
+
+    // FR-140: how long a live switch away from RigCtld waits for the daemon's own child to go.
+    private static readonly TimeSpan ChildGoneStep  = TimeSpan.FromMilliseconds(100);
+    private const int                ChildGoneSteps = 50;   // 5 s
 
     public CatPollingService(
         CatState                    catState,
@@ -114,8 +119,10 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
         RigState?                   rigState    = null,
         PttKeyTracker?              keyTracker  = null,
         IServiceProvider?           services    = null,
-        IRigctldLaunchState?        launchState = null)
+        IRigctldLaunchState?        launchState = null,
+        IPreviousInstance?          previous    = null)
     {
+        _previous      = previous;
         _catState      = catState;
         _configStore   = configStore;
         _catEventBus   = catEventBus;
@@ -125,20 +132,20 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
         _keyTracker    = keyTracker;
         _services      = services;
         _launchState   = launchState;
-        if (launchState is not null) launchState.ChildRestarted += OnChildRestarted;
+        if (launchState is not null) launchState.ChildListening += OnChildListening;
     }
 
     /// <summary>
-    /// The supervised rigctld was restarted and listens again: ask the poll loop to reconnect, exactly
+    /// The supervised rigctld was started and listens: ask the poll loop to reconnect, exactly
     /// as POST /api/v1/cat/retry does. Only for an enabled RigCtld transport. A healthy link is not
     /// touched: the request is consumed only by the suspended state, and a successful connect clears it.
     /// </summary>
-    private void OnChildRestarted()
+    private void OnChildListening()
     {
         var cat = _configStore.Current.Cat;
         if (cat is { Enabled: true } && string.Equals(cat.RigModel, "RigCtld", StringComparison.Ordinal))
         {
-            _logger.LogInformation("CAT: rigctld was restarted by the daemon — reconnecting.");
+            _logger.LogInformation("CAT: the daemon's rigctld is listening.");
             _retryRequested = true;
         }
     }
@@ -478,6 +485,9 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
         bool              suspendedAfterFailure = false;
         // FR-136: "connected" is said only once the radio has answered a frequency read.
         bool              announceConnected     = false;
+        // FR-140: a reconnect caused by a config change may have to wait for the old rigctld child.
+        bool              configChanged         = false;
+        bool              previousGone          = _previous is null;
 
         try
         {
@@ -494,6 +504,7 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
                     _logger.LogInformation(
                         "CAT config changed — reconnecting with new parameters.");
                     suspendedAfterFailure = false;   // operator changed config — allow retry
+                    configChanged         = true;
                     if (connection is not null)
                     {
                         _activeConnection = null;
@@ -575,6 +586,19 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
 
                     _catState.Update(null, CatConnectionStatus.Connecting);
                     EmitIfChanged(null, CatConnectionStatus.Connecting);
+
+                    // FR-140: not before the instance this one replaces has exited, and not while
+                    // the daemon's own rigctld child may still hold the serial port.
+                    if (!previousGone)
+                    {
+                        await _previous!.WaitForExitAsync(ct).ConfigureAwait(false);
+                        previousGone = true;
+                    }
+                    if (configChanged)
+                    {
+                        configChanged = false;
+                        await WaitForChildToGoAsync(config, ct).ConfigureAwait(false);
+                    }
 
                     try
                     {
@@ -730,6 +754,23 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    /// <summary>The wait between two looks at the rigctld child; a test seam.</summary>
+    protected virtual Task ChildGoneDelayAsync(TimeSpan delay, CancellationToken ct) => Task.Delay(delay, ct);
+
+    /// <summary>
+    /// A live switch away from <c>RigCtld</c> (FR-140): the child holds the radio's serial port until
+    /// the supervisor has stopped it, so wait for that, at most 5 s. Still held then, the open fails
+    /// and the page says the port is in use.
+    /// </summary>
+    private async Task WaitForChildToGoAsync(CatConfig config, CancellationToken ct)
+    {
+        if (_launchState is null || string.Equals(config.RigModel, "RigCtld", StringComparison.Ordinal))
+            return;
+
+        for (var i = 0; i < ChildGoneSteps && _launchState.State is "Starting" or "Running" or "Restarting"; i++)
+            await ChildGoneDelayAsync(ChildGoneStep, ct).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Creates the <see cref="IRadioConnection"/> for the given <paramref name="config"/>.

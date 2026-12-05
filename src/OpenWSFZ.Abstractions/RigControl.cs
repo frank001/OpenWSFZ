@@ -305,11 +305,11 @@ public interface IRigctldLaunchState
     int RestartCount { get; }
 
     /// <summary>
-    /// Raised when the child has been started AGAIN (after a crash or a launch-field change) and
-    /// its port is listening: the CAT link, which died with the old child, may reconnect. Never
-    /// raised for the first start of the daemon's life.
+    /// Raised every time the supervisor's own child has been started, the first time included, once
+    /// its port is listening (FR-140): a CAT link that was suspended may reconnect; a healthy one is
+    /// left alone. Not raised for a child that never listens.
     /// </summary>
-    event Action? ChildRestarted;
+    event Action? ChildListening;
 }
 
 /// <summary>Thrown when a key-down is refused (FR-116, FR-134, FR-135, FR-139). A release is never refused.</summary>

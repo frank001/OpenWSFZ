@@ -621,6 +621,10 @@ var app = WebApp.Create(
         services.AddSingleton<IRigState>(sp => sp.GetRequiredService<RigState>());
         services.AddSingleton<PttKeyTracker>();
         services.AddSingleton<IPttKeyState>(sp => sp.GetRequiredService<PttKeyTracker>());
+        // FR-140: after a restart, the supervisor and CAT wait for the replaced instance to exit.
+        services.AddSingleton<IPreviousInstance>(sp => new OpenWSFZ.Daemon.PreviousInstanceGate(
+            options.RelaunchedFromPid,
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger<OpenWSFZ.Daemon.PreviousInstanceGate>()));
         services.AddSingleton<IRigctldProcessStarter, RigctldProcessStarter>();
         services.AddSingleton<RigctldSupervisor>();
         services.AddSingleton<IRigctldLaunchState>(sp => sp.GetRequiredService<RigctldSupervisor>());

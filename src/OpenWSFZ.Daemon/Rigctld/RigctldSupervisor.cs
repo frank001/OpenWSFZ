@@ -43,6 +43,7 @@ public sealed class RigctldSupervisor : IHostedService, IAsyncDisposable, IRigct
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly Func<string, bool>       _fileExists;
     private readonly Func<string, int, bool>  _isPortListening;
+    private readonly IPreviousInstance?       _previous;
 
     private CancellationTokenSource? _cts;
     private Task?                    _loop;
@@ -64,8 +65,10 @@ public sealed class RigctldSupervisor : IHostedService, IAsyncDisposable, IRigct
         TimeProvider?                time            = null,
         Func<TimeSpan, CancellationToken, Task>? delay = null,
         Func<string, bool>?          fileExists      = null,
-        Func<string, int, bool>?     isPortListening = null)
+        Func<string, int, bool>?     isPortListening = null,
+        IPreviousInstance?           previous        = null)
     {
+        _previous        = previous;
         _configStore     = configStore;
         _starter         = starter;
         _logger          = logger;
@@ -83,11 +86,9 @@ public sealed class RigctldSupervisor : IHostedService, IAsyncDisposable, IRigct
     public int RestartCount => Volatile.Read(ref _restartCount);
 
     /// <inheritdoc/>
-    public event Action? ChildRestarted;
+    public event Action? ChildListening;
 
-    private bool _everStarted;
-
-    /// <summary>Longest wait for a restarted child to listen before the event is given up on.</summary>
+    /// <summary>Longest wait for a started child to listen before the event is given up on.</summary>
     private const int ListenWaitPolls = 50;
 
     private async Task RaiseWhenListeningAsync(string host, int port, CancellationToken ct)
@@ -98,7 +99,7 @@ public sealed class RigctldSupervisor : IHostedService, IAsyncDisposable, IRigct
             {
                 if (_isPortListening(host, port))
                 {
-                    ChildRestarted?.Invoke();
+                    ChildListening?.Invoke();
                     return;
                 }
                 await _delay(PollInterval, ct).ConfigureAwait(false);
@@ -107,7 +108,7 @@ public sealed class RigctldSupervisor : IHostedService, IAsyncDisposable, IRigct
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            _logger.LogDebug("rigctld restart notification failed: {Message}", ex.Message);
+            _logger.LogDebug("rigctld listening notification failed: {Message}", ex.Message);
         }
     }
 
@@ -155,6 +156,11 @@ public sealed class RigctldSupervisor : IHostedService, IAsyncDisposable, IRigct
 
         try
         {
+            // FR-140: after a restart the old instance's child still listens until that instance is
+            // gone; probing before then reads it as someone else's rigctld.
+            if (_previous is not null)
+                await _previous.WaitForExitAsync(ct).ConfigureAwait(false);
+
             while (!ct.IsCancellationRequested)
             {
                 var cat  = _configStore.Current.Cat ?? new CatConfig();
@@ -249,11 +255,9 @@ public sealed class RigctldSupervisor : IHostedService, IAsyncDisposable, IRigct
                             runningCat  = cat;
                             startedAt   = _time.GetUtcNow();
                             _state = "Running";
-                            // A start after the first one: tell the CAT link, which died with the
-                            // old child, once the new child listens. The first start never does.
-                            if (_everStarted)
-                                _ = RaiseWhenListeningAsync(cat.RigctldHost, cat.RigctldPort, ct);
-                            _everStarted = true;
+                            // FR-140: every start, the first included, tells the CAT link once the
+                            // child listens, so a link that failed before then reconnects by itself.
+                            _ = RaiseWhenListeningAsync(cat.RigctldHost, cat.RigctldPort, ct);
                             _logger.LogInformation("rigctld started (model {Model}, port {Port}).",
                                 cat.RigctldLaunch.ModelNumber, cat.RigctldPort);
                             continue;

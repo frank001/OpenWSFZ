@@ -153,8 +153,8 @@ public sealed class RigControlTests
 
     // ── Recovery after a rigctld restart (W3) ────────────────────────────────
 
-    [Fact(DisplayName = "FR-111: after the supervisor restarts rigctld the CAT link reconnects by itself, with no manual retry")]
-    public async Task ChildRestarted_SuspendedLink_ReconnectsWithoutManualRetry()
+    [Fact(DisplayName = "FR-140: T28: a suspended CAT link reconnects by itself when the daemon's rigctld is listening, with no manual retry")]
+    public async Task ChildListening_SuspendedLink_ReconnectsWithoutManualRetry()
     {
         var launch = new StubLaunchState();
         await using var h = await RigHarness.StartAsync(launch: launch);
@@ -171,8 +171,8 @@ public sealed class RigControlTests
         await Poll.UntilAsync(() => second.CommandCount > 0, timeoutMessage: () => "no traffic on the new rigctld");
     }
 
-    [Fact(DisplayName = "FR-111: a restart event on a healthy link does not reset it")]
-    public async Task ChildRestarted_HealthyLink_NotReset()
+    [Fact(DisplayName = "FR-140: T28: the listening event on a healthy link does not reset it")]
+    public async Task ChildListening_HealthyLink_NotReset()
     {
         var launch = new StubLaunchState();
         await using var h = await RigHarness.StartAsync(launch: launch);
