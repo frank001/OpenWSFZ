@@ -5,9 +5,21 @@
 ## 1. Idle TX message lines follow the palette
 
 `web/css/app.css` `.tx-msg-muted .tx-msg-text { opacity: 0.4; }` is a fixed transparency, so a light palette cannot
-make those lines readable. Replace it with a colour token `--color-tx-idle-text` (group "Transmit", a short label),
-**default `rgba(230, 237, 243, 0.4)`**, so Default looks as it does today, the muted-and-active line included. Add it
-to the token list; the T15 stray-literal test still applies.
+make those lines readable. Replace it with a colour token `--color-tx-idle-text` (group "Transmit", a short label).
+
+**The default is derived, not fixed** (Architect's objection, accepted):
+`color-mix(in srgb, var(--color-text) 40%, transparent)`, so it follows each palette's text colour unless the palette
+sets the token. Default looks as it does today, the muted-and-active line included (say how you handled that one).
+
+**A trap in that:** `color-mix(...)` is not one of the accepted palette value forms (E1). So the store, the API and the
+editor must not treat the derived default as a stored value: Copy and Save SHALL NOT write it (it would be refused or
+ignored with a Warning on the next read), the editor shows the **computed** colour in its R G B A boxes without
+marking them invalid or making the tab dirty, and the token is stored only when the operator changes it. Contrast and
+preview code must cope with it. Add a test for each: Copy of Default, Save with the token untouched, and the editor's
+boxes.
+
+**Its own commit**, after the others. QA runs a screenshot check on it: identical outside the muted TX lines;
+differences inside them are listed and looked at.
 
 ## 2. Shipped files (replaces the hashes in `2026-12-05-shipped-palettes.md`)
 
