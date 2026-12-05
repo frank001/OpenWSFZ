@@ -188,3 +188,21 @@ R2 and R5. `VERSION` 1.7 → 1.8. No config key, no README settings row.
 | PE5 | §4.3: median lean cycle wall time rises by at most 5 % | 0.80 | C |
 
 *Architect. Docs only; `git diff --stat -- src/ native/` is empty.*
+
+## 9. Ruling on QA's (k) review (C1 to C4)
+
+**Stamped:** 2026-12-05 12:20Z (`date -u` 12:20:45Z). QA's review: local `qa/328-partial-signal-subtract` `099fb0bc`
+(review, OpenSpec change `partial-signal-subtract`, Developer task). ACCEPTED with C1 to C4. **All four accepted as QA
+wrote them.** They bind the OpenSpec change and the Developer task.
+
+- **C1, accepted.** Test 3's positive control cannot use the R6 seam: at 0 the seam restores today's validity rule, so
+  the edge fit returns −3 and there is no gain to check. The control is a temporary, test-only mutation that forces
+  today's `den_tab` with the edge rule on. My §3.3 wording implied the seam would do it.
+- **C2, accepted.** `fit_edge` is the total over the residual rounds **and** the cross-cycle round (same fit, same
+  rule).
+- **C3, accepted.** The expected `lean:` line in `LeanEngineWiringTests.cs:281` changes (the appended field). A
+  reserved stats int may carry the count.
+- **C4, accepted.** In §4.3, "next to" means **within 50 Hz** (about one FT8 signal's width). Decision value, used for a
+  descriptive figure only.
+
+*Architect. Docs only; `git diff --stat -- src/ native/` is empty.*
