@@ -5,7 +5,8 @@ FR number.
 
 - [ ] 1.1 Tests T13, T15.
 - [ ] 1.2 Tokens by role with groups and labels; `spectrum.js` and `waterfallHistory.js` read them.
-- [ ] 1.3 Hand back this commit's SHA: QA compares screenshots against `0497775f` before it is accepted.
+- [ ] 1.3 Hand back this commit's SHA: QA compares screenshots against its **parent** (the colours must be identical; T13a: the table equals today's).
+- [ ] 1.4 **A separate commit on top** changes only the five built-in waterfall stops (spec §10; T13b). Name any element other than the waterfall canvas that draws from the same table, so QA can mask it. Hand back this SHA too.
 
 ## 2. Palette files and API (FR-144; E1 to E4, K3)
 
