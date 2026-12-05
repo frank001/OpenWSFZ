@@ -59,10 +59,10 @@
   --color-wf-cursor-tx:               rgba(240, 60, 60, 0.8);
   --color-wf-cursor-both:             rgba(255, 220, 0, 0.8);
   --wf-stop-0:                        #000000;
-  --wf-stop-1:                        #0000ff;
-  --wf-stop-2:                        #00ffff;
-  --wf-stop-3:                        #ffff00;
-  --wf-stop-4:                        #ffffff;
+  --wf-stop-1:                        #00461e;
+  --wf-stop-2:                        #009646;
+  --wf-stop-3:                        #50e650;
+  --wf-stop-4:                        #e6ffe6;
   --radius:                    6px;
   --font-mono:                 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
 }

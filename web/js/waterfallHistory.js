@@ -63,13 +63,13 @@ const STOP_CYAN      = 128;
 const STOP_YELLOW    = 192;
 const MAX_INTENSITY  = 255;
 
-/** The five colours of the map, at 0, 64, 128, 192 and 255: black, blue, cyan, yellow, white. */
+/** The five colours of the map, at 0, 64, 128, 192 and 255: black through green to a pale green. */
 export const DEFAULT_STOPS = Object.freeze([
-  Object.freeze([0, 0, 0]),
-  Object.freeze([0, 0, MAX_INTENSITY]),
-  Object.freeze([0, MAX_INTENSITY, MAX_INTENSITY]),
-  Object.freeze([MAX_INTENSITY, MAX_INTENSITY, 0]),
-  Object.freeze([MAX_INTENSITY, MAX_INTENSITY, MAX_INTENSITY]),
+  Object.freeze([0, 0, 0]),         // #000000
+  Object.freeze([0, 70, 30]),       // #00461e
+  Object.freeze([0, 150, 70]),      // #009646
+  Object.freeze([80, 230, 80]),     // #50e650
+  Object.freeze([230, 255, 230]),   // #e6ffe6
 ]);
 
 /**

@@ -22,10 +22,26 @@ function oldColormap(v) {
   return [255, 255, Math.round(((v - 192) / (255 - 192)) * 255)];
 }
 
-test('FR-146: T13: the table built from the default stops equals the old colour map, entry for entry', () => {
+/** The five stops before spec section 10: black, blue, cyan, yellow, white. */
+const OLD_STOPS = [[0, 0, 0], [0, 0, 255], [0, 255, 255], [255, 255, 0], [255, 255, 255]];
+
+test('FR-146: T13a: from the earlier stops the table equals the earlier colour map: the interpolation is unchanged', () => {
+  const lut = createColormapLut(OLD_STOPS);
+  for (let v = 0; v < 256; v++) assert.deepEqual([...lut.slice(v * 3, v * 3 + 3)], oldColormap(v), `entry ${v}`);
+});
+
+test('FR-146: T13b: the built-in map is the green one, exact at 0/64/128/192/255 and straight lines between', () => {
+  const green = [[0, 0, 0], [0, 70, 30], [0, 150, 70], [80, 230, 80], [230, 255, 230]];
+  const places = [0, 64, 128, 192, 255];
+  // The same table from the script's fallback and from the tokens in app.css.
   for (const lut of [createColormapLut(), createColormapLut(readWaterfallStops((name) => defaults[name]))]) {
-    for (let v = 0; v < 256; v++) {
-      assert.deepEqual([...lut.slice(v * 3, v * 3 + 3)], oldColormap(v), `entry ${v}`);
+    const entry = (v) => [...lut.slice(v * 3, v * 3 + 3)];
+    places.forEach((v, i) => assert.deepEqual(entry(v), green[i], `entry ${v}`));
+    for (let s = 0; s < 4; s++) {
+      for (let v = places[s]; v <= places[s + 1]; v++) {
+        const t = (v - places[s]) / (places[s + 1] - places[s]);
+        assert.deepEqual(entry(v), green[s].map((c, i) => Math.round(c + (green[s + 1][i] - c) * t)), `entry ${v}`);
+      }
     }
   }
 });
