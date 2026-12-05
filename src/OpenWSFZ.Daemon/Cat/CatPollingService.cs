@@ -33,7 +33,7 @@ namespace OpenWSFZ.Daemon.Cat;
 /// </para>
 ///
 /// <para>
-/// Also implements <see cref="ICatPttGate"/> (FR-056): <see cref="ICatPttGate.SetPttAsync"/>
+/// Also implements <see cref="ICatPttGate"/> (FR-056, FR-135): <see cref="ICatPttGate.SetPttAsync"/>
 /// sends a PTT-set command on the currently active connection, serialised through the
 /// same <see cref="_connectionLock"/> gate the poll loop and <see cref="SetDialFrequencyAsync"/>
 /// already use, so poll reads, tune commands, and PTT commands can never interleave bytes
@@ -47,28 +47,10 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
 
     /// <summary>
-    /// Time to pause after a successful <see cref="IRadioConnection.ConnectAsync"/>
-    /// before issuing the first <see cref="IRadioConnection.GetDialFrequencyMhzAsync"/>
-    /// poll.
-    ///
-    /// <para>
-    /// Rationale: the probe command sent during <c>ConnectAsync</c> is <c>FA;\r</c>.
-    /// The radio answers <c>FA&lt;hz&gt;;</c> (consumed by <c>ReadTo(";")</c>), but
-    /// some Kenwood and Yaesu firmware then process the <c>\r</c> separately and emit
-    /// a trailing acknowledgement byte (<c>;</c> or <c>?;</c>) a few milliseconds
-    /// later.  If the very first poll's <c>DiscardInBuffer()</c> executes before that
-    /// byte has reached the OS receive buffer, it escapes the flush.  <c>ReadTo(";")</c>
-    /// then reads it immediately and returns <c>raw=''</c>, which fails the <c>FA</c>
-    /// prefix check and raises a spurious "connection lost" event — permanently
-    /// suspending polling until a config change.
-    /// </para>
-    ///
-    /// <para>
-    /// Waiting here gives the trailing byte time to land in the OS buffer so that the
-    /// first poll's <c>DiscardInBuffer()</c> can flush it before the exchange begins.
-    /// 150 ms is sufficient for any realistic radio response time over a USB-Serial
-    /// adapter at common baud rates (4 800 – 57 600).
-    /// </para>
+    /// Settle after open: the pause between a successful <see cref="IRadioConnection.ConnectAsync"/>
+    /// and the first <see cref="IRadioConnection.GetDialFrequencyMhzAsync"/> poll, so that anything
+    /// the radio or adapter still sends after the connect probe has arrived before the first poll
+    /// discards the input buffer.
     ///
     /// <para>
     /// Override to <see cref="TimeSpan.Zero"/> in test subclasses to eliminate
@@ -113,6 +95,8 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
     private double?             _lastBroadcastFreq;
     private CatConnectionStatus _lastBroadcastStatus;
     private RigStatusFields?    _lastBroadcastRig;
+    private string?             _lastBroadcastReason;
+    private string?             _lastBroadcastNote;
 
     // Rig control (issue #252). All optional so existing callers and tests construct the service
     // exactly as before; with none of them supplied the service behaves as the build before.
@@ -120,6 +104,11 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
     private readonly PttKeyTracker?   _keyTracker;
     private readonly IServiceProvider? _services;
     private readonly IRigctldLaunchState? _launchState;
+    private readonly IPreviousInstance?   _previous;
+
+    // FR-140: how long a live switch away from RigCtld waits for the daemon's own child to go.
+    private static readonly TimeSpan ChildGoneStep  = TimeSpan.FromMilliseconds(100);
+    private const int                ChildGoneSteps = 50;   // 5 s
 
     public CatPollingService(
         CatState                    catState,
@@ -130,8 +119,10 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
         RigState?                   rigState    = null,
         PttKeyTracker?              keyTracker  = null,
         IServiceProvider?           services    = null,
-        IRigctldLaunchState?        launchState = null)
+        IRigctldLaunchState?        launchState = null,
+        IPreviousInstance?          previous    = null)
     {
+        _previous      = previous;
         _catState      = catState;
         _configStore   = configStore;
         _catEventBus   = catEventBus;
@@ -141,20 +132,20 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
         _keyTracker    = keyTracker;
         _services      = services;
         _launchState   = launchState;
-        if (launchState is not null) launchState.ChildRestarted += OnChildRestarted;
+        if (launchState is not null) launchState.ChildListening += OnChildListening;
     }
 
     /// <summary>
-    /// The supervised rigctld was restarted and listens again: ask the poll loop to reconnect, exactly
+    /// The supervised rigctld was started and listens: ask the poll loop to reconnect, exactly
     /// as POST /api/v1/cat/retry does. Only for an enabled RigCtld transport. A healthy link is not
     /// touched: the request is consumed only by the suspended state, and a successful connect clears it.
     /// </summary>
-    private void OnChildRestarted()
+    private void OnChildListening()
     {
         var cat = _configStore.Current.Cat;
         if (cat is { Enabled: true } && string.Equals(cat.RigModel, "RigCtld", StringComparison.Ordinal))
         {
-            _logger.LogInformation("CAT: rigctld was restarted by the daemon — reconnecting.");
+            _logger.LogInformation("CAT: the daemon's rigctld is listening.");
             _retryRequested = true;
         }
     }
@@ -271,7 +262,7 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
             // published (F-006 Root C).
             _catState.Update(frequencyMHz, _catState.Status);
             _lastBroadcastFreq = frequencyMHz;
-            _catEventBus.Publish(_catState.Status, frequencyMHz, CurrentRigFields());
+            Publish(_catState.Status, frequencyMHz, CurrentRigFields());
         }
         finally
         {
@@ -281,24 +272,32 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
 
     // ── ICatPttGate ───────────────────────────────────────────────────────────
 
+    /// <summary>How long a best-effort unkey (after a failed key, or before closing a keyed link) may take.</summary>
+    private static readonly TimeSpan BestEffortUnkeyTimeout = TimeSpan.FromSeconds(2);
+
+    // The connection a key was sent on and not yet released; null when nothing is keyed through
+    // this gate. Read and written under _connectionLock.
+    private IRadioConnection? _keyedOn;
+
     /// <inheritdoc/>
     /// <remarks>
     /// Acquires the same <see cref="_connectionLock"/> gate the poll loop and
     /// <see cref="SetDialFrequencyAsync"/> use, so a PTT command can never interleave
-    /// bytes on the wire with an in-flight poll read or tune command (FR-056,
-    /// design.md Decision 1). Throws before ever touching the lock when CAT is
-    /// disabled or no connection has ever been established, so a misconfigured
-    /// CAT-command PTT controller fails fast rather than silently doing nothing.
+    /// bytes on the wire with an in-flight poll read or tune command (FR-056).
+    /// A key request is refused with <see cref="PttRefusedException"/> when CAT is disabled or not
+    /// connected. A release is never refused (FR-135): it is written whenever a connection exists,
+    /// whatever the setting says, and only a failed write throws.
     /// </remarks>
-    public async Task SetPttAsync(bool transmitting, CancellationToken cancellationToken = default)
+    public Task SetPttAsync(bool transmitting, CancellationToken cancellationToken = default)
+        => transmitting ? KeyAsync(cancellationToken) : ReleaseAsync();
+
+    private async Task KeyAsync(CancellationToken cancellationToken)
     {
         if (!(_configStore.Current.Cat?.Enabled ?? false))
-            throw new InvalidOperationException(
-                "Cannot key PTT via CAT — CAT is disabled (AppConfig.Cat.Enabled = false).");
+            throw new PttRefusedException("cat-off");
 
-        var conn = _activeConnection
-            ?? throw new InvalidOperationException(
-                "No active rig connection — CAT is not yet connected.");
+        if (_activeConnection is null)
+            throw new PttRefusedException("cat-not-connected");
 
         await _connectionLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -306,23 +305,157 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
             // Re-check after lock acquisition: _activeConnection may have been
             // nulled by the poll loop's error handler between the fast pre-check
             // above and here (TOCTOU guard) — same pattern as SetDialFrequencyAsync.
-            conn = _activeConnection
-                ?? throw new InvalidOperationException(
-                    "No active rig connection — CAT is not yet connected.");
+            var conn = _activeConnection ?? throw new PttRefusedException("cat-not-connected");
 
             _logger.LogInformation(
-                "CAT: dispatching PTT command — transmitting={Transmitting} via {ConnType}.",
-                transmitting, conn.GetType().Name);
+                "CAT: dispatching PTT command — transmitting=True via {ConnType}.", conn.GetType().Name);
 
-            await conn.SetPttAsync(transmitting, cancellationToken).ConfigureAwait(false);
+            // Recorded before the command: anything but a refusal may leave the radio keyed.
+            _keyedOn = conn;
+            PttOutcome? outcome;
+            try
+            {
+                outcome = await SendPttAsync(conn, true, cancellationToken).ConfigureAwait(false);
+            }
+            catch (PttRefusedException)
+            {
+                // A refusal means the connection wrote nothing, or has already written the unkey.
+                _keyedOn = null;
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // Anything else may have keyed the radio (a lost acknowledgement, a cancellation),
+                // and nothing else would unkey: the controller never saw the key succeed.
+                _logger.LogWarning("CAT: the key command failed — {Message}. Sending the unkey.", ex.Message);
+                await TryReleaseAsync(conn, "after the failed key").ConfigureAwait(false);
+                throw;
+            }
+
+            _catState.PttNote = outcome == PttOutcome.SentUnconfirmed ? CatReasons.SentNotConfirmed : null;
+            if (outcome == PttOutcome.Confirmed) _catState.TxAlert = null;
+
+            _logger.LogInformation("CAT: PTT command sent — transmitting=True.");
+        }
+        finally
+        {
+            PublishNoticesIfChanged();
+            _connectionLock.Release();
+        }
+    }
+
+    private async Task ReleaseAsync()
+    {
+        // Never cancellable: this is the unkey.
+        await _connectionLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            var conn = _activeConnection;
+            if (conn is null)
+            {
+                _catState.PttNote = null;
+                _logger.LogWarning(
+                    "CAT: there is no connection, so no unkey command can be sent.");
+                return;
+            }
 
             _logger.LogInformation(
-                "CAT: PTT command sent — transmitting={Transmitting}.", transmitting);
+                "CAT: dispatching PTT command — transmitting=False via {ConnType}.", conn.GetType().Name);
+            await ReleaseOnAsync(conn, CancellationToken.None).ConfigureAwait(false);
+            _logger.LogInformation("CAT: PTT command sent — transmitting=False.");
+        }
+        finally
+        {
+            PublishNoticesIfChanged();
+            _connectionLock.Release();
+        }
+    }
+
+    /// <summary>Unkeys <paramref name="conn"/> and records what it said. Caller holds <see cref="_connectionLock"/>.</summary>
+    private async Task<PttOutcome?> ReleaseOnAsync(IRadioConnection conn, CancellationToken cancellationToken)
+    {
+        _catState.PttNote = null;
+
+        PttOutcome? outcome;
+        try
+        {
+            outcome = await SendPttAsync(conn, false, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            if (ReferenceEquals(_keyedOn, conn)) _catState.TxAlert = CatReasons.StillKeyed;
+            throw;
+        }
+
+        _keyedOn = null;
+        switch (outcome)
+        {
+            case PttOutcome.StillTransmitting:
+                _catState.TxAlert = CatReasons.StillKeyed;
+                break;
+            case PttOutcome.TransmittingByItself:
+                // On the air after our unkey: the operator must see it, whatever keyed it.
+                _catState.TxAlert = CatReasons.TransmittingByItself;
+                break;
+            // null: a connection that reports no outcome returned normally (its own acknowledgement).
+            case null or PttOutcome.Confirmed or PttOutcome.SentUnconfirmed:
+                _catState.TxAlert = null;
+                break;
+        }
+        return outcome;
+    }
+
+    /// <summary>
+    /// A best-effort unkey on its own bounded token. A failure is logged and sets the alert, and
+    /// never replaces the caller's exception. Caller holds <see cref="_connectionLock"/>.
+    /// </summary>
+    private async Task TryReleaseAsync(IRadioConnection conn, string when)
+    {
+        using var timeout = new CancellationTokenSource(BestEffortUnkeyTimeout);
+        try
+        {
+            await ReleaseOnAsync(conn, timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                "CAT: the unkey {When} failed — {Message}. The radio may still be transmitting.", when, ex.Message);
+        }
+    }
+
+    private static async Task<PttOutcome?> SendPttAsync(
+        IRadioConnection conn, bool transmitting, CancellationToken cancellationToken)
+    {
+        if (conn is IPttReportingConnection reporting)
+            return await reporting.SetPttReportedAsync(transmitting, cancellationToken).ConfigureAwait(false);
+
+        await conn.SetPttAsync(transmitting, cancellationToken).ConfigureAwait(false);
+        return null;
+    }
+
+    /// <summary>
+    /// Closes a connection the poll loop is giving up. If it was keyed through this gate, the unkey
+    /// is written first: once the link is closed the controller's own release has nothing to write to.
+    /// </summary>
+    private async Task CloseLinkAsync(IRadioConnection connection)
+    {
+        await _connectionLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            if (ReferenceEquals(_keyedOn, connection))
+            {
+                _logger.LogWarning("CAT: closing the link while the transmitter is keyed — unkeying first.");
+                await TryReleaseAsync(connection, "before closing the link").ConfigureAwait(false);
+                _keyedOn = null;   // this connection is gone either way
+                PublishNoticesIfChanged();
+            }
         }
         finally
         {
             _connectionLock.Release();
         }
+
+        await SafeDisconnectAsync(connection).ConfigureAwait(false);
     }
 
     // ── ICatController ───────────────────────────────────────────────────────
@@ -350,6 +483,11 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
         // loop idles without attempting further connections so the daemon does not
         // hammer an unresponsive radio.
         bool              suspendedAfterFailure = false;
+        // FR-136: "connected" is said only once the radio has answered a frequency read.
+        bool              announceConnected     = false;
+        // FR-140: a reconnect caused by a config change may have to wait for the old rigctld child.
+        bool              configChanged         = false;
+        bool              previousGone          = _previous is null;
 
         try
         {
@@ -366,10 +504,11 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
                     _logger.LogInformation(
                         "CAT config changed — reconnecting with new parameters.");
                     suspendedAfterFailure = false;   // operator changed config — allow retry
+                    configChanged         = true;
                     if (connection is not null)
                     {
                         _activeConnection = null;
-                        await SafeDisconnectAsync(connection).ConfigureAwait(false);
+                        await CloseLinkAsync(connection).ConfigureAwait(false);
                         connection = null;
                     }
                 }
@@ -386,7 +525,7 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
                     if (connection is not null)
                     {
                         _activeConnection = null;
-                        await SafeDisconnectAsync(connection).ConfigureAwait(false);
+                        await CloseLinkAsync(connection).ConfigureAwait(false);
                         connection = null;
                     }
                     suspendedAfterFailure = false;   // entering disabled resets failure state
@@ -448,13 +587,27 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
                     _catState.Update(null, CatConnectionStatus.Connecting);
                     EmitIfChanged(null, CatConnectionStatus.Connecting);
 
+                    // FR-140: not before the instance this one replaces has exited, and not while
+                    // the daemon's own rigctld child may still hold the serial port.
+                    if (!previousGone)
+                    {
+                        await _previous!.WaitForExitAsync(ct).ConfigureAwait(false);
+                        previousGone = true;
+                    }
+                    if (configChanged)
+                    {
+                        configChanged = false;
+                        await WaitForChildToGoAsync(config, ct).ConfigureAwait(false);
+                    }
+
                     try
                     {
                         await connection.ConnectAsync(ct).ConfigureAwait(false);
                         _activeConnection = connection; // expose to SetDialFrequencyAsync
                         _retryRequested   = false;      // a pending reconnect request is now satisfied
+                        announceConnected = true;
                         _logger.LogInformation(
-                            "CAT connected via {RigModel}.", config.RigModel);
+                            "CAT port opened via {RigModel}.", config.RigModel);
 
                         // Settle delay — see PostConnectSettleDelay for full rationale.
                         // Must run inside the connected try-block so that an
@@ -484,20 +637,22 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
                         // configuration problem and are logged at Warning.
                         if (ex is TimeoutException)
                             _logger.LogInformation(
-                                "CAT: no response from radio via {RigModel} — radio may be off " +
-                                "or CAT cable disconnected. Polling suspended; turn on the radio " +
-                                "to reconnect.",
+                                "CAT: no response from radio via {RigModel} — another program may be using " +
+                                "the radio's CAT; otherwise check that the radio is on, the cable and the " +
+                                "baud rate. Polling suspended; Retry to reconnect.",
                                 config.RigModel);
                         else
                             _logger.LogWarning(
                                 "CAT: could not connect via {RigModel} — {Message}. " +
-                                "Polling suspended; check the CAT port settings to retry.",
+                                "Polling suspended; another program may be using the radio's CAT, otherwise " +
+                                "check the CAT port settings.",
                                 config.RigModel, ex.Message);
 
+                        _catState.FailureReason = CatReasons.For(ex, config, connecting: true);
                         _catState.Update(null, CatConnectionStatus.Error);
                         _activeConnection = null;
                         EmitIfChanged(null, CatConnectionStatus.Error);
-                        await SafeDisconnectAsync(connection).ConfigureAwait(false);
+                        await CloseLinkAsync(connection).ConfigureAwait(false);
                         connection            = null;
                         suspendedAfterFailure = true;
                         continue;
@@ -522,6 +677,11 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
                         // _lastBroadcastFreq is updated atomically with respect to
                         // any concurrent SetDialFrequencyAsync (F-006 Root C).
                         EmitIfChanged(freq, CatConnectionStatus.Connected);
+                        if (announceConnected)
+                        {
+                            announceConnected = false;
+                            _logger.LogInformation("CAT connected via {RigModel}.", config.RigModel);
+                        }
                     }
                     finally
                     {
@@ -565,12 +725,14 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
                     // emitted; the message already contains the relevant description.
                     _logger.LogWarning(
                         "CAT: radio connection lost via {RigModel} — {Message}. " +
-                        "Polling suspended; check the radio and CAT cable.",
+                        "Polling suspended; another program may be using the radio's CAT, otherwise check " +
+                        "the radio, the cable and the baud rate.",
                         config.RigModel, ex.Message);
+                    _catState.FailureReason = CatReasons.For(ex, config, connecting: false);
                     _catState.Update(null, CatConnectionStatus.Error);
                     _activeConnection = null;
                     EmitIfChanged(null, CatConnectionStatus.Error);
-                    await SafeDisconnectAsync(connection).ConfigureAwait(false);
+                    await CloseLinkAsync(connection).ConfigureAwait(false);
                     connection            = null;
                     suspendedAfterFailure = true;
                     continue;
@@ -587,11 +749,28 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
         {
             _activeConnection = null;
             if (connection is not null)
-                await SafeDisconnectAsync(connection).ConfigureAwait(false);
+                await CloseLinkAsync(connection).ConfigureAwait(false);
         }
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    /// <summary>The wait between two looks at the rigctld child; a test seam.</summary>
+    protected virtual Task ChildGoneDelayAsync(TimeSpan delay, CancellationToken ct) => Task.Delay(delay, ct);
+
+    /// <summary>
+    /// A live switch away from <c>RigCtld</c> (FR-140): the child holds the radio's serial port until
+    /// the supervisor has stopped it, so wait for that, at most 5 s. Still held then, the open fails
+    /// and the page says the port is in use.
+    /// </summary>
+    private async Task WaitForChildToGoAsync(CatConfig config, CancellationToken ct)
+    {
+        if (_launchState is null || string.Equals(config.RigModel, "RigCtld", StringComparison.Ordinal))
+            return;
+
+        for (var i = 0; i < ChildGoneSteps && _launchState.State is "Starting" or "Running" or "Restarting"; i++)
+            await ChildGoneDelayAsync(ChildGoneStep, ct).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Creates the <see cref="IRadioConnection"/> for the given <paramref name="config"/>.
@@ -602,7 +781,8 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
     {
         try
         {
-            return RigModelFactory.Create(config);
+            // The logger factory goes with it, or the connection's PTT lines never reach the log.
+            return RigModelFactory.Create(config, _loggerFactory);
         }
         catch (ArgumentException ex)
         {
@@ -638,13 +818,30 @@ public partial class CatPollingService : IHostedService, IAsyncDisposable, ICatT
         var freqChanged   = HasFreqChanged(_lastBroadcastFreq, newFreq);
         var statusChanged = _lastBroadcastStatus != newStatus;
 
-        if (!freqChanged && !statusChanged) return;
+        if (!freqChanged && !statusChanged && !NoticesChanged()) return;
 
         _lastBroadcastFreq   = newFreq;
         _lastBroadcastStatus = newStatus;
 
         _lastBroadcastRig    = CurrentRigFields();
-        _catEventBus.Publish(newStatus, newFreq, _lastBroadcastRig);
+        Publish(newStatus, newFreq, _lastBroadcastRig);
+    }
+
+    private bool NoticesChanged()
+        => _lastBroadcastReason != _catState.Reason || _lastBroadcastNote != _catState.PttNote;
+
+    /// <summary>Sends <c>cat_status</c> when only the reason or the PTT note changed (FR-135, FR-136).</summary>
+    private void PublishNoticesIfChanged()
+    {
+        if (NoticesChanged())
+            Publish(_catState.Status, _catState.DialFrequencyMHz, CurrentRigFields());
+    }
+
+    private void Publish(CatConnectionStatus status, double? freqMHz, RigStatusFields? rig)
+    {
+        _lastBroadcastReason = _catState.Reason;
+        _lastBroadcastNote   = _catState.PttNote;
+        _catEventBus.Publish(status, freqMHz, rig, _lastBroadcastReason, _lastBroadcastNote);
     }
 
     /// <summary>

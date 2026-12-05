@@ -42,16 +42,23 @@ public partial class CatPollingService
 
         // Acknowledgement is checked inside SetPttAsync (an RPRT error throws); a failure here is a
         // connect failure and takes the existing suspended path.
+        PttOutcome? outcome;
         await _connectionLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await connection.SetPttAsync(false, ct).ConfigureAwait(false);
+            outcome = await ReleaseOnAsync(connection, ct).ConfigureAwait(false);
         }
         finally
         {
             _connectionLock.Release();
         }
-        _logger.LogInformation("CAT: unkeyed on connect via {RigModel} (first command after connect).", config.RigModel);
+
+        // FR-135: no command set for this radio, so nothing was written (never a guessed command).
+        if (outcome == PttOutcome.NotSupported)
+            _logger.LogWarning(
+                "CAT PTT: this radio's command set is not recognised; use the serial RTS/DTR method.");
+        else
+            _logger.LogInformation("CAT: unkeyed on connect via {RigModel} (first command after connect).", config.RigModel);
 
         if (_keyTracker?.IsKeyed == true)
         {
@@ -177,7 +184,7 @@ public partial class CatPollingService
         var now = CurrentRigFields();
         if (now is null || now.SameAs(_lastBroadcastRig)) return;
         _lastBroadcastRig = now;
-        _catEventBus.Publish(_catState.Status, _catState.DialFrequencyMHz, now);
+        Publish(_catState.Status, _catState.DialFrequencyMHz, now);
     }
 
     // ── Change log (FR-115) ───────────────────────────────────────────────────

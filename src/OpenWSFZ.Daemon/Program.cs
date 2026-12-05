@@ -523,6 +523,10 @@ IAuthPolicy authPolicy = (remoteAccess.Enabled && !string.IsNullOrEmpty(remoteAc
     : new NullAuthPolicy();
 
 startupLogger.LogInformation(
+    "Transmitting: tx.transmitAllowed={TransmitAllowed}.",
+    configStore.Current.Tx?.TransmitAllowed ?? true);
+
+startupLogger.LogInformation(
     "Remote access: Enabled={Enabled} → bind={BindPolicy}, auth={AuthPolicy}.",
     remoteAccess.Enabled,
     bindPolicy.GetType().Name,
@@ -617,6 +621,10 @@ var app = WebApp.Create(
         services.AddSingleton<IRigState>(sp => sp.GetRequiredService<RigState>());
         services.AddSingleton<PttKeyTracker>();
         services.AddSingleton<IPttKeyState>(sp => sp.GetRequiredService<PttKeyTracker>());
+        // FR-140: after a restart, the supervisor and CAT wait for the replaced instance to exit.
+        services.AddSingleton<IPreviousInstance>(sp => new OpenWSFZ.Daemon.PreviousInstanceGate(
+            options.RelaunchedFromPid,
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger<OpenWSFZ.Daemon.PreviousInstanceGate>()));
         services.AddSingleton<IRigctldProcessStarter, RigctldProcessStarter>();
         services.AddSingleton<RigctldSupervisor>();
         services.AddSingleton<IRigctldLaunchState>(sp => sp.GetRequiredService<RigctldSupervisor>());
@@ -653,7 +661,9 @@ var app = WebApp.Create(
         // by RigPttGuard, which is ALWAYS installed (a pass-through that tracks the keyed state when
         // the interlock is off).
         Func<IServiceProvider, IPttController> innerPtt;
-        switch (PttControllerSelector.Resolve(configStore.Current.Ptt.Method, startupLogger))
+        var pttKind = PttControllerSelector.Resolve(configStore.Current.Ptt.Method, startupLogger);
+        services.AddSingleton(new PttRuntimeInfo(pttKind.ToString()));   // FR-137
+        switch (pttKind)
         {
             case PttControllerKind.CatCommand:
                 services.AddSingleton<CatPttController>();
@@ -670,6 +680,7 @@ var app = WebApp.Create(
         }
 #else
         services.AddSingleton<NullPttController>();
+        services.AddSingleton(new PttRuntimeInfo(PttRuntimeInfo.None));   // FR-137: no TX here
         Func<IServiceProvider, IPttController> innerPtt = sp => sp.GetRequiredService<NullPttController>();
 #endif
         services.AddSingleton<IPttController>(sp => new RigPttGuard(
@@ -677,7 +688,13 @@ var app = WebApp.Create(
             sp.GetRequiredService<IConfigStore>(),
             sp.GetRequiredService<IRigState>(),
             sp.GetRequiredService<PttKeyTracker>(),
-            sp.GetRequiredService<ILoggerFactory>().CreateLogger<RigPttGuard>()));
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger<RigPttGuard>(),
+#if WASAPI_SUPPORTED
+            // FR-139: only where TX exists at all.
+            outputDevices: sp.GetService<IAudioOutputDeviceProvider>()));
+#else
+            outputDevices: null));
+#endif
 #pragma warning restore CA1416
 
         // IDaemonRelauncher (remote-daemon-restart, task 4.x): the narrow seam

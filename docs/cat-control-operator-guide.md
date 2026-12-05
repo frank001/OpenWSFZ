@@ -147,13 +147,26 @@ OpenWSFZ can key your transmitter three different ways, selected via the
 | Method | How it works | Requires CAT? |
 |---|---|---|
 | `AudioVox` (default) | TX audio is played out the configured audio output device; your rig's own VOX circuit detects the audio and keys itself. Unchanged from every earlier release. | No |
-| `CatCommand` | OpenWSFZ sends a CAT command (`TX;`/`RX;` for SerialCat, `\set_ptt` for RigCtld) to key/unkey the rig directly, then plays the TX audio. | Yes — CAT must be enabled and connected |
+| `CatCommand` | OpenWSFZ sends a CAT command (see below for SerialCat; `\set_ptt` for RigCtld) to key/unkey the rig directly, then plays the TX audio. | Yes — CAT must be enabled and connected |
 | `SerialRtsDtr` | OpenWSFZ raises/lowers a raw RTS or DTR line on its own configured serial port to key the rig (e.g. via a soundcard interface's PTT input), then plays the TX audio. | No — works independently of CAT, even with CAT disabled entirely |
 
 **Which one should I use?**
 - If your rig only supports VOX, or you're not sure, leave the default (`AudioVox`) — nothing to configure.
 - If your rig has reliable CAT keying and you already have CAT configured above, `CatCommand` is the simplest option — no extra wiring.
 - If your interface (e.g. a USB-soundcard-with-PTT dongle) keys via RTS or DTR, or you want PTT to work without a CAT link at all, use `SerialRtsDtr`.
+
+### CatCommand over a serial CAT link
+
+CAT and PTT are separate settings, and only one program at a time can use the radio's CAT. Which commands
+are sent depends on the width of the radio's reply to the frequency query:
+
+| Frequency reply | Key / unkey | Confirmed? |
+|---|---|---|
+| 9 digits | `TX1;` / `TX0;` | Yes: the state is read back; with no confirmation nothing is transmitted |
+| 11 digits | `TX;` / `RX;` | No: the page shows "PTT sent, not confirmed" |
+| 8 or 10 digits | none | CAT PTT is refused: use `SerialRtsDtr` |
+
+**Allow transmitting** (Settings, Radio hardware) switches every transmit path off, the Test button included.
 
 ### Configuration fields
 
@@ -289,7 +302,7 @@ interlock refuses every transmission, so leave it off there.
 
 ### PTT safety recommendations
 
-- With PTT method `CatCommand`, the first command after every (re)connect is `\set_ptt 0`, and a
+- With PTT method `CatCommand`, the first command after every (re)connect is the unkey, and a
   transmission that was running when the link dropped is aborted, not resumed.
 - Prefer the serial RTS/DTR method on a port other than the rig's own CAT port: the line is owned by
   the daemon and drops when the daemon dies.

@@ -171,6 +171,10 @@
               <span id="cat-status-value" class="cat-status-badge cat-disabled">Disabled</span>
               <button type="button" id="cat-retry-btn" hidden>↺ Retry</button>
             </div>
+            <p id="cat-reason" class="tx-notice" role="alert" hidden></p>
+            <p class="field-hint">
+              CAT and PTT are separate settings. Only one program at a time can use the radio's CAT.
+            </p>
           </div>
 
           <div class="field-group">
@@ -280,6 +284,20 @@
         <fieldset id="ptt-settings">
           <legend>PTT Config</legend>
 
+          <p class="field-hint">
+            CAT and PTT are separate settings. The CAT-command method works with radios whose frequency reply has
+            9 digits (confirmed) or 11 digits (not confirmed). Otherwise use serial RTS/DTR, preferably on a port
+            other than the CAT port.
+          </p>
+
+          <div class="field-group">
+            <label class="checkbox-label">
+              <input type="checkbox" id="tx-transmit-allowed" checked />
+              Allow transmitting
+            </label>
+            <p class="field-hint">Off: the daemon never keys the radio or plays TX audio, from any path.</p>
+          </div>
+
           <div class="field-group">
             <label for="ptt-method">PTT method</label>
             <select id="ptt-method">
@@ -292,6 +310,11 @@
               <a href="#" id="ptt-method-restart-link">Settings → Advanced → Restart Daemon</a>
               before it takes effect — <code>ptt.method</code> is read once at startup, not
               hot-reloaded.
+            </p>
+            <p class="field-hint" id="ptt-running" hidden></p>
+            <p class="tx-notice" id="ptt-restart-notice" hidden>
+              <span id="ptt-restart-text"></span>
+              <a href="#" id="ptt-restart-notice-link">Restart Daemon</a>
             </p>
           </div>
 
@@ -353,8 +376,8 @@
             </div>
             <p class="field-hint">
               Fires a brief, silent PTT pulse against the currently-running PTT method. Pass means
-              the assert/release commands were accepted — it does <strong>not</strong> confirm the
-              rig visibly keyed. Watch the rig yourself to verify. Unavailable while a real QSO is
+              the assert/release commands were accepted. Only the CAT-command method on a radio with a
+              9-digit frequency reply reads the state back; otherwise watch the rig yourself to verify. Unavailable while a real QSO is
               transmitting, or when the live method is AudioVox (nothing to test).
             </p>
           </div>

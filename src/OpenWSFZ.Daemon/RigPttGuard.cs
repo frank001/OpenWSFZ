@@ -6,8 +6,9 @@ namespace OpenWSFZ.Daemon;
 
 /// <summary>
 /// Decorator around the selected <see cref="IPttController"/> (issue #252, FR-116). Always
-/// installed. With <c>tx.rigInterlock.enabled</c> false it is a pure pass-through that only tracks
-/// the keyed state (decision D1); with it true it refuses every <see cref="KeyDownAsync"/> (the
+/// installed. With <c>tx.transmitAllowed</c> false it refuses every key-down (FR-134). Otherwise,
+/// with <c>tx.rigInterlock.enabled</c> false it is a pass-through that tracks the keyed state
+/// (decision D1); with it true it refuses every <see cref="KeyDownAsync"/> (the
 /// QSO services and the PTT test endpoint alike) when the rig is not as required and throws
 /// <see cref="PttRefusedException"/> without ever calling the inner controller.
 /// </summary>
@@ -19,15 +20,20 @@ public sealed class RigPttGuard : IPttController, IPttKeyState
     private readonly PttKeyTracker    _tracker;
     private readonly ILogger          _logger;
     private readonly TimeProvider     _time;
+    private readonly IAudioOutputDeviceProvider? _outputDevices;
 
-    /// <summary>Creates the guard around <paramref name="inner"/>.</summary>
+    /// <summary>
+    /// Creates the guard around <paramref name="inner"/>. With <paramref name="outputDevices"/> a
+    /// configured TX output device whose id went stale is found again by name before keying (FR-139).
+    /// </summary>
     public RigPttGuard(
         IPttController inner,
         IConfigStore   configStore,
         IRigState?     rig,
         PttKeyTracker  tracker,
         ILogger        logger,
-        TimeProvider?  time = null)
+        TimeProvider?  time = null,
+        IAudioOutputDeviceProvider? outputDevices = null)
     {
         _inner       = inner;
         _configStore = configStore;
@@ -35,6 +41,7 @@ public sealed class RigPttGuard : IPttController, IPttKeyState
         _tracker     = tracker;
         _logger      = logger;
         _time        = time ?? TimeProvider.System;
+        _outputDevices = outputDevices;
     }
 
     /// <inheritdoc/>
@@ -46,12 +53,22 @@ public sealed class RigPttGuard : IPttController, IPttKeyState
     /// <inheritdoc/>
     public async Task KeyDownAsync(CancellationToken ct = default)
     {
+        // FR-134: checked first. Every TX path comes through here, so this one test stops them all.
+        if (!(_configStore.Current.Tx?.TransmitAllowed ?? true))
+        {
+            _logger.LogWarning("PTT: transmit refused — transmitting is switched off (tx.transmitAllowed=false).");
+            throw new PttRefusedException("transmit-off");
+        }
+
         var refusal = EvaluateInterlock();
         if (refusal is not null)
         {
             _logger.LogWarning("PTT interlock: transmit refused — {Reason}.", refusal);
             throw new PttRefusedException(refusal);
         }
+
+        // FR-139: before the inner controller, so PTT is never asserted for a device that is not there.
+        await ResolveOutputDeviceAsync(ct).ConfigureAwait(false);
 
         _tracker.Set(true);
         try
@@ -88,6 +105,55 @@ public sealed class RigPttGuard : IPttController, IPttKeyState
     {
         _tracker.Set(false);
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// The same rule as the capture side (#187): a listed id is used as it is; a stale id with
+    /// exactly one device of the stored name is replaced and persisted; none or several refuse. An
+    /// empty list or no stored name leaves the configured id in use, so a failed enumeration never
+    /// blocks TX by itself. With no configured id (the system default device) nothing is done.
+    /// </summary>
+    private async Task ResolveOutputDeviceAsync(CancellationToken ct)
+    {
+        if (_outputDevices is null) return;
+
+        var config = _configStore.Current;
+        if (string.IsNullOrEmpty(config.AudioOutputDeviceId)) return;
+
+        IReadOnlyList<AudioDeviceInfo> devices;
+        try
+        {
+            devices = await _outputDevices.GetDevicesAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning("TX audio devices could not be listed — {Message}. Using the configured device id.", ex.Message);
+            return;
+        }
+
+        var resolution = CaptureDeviceResolver.Resolve(
+            config.AudioOutputDeviceId, config.AudioOutputFriendlyName, devices);
+
+        switch (resolution.Kind)
+        {
+            case CaptureDeviceResolutionKind.Adopt:
+                var current = _configStore.Current;
+                // An id the operator set while we were listing is never overwritten.
+                if (!string.Equals(current.AudioOutputDeviceId, config.AudioOutputDeviceId, StringComparison.Ordinal))
+                    return;
+                await _configStore.SaveAsync(current with { AudioOutputDeviceId = resolution.NewId }, ct)
+                                  .ConfigureAwait(false);
+                _logger.LogWarning(
+                    "TX audio device id changed; using {Name} with its new id.", config.AudioOutputFriendlyName);
+                break;
+
+            case CaptureDeviceResolutionKind.NotFound:
+            case CaptureDeviceResolutionKind.Ambiguous:
+                _logger.LogWarning(
+                    "PTT: transmit refused — the TX audio device {Name} was not found ({Matches} matches by name).",
+                    config.AudioOutputFriendlyName, resolution.MatchCount);
+                throw new PttRefusedException("output-device-missing");
+        }
     }
 
     /// <summary>

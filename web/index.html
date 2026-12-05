@@ -41,6 +41,9 @@
     </nav>
   </header>
 
+  <!-- FR-136: why CAT last failed, in words, directly under the CAT indicator. -->
+  <p id="cat-reason" class="tx-notice page-notice" role="alert" hidden></p>
+
   <!-- Main content -->
   <div id="app">
 
@@ -111,6 +114,11 @@
         <!-- TX controls: fixed at top, never scrolls (feat/qso-transcript-own-section) -->
         <div id="tx-controls-section">
 
+          <p id="tx-off-notice" class="tx-notice" hidden>
+            Transmitting is switched off in Settings.
+            <a href="/settings.html" id="tx-off-link">Open the setting</a>
+          </p>
+
           <!-- Armed/disarmed toggle + abort button -->
           <div class="tx-controls-row">
             <button id="tx-enable-btn" type="button">Enable TX</button>
@@ -132,6 +140,7 @@
           <div class="tx-state-row">
             <span class="tx-state-label">State</span>
             <span id="tx-state-display" class="tx-state-idle">Idle</span>
+            <span id="tx-ptt-note" class="tx-notice" hidden></span>
           </div>
 
           <!-- Standard FT8 message rows (Tx 1–3) -->

@@ -1,5 +1,10 @@
 {
   "_comment": "The key set of the object web/js/settings.js passes to postConfig({...}). Single source of truth for BOTH the C# tests (ConfigSaveOverlayTests, SettingsPayload) and web/js/settingsPayload.test.js (T13). null = scalar leaf; an array = the keys of a nested object. Change the payload in settings.js and this file together, or CI fails.",
+  "_conditional": "Keys posted only when the operator changed them, so not part of the shape a save always sends: the whole ptt section (FR-137) and tx.transmitAllowed (FR-134).",
+  "conditional": {
+    "ptt": ["method", "serialPort", "serialLine", "leadTimeMs", "tailTimeMs", "watchdogTimeoutMs"],
+    "tx.transmitAllowed": null
+  },
   "shape": {
     "audioDeviceId": null,
     "audioDeviceFriendlyName": null,
@@ -33,14 +38,6 @@
       "lastPolledFrequencyMHz",
       "maxRfPowerWatts",
       "rigctldLaunch"
-    ],
-    "ptt": [
-      "method",
-      "serialPort",
-      "serialLine",
-      "leadTimeMs",
-      "tailTimeMs",
-      "watchdogTimeoutMs"
     ],
     "tx": [
       "callsign",

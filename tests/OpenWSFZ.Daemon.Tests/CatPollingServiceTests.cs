@@ -267,7 +267,7 @@ public sealed class CatPollingServiceTests
 
     // ── ICatPttGate (FR-056, task 12.3) ───────────────────────────────────────
 
-    [Fact(DisplayName = "CatTx-Ptt: ICatPttGate.SetPttAsync throws InvalidOperationException when CAT is disabled")]
+    [Fact(DisplayName = "FR-135: ICatPttGate refuses a key as PttRefusedException cat-off when CAT is disabled")]
     public async Task SetPttAsync_CatDisabled_Throws()
     {
         var (svc, _, _) = MakeService(new CatConfig { Enabled = false });
@@ -275,11 +275,10 @@ public sealed class CatPollingServiceTests
 
         var act = () => gate.SetPttAsync(true);
 
-        await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*disabled*");
+        (await act.Should().ThrowAsync<PttRefusedException>()).Which.Reason.Should().Be("cat-off");
     }
 
-    [Fact(DisplayName = "CatTx-Ptt: ICatPttGate.SetPttAsync throws InvalidOperationException when no connection has ever been established")]
+    [Fact(DisplayName = "FR-135: ICatPttGate refuses a key as PttRefusedException when no connection has ever been established")]
     public async Task SetPttAsync_NoActiveConnection_Throws()
     {
         // Enabled but the poll loop was never started — _activeConnection stays null.
@@ -288,8 +287,7 @@ public sealed class CatPollingServiceTests
 
         var act = () => gate.SetPttAsync(true);
 
-        await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*not yet connected*");
+        (await act.Should().ThrowAsync<PttRefusedException>()).Which.Reason.Should().Be("cat-not-connected");
     }
 
     [Fact(DisplayName = "CatTx-Ptt: ICatPttGate.SetPttAsync dispatches to the active IRadioConnection once connected")]

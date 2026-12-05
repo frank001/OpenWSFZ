@@ -337,7 +337,8 @@ public static class WebApp
                 captureLossProvider?.Invoke() ?? default,
                 dataFlowMonitor?.LastChunkAgeMs,
                 captureRecoveryState,
-                notifierStore.Current.AudioDeviceId is not null && notifierStore.Current.DecodingEnabled),
+                notifierStore.Current.AudioDeviceId is not null && notifierStore.Current.DecodingEnabled,
+                app.Services.GetService<PttRuntimeInfo>()?.Method),
             app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("OpenWSFZ.Web.StateNotifier"));
         notifierStore.OnSaved += stateNotifier.ConfigSaved;
         app.Lifetime.ApplicationStopping.Register(() => notifierStore.OnSaved -= stateNotifier.ConfigSaved);
@@ -381,6 +382,9 @@ public static class WebApp
         var rigStateForStatus  = app.Services.GetService<IRigState>();
         var rigLaunchForStatus = app.Services.GetService<IRigctldLaunchState>();
 
+        // FR-137: the PTT method registered at startup; absent in fixtures without a TX subsystem.
+        var pttRuntime = app.Services.GetService<PttRuntimeInfo>();
+
         app.MapGet("/api/v1/status", (IConfigStore store) =>
         {
             var effectiveFreq = ResolveEffectiveFrequency(catState, store.Current);
@@ -422,6 +426,10 @@ public static class WebApp
                 RigStateAgeMs       = rigFields.StateAgeMs,
                 RigctldLaunchState  = rigFields.LaunchState,
                 RigctldRestartCount = rigFields.RestartCount,
+                TransmitAllowed     = store.Current.Tx?.TransmitAllowed ?? true,
+                CatReason           = catState?.Reason,
+                CatPttNote          = catState?.PttNote,
+                PttMethodRunning    = pttRuntime?.Method,
             });
         });
 
@@ -817,7 +825,13 @@ public static class WebApp
                 CaptureState:        startRecovery.CaptureState,
                 CaptureRestartCount: startRecovery.CaptureRestartCount,
                 ConsecutiveCaptureFailures: startRecovery.ConsecutiveCaptureFailures,
-                LastCaptureError:    startRecovery.LastCaptureError));
+                LastCaptureError:    startRecovery.LastCaptureError)
+            {
+                TransmitAllowed = store.Current.Tx?.TransmitAllowed ?? true,
+                CatReason       = catState?.Reason,
+                CatPttNote      = catState?.PttNote,
+                PttMethodRunning = pttRuntime?.Method,
+            });
         });
 
         app.MapPost("/api/v1/decode/stop", async (
@@ -850,7 +864,13 @@ public static class WebApp
                 CaptureState:        stopRecovery.CaptureState,
                 CaptureRestartCount: stopRecovery.CaptureRestartCount,
                 ConsecutiveCaptureFailures: stopRecovery.ConsecutiveCaptureFailures,
-                LastCaptureError:    stopRecovery.LastCaptureError));
+                LastCaptureError:    stopRecovery.LastCaptureError)
+            {
+                TransmitAllowed = store.Current.Tx?.TransmitAllowed ?? true,
+                CatReason       = catState?.Reason,
+                CatPttNote      = catState?.PttNote,
+                PttMethodRunning = pttRuntime?.Method,
+            });
         });
 
         // ── Decode filter endpoints (decode-panel-filtering) ──────────────────
@@ -1304,13 +1324,21 @@ public static class WebApp
 
         app.MapPost("/api/v1/ptt/test", async (IConfigStore store, CancellationToken ct) =>
         {
+            // FR-134: before everything else, so the operator gets the same answer whatever the method.
+            if (!(store.Current.Tx?.TransmitAllowed ?? true))
+                return Results.Json(
+                    PttTestResponse.Refused("transmit-off"),
+                    AppJsonContext.Default.PttTestResponse,
+                    statusCode: StatusCodes.Status409Conflict);
+
             if (qsoController?.Keying == true)
                 return Results.Problem(
                     statusCode: StatusCodes.Status409Conflict,
                     detail: "a QSO is currently transmitting");
 
-            var method = store.Current.Ptt?.Method ?? "AudioVox";
-            if (string.Equals(method, "AudioVox", StringComparison.OrdinalIgnoreCase))
+            // FR-137: the RUNNING method decides, not the saved one (a change needs a restart).
+            var method = pttRuntime?.Method ?? store.Current.Ptt?.Method ?? "AudioVox";
+            if (PttRuntimeInfo.NeverKeys(method))
                 return Results.Problem(
                     statusCode: StatusCodes.Status409Conflict,
                     detail: "PTT method is AudioVox — OpenWSFZ never asserts PTT itself in this " +
@@ -1330,9 +1358,9 @@ public static class WebApp
             }
             catch (PttRefusedException refused)
             {
-                // Issue #252 (FR-116): the rig interlock refused; the inner controller was never called.
+                // FR-116, FR-135, FR-139: refused; nothing was transmitted.
                 return Results.Json(
-                    new PttTestResponse("refused", refused.Reason),
+                    PttTestResponse.Refused(refused.Reason),
                     AppJsonContext.Default.PttTestResponse,
                     statusCode: StatusCodes.Status409Conflict);
             }

@@ -126,6 +126,69 @@ public sealed class PttTestFixture : IAsyncLifetime
 }
 
 /// <summary>
+/// The running PTT method, not the saved one, drives the status and the Test endpoint (FR-137, T14).
+/// </summary>
+[Trait("Category", "Integration")]
+public sealed class PttRunningMethodTests
+{
+    [Theory(DisplayName = "FR-137: T14: the status reports the running method and the Test endpoint follows it")]
+    [InlineData("CatCommand",   "SerialRtsDtr", HttpStatusCode.OK)]
+    [InlineData("AudioVox",     "CatCommand",   HttpStatusCode.OK)]
+    [InlineData("CatCommand",   "AudioVox",     HttpStatusCode.Conflict)]
+    [InlineData("SerialRtsDtr", "None",         HttpStatusCode.Conflict)]
+    public async Task RunningMethodDecides(string saved, string running, HttpStatusCode expected)
+    {
+        var store = new TestConfigStore();
+        await store.SaveAsync(new AppConfig { Ptt = new PttConfig { Method = saved } });
+        var ptt = new TestPttController();
+
+        await using var app = WebApp.Create(
+            port: 0, configStore: store,
+            configureServices: s => s.AddSingleton<IPttController>(ptt).AddSingleton(new PttRuntimeInfo(running)));
+        await app.StartAsync();
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{new Uri(address).Port}") };
+
+        using var status = JsonDocument.Parse(await client.GetStringAsync("/api/v1/status"));
+        status.RootElement.GetProperty("pttMethodRunning").GetString().Should().Be(running);
+
+        var response = await client.PostAsync("/api/v1/ptt/test", content: null);
+        response.StatusCode.Should().Be(expected);
+        if (expected == HttpStatusCode.OK)
+            ptt.Calls.Should().Equal("LoadAudio", "KeyDownAsync", "KeyUpAsync");
+        else
+            ptt.Calls.Should().BeEmpty();
+
+        await app.StopAsync();
+    }
+}
+
+/// <summary>How a page tells the restarted daemon from the old one (FR-137).</summary>
+[Trait("Category", "Integration")]
+public sealed class InstanceIdStatusTests
+{
+    [Fact(DisplayName = "FR-137: the status carries an instance id that is the same for every answer of one process")]
+    public async Task Status_CarriesStableInstanceId()
+    {
+        await using var app = WebApp.Create(port: 0, configStore: new TestConfigStore());
+        await app.StartAsync();
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{new Uri(address).Port}") };
+
+        async Task<string?> IdAsync()
+        {
+            using var status = JsonDocument.Parse(await client.GetStringAsync("/api/v1/status"));
+            return status.RootElement.GetProperty("instanceId").GetString();
+        }
+
+        var first = await IdAsync();
+        first.Should().NotBeNullOrEmpty();
+        (await IdAsync()).Should().Be(first);
+        await app.StopAsync();
+    }
+}
+
+/// <summary>
 /// Integration tests for <c>POST /api/v1/ptt/test</c> (cat-tx-ptt, task 17.7, FR-057) —
 /// the 409-while-keying case, the 409-on-AudioVox case, and the pass/error response shape,
 /// matching <see cref="ConfigApiNullGuardTests"/>'s style.
@@ -159,6 +222,27 @@ public sealed class PttTestEndpointTests : IClassFixture<PttTestFixture>
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
         _fixture.PttController.Calls.Should().BeEmpty(
             "AudioVox has nothing to test — the controller must never be touched");
+    }
+
+    [Theory(DisplayName = "FR-134: T1: POST /api/v1/ptt/test answers 409 transmit-off for every method while transmitting is off")]
+    [InlineData("AudioVox")]
+    [InlineData("CatCommand")]
+    [InlineData("SerialRtsDtr")]
+    public async Task PostPttTest_TransmitOff_Refused(string method)
+    {
+        await _fixture.ConfigStore.SaveAsync(new AppConfig
+        {
+            Ptt = new PttConfig { Method = method },
+            Tx  = new TxConfig { TransmitAllowed = false },
+        });
+
+        var response = await _client.PostAsync("/api/v1/ptt/test", content: null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        doc.RootElement.GetProperty("result").GetString().Should().Be("refused");
+        doc.RootElement.GetProperty("reason").GetString().Should().Be("transmit-off");
+        _fixture.PttController.Calls.Should().BeEmpty();
     }
 
     [Fact(DisplayName = "FR-057: cat-tx-ptt 17.7, POST /api/v1/ptt/test returns 409 while a real QSO is keying")]

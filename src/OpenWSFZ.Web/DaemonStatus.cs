@@ -136,6 +136,26 @@ public sealed record DaemonStatus(
     /// </summary>
     public int ProcessorCount { get; init; } = Environment.ProcessorCount;
 
+    /// <summary>
+    /// Identifies this daemon process (FR-137): a page that asked for a restart waits for an answer
+    /// with another id, because the old process can still answer for a while.
+    /// </summary>
+    public string InstanceId { get; init; } = ProcessInstanceId;
+
+    private static readonly string ProcessInstanceId = Guid.NewGuid().ToString("N");
+
+    /// <summary><c>tx.transmitAllowed</c> (FR-134); the main page says so while it is false.</summary>
+    public bool TransmitAllowed { get; init; } = true;
+
+    /// <summary>The operator sentence about the last CAT or PTT failure (FR-136), or null.</summary>
+    public string? CatReason { get; init; }
+
+    /// <summary>The unconfirmed-PTT note while the radio is keyed (FR-135), or null.</summary>
+    public string? CatPttNote { get; init; }
+
+    /// <summary>The PTT method registered at startup (FR-137), or null where the TX subsystem is not wired.</summary>
+    public string? PttMethodRunning { get; init; }
+
     // Rig fields (issue #252, FR-113): null when the link cannot report (SerialCat, CAT off) or
     // before the first reading, so the rest of the status is identical to the build before.
 

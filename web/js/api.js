@@ -204,7 +204,7 @@ export async function postCatRetry() {
  * response too (rather than discarding it and throwing a generic "HTTP 409" error) so the
  * caller can show the operator the actual reason ("a QSO is currently transmitting" /
  * "PTT method is AudioVox…") rather than a bare status code.
- * @returns {Promise<{result: 'pass'|'error', message: string|null}>}
+ * @returns {Promise<{result: 'pass'|'error'|'refused', message: string|null, reason?: string|null}>}
  */
 export async function postPttTest() {
   const key = getApiKey();
@@ -222,6 +222,8 @@ export async function postPttTest() {
     let message = 'PTT test unavailable.';
     try {
       const problem = await res.json();
+      // A refused key-down (FR-134 to FR-139) carries its reason, not a problem document.
+      if (problem?.result === 'refused') return problem;
       message = problem?.detail || problem?.title || message;
     } catch {
       // Malformed/absent ProblemDetails body — fall back to the generic message above.

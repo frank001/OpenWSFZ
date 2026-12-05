@@ -87,8 +87,8 @@ internal sealed class StubLaunchState : IRigctldLaunchState
 {
     public string State => "Running";
     public int RestartCount => 0;
-    public event Action? ChildRestarted;
-    public void Raise() => ChildRestarted?.Invoke();
+    public event Action? ChildListening;
+    public void Raise() => ChildListening?.Invoke();
 }
 
 /// <summary>A running <see cref="CatPollingService"/> over a <see cref="FakeRigctld"/>.</summary>

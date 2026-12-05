@@ -41,6 +41,20 @@ A hosted service SHALL start before `CatPollingService` connects and SHALL super
 - **WHEN** the daemon's process is killed without cleanup
 - **THEN** the child SHALL be gone within 5 s, on Windows and on Linux
 
+### Requirement: A daemon restart and a live CAT switch do not leave CAT dead
+
+The supervisor SHALL announce every start of its own child once the child listens, the first start included, so that a suspended CAT link reconnects without a manual retry; a healthy link SHALL be left alone. A relaunched instance SHALL NOT probe the rigctld port, launch a child or connect CAT until the instance it replaces has exited, for at most 15 s, and SHALL log that once. When a live CAT change selects a transport other than `RigCtld`, the daemon SHALL wait while the supervisor still has a child, for at most 5 s, before opening the serial port.
+
+#### Scenario: Restart with a daemon-launched rigctld
+
+- **WHEN** the daemon is restarted from the page with CAT on `RigCtld`
+- **THEN** CAT SHALL be connected afterwards without a manual retry
+
+#### Scenario: Switch from rigctld to the serial transport
+
+- **WHEN** the operator saves the serial transport while the rigctld child is running
+- **THEN** the serial port SHALL be opened after the child is gone, or after 5 s
+
 ### Requirement: After every reconnect with `CatCommand` PTT the first command unkeys, and an interrupted transmission is aborted
 
 With PTT method `CatCommand`, the first command after every connect or reconnect to the CAT link SHALL be `\set_ptt 0` with its acknowledgement checked, before the poll or any other command. A transmission that was running when the link dropped SHALL be aborted to idle through the services' existing abort path and SHALL NOT be resumed. The 20 s software watchdog SHALL be unchanged. The operator guide SHALL recommend the serial RTS/DTR method on a port other than the rig's, and the transceiver's own transmit time-out timer as the hardware backstop, without naming any maker or model.
