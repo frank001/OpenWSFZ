@@ -242,6 +242,11 @@ night (23/24 Sep), the station's decoder settings. **Accepted as reported; descr
     400 cycles, 0.08 % of rows), or set the limit back to −10 (E50 stays 0 / 32; the rest of this change is
     unaffected). Each option is one constant.
   That WSJT-X lists none of the 14 is consistent with both readings, so it decides nothing here.
+  - **Result (QA, 2026-12-05, report `6987b7be`): no AP tag on any of the 14. −13 stays.** QA had to repeat the new
+    arm to get the tag, and the rows were identical to the first run. 8 of the 14 come from the cross-cycle template
+    stage, which can also repeat a text, but only one it has already decoded. The other 6 (5 ordinary, 1 coherent
+    fallback) are independent decodes, and the first of the 14 is ordinary. Six independent decodes of one text at one
+    frequency over 13 minutes are not what random false decodes look like. The template rows follow from a real seed.
 - **Accepted deviations:** C5 (§9). Test 2's committed form is synthetic plus an opt-in local WAV test, because the repo
   has no recorded-audio fixture (and NFR-021 keeps real audio out of git).
 - **Predictions:** PE1 HIT (the Developer reports bit identity on the first build, and QA's HK-039 review approved it);
