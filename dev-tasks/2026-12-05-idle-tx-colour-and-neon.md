@@ -29,7 +29,7 @@ From `D:\Projects\claude\_qa-scratch\palette\ship\` into `web/palettes/`:
 |---|---|
 | `Crimson red.json` | `8055c98b9680534f08bb683b6f76d1ee515df632bd9797f819990f3e22e8bfb8` |
 | `Navy blue.json` | `3c462bffe939daa7305f2e433fcbff3df938584b142bf61332420d740a422f18` |
-| `Neon.json` | `852b8dff52d1301a88f20c735457f18c742bb11e4282f44edddf750fcdb6478c` |
+| `Neon.json` | `b9fc6bde4f3947c5cc55cee0fe4137e629137f3bf7b751b583c23ae085d0488d` (changed 2026-12-05: the Captain had the green turned to yellow) |
 | `Pastel.json` | take the hash from the command below |
 
 Run `sha256sum` on the four files in `ship\` and use those; `Pastel.json` was changed (a pale waterfall panel, and the
