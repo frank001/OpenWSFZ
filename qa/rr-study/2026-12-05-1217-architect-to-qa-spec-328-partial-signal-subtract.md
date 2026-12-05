@@ -204,5 +204,13 @@ wrote them.** They bind the OpenSpec change and the Developer task.
   reserved stats int may carry the count.
 - **C4, accepted.** In §4.3, "next to" means **within 50 Hz** (about one FT8 signal's width). Decision value, used for a
   descriptive figure only.
+- **C5 (QA's ruling, 2026-12-05, sent after the review), no objection.** `LeanEngineFitCostTests` C1 goes red on one
+  synthetic case (seed 100) that R1 makes fittable. The cause predates this change: the test's dt convention plus τ0
+  puts every one of its 36 synthetic signals about 3,100 samples from the nominal position, outside the ±1,200-sample
+  search. So those cases compare the two fits on noise peaks, where coarse-to-fine and the full scan may legitimately
+  differ. QA's ruling stands: the bars are unchanged and applied to the same population as before; return codes must be
+  equal for all cases; **new in-range cases (fully inside and edge) are added**, which is what R4's like-with-like
+  needs; the fixture is not re-based; there is a comment at `Signal()`. Note for the record: until now the tolerance
+  tests never compared the two fits on a signal inside the search range.
 
 *Architect. Docs only; `git diff --stat -- src/ native/` is empty.*
