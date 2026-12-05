@@ -174,6 +174,8 @@ the correction in issue [#215](https://github.com/frank001/OpenWSFZ/issues/215).
 - **Signals at the edge of the slot (v1.8)** — a signal that starts before the 15 s window or ends after it is now
   subtracted too, so a weaker signal under it can be decoded, and the search starts about 2 s early instead of 1.6 s.
   In one replay of 400 busy cycles this gave 0.8 % more decodes. No setting.
+- **Colours (v1.10)** — Settings has a Colours tab: edit the built-in palette or keep palettes of your own,
+  with a live preview. The waterfall is green by default. See [docs/colour-palettes.md](docs/colour-palettes.md).
 - **Transmit safety (v1.9)** — "Allow transmitting" in Settings stops every transmit path. CAT and PTT failures
   are said on the page, a refused transmission in words. A configured audio device that is unplugged is no longer
   cleared by a save, and a TX output device whose id changed is found again by name.

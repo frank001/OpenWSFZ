@@ -259,6 +259,17 @@ public sealed class PaletteTests : IAsyncLifetime
     public void ColourForms(string value, bool accepted)
         => PaletteStore.IsColour(value).Should().Be(accepted);
 
+    // The behaviour of the loader and the editor is tested in web/js (paletteLoader, paletteEditorLogic).
+    [Fact(DisplayName = "FR-145: the daemon serves the loader and the pages that ask for it; the sign-in page does not")]
+    public async Task Pages_LoadThePalette()
+    {
+        foreach (var page in new[] { "index", "settings", "logs", "radio" })
+            (await _client.GetStringAsync($"/{page}.html")).Should().Contain("js/paletteBoot.js", page);
+        (await _client.GetStringAsync("/login.html")).Should().NotContain("paletteBoot");
+        (await _client.GetAsync("/js/paletteBoot.js")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _client.GetAsync("/palette-tokens.json")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     [Fact(DisplayName = "FR-146: every built-in default is itself an accepted colour")]
     public void BuiltInDefaults_AreAccepted()
     {

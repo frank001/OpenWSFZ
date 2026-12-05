@@ -13,6 +13,7 @@ import { changedSetting, unlistedDevice, deviceFriendlyName, remoteAccessWarning
 import { pttRefusalSentence } from './pttReasons.js';
 import { waitForNewInstance, followCatUntilSettled } from './restartLogic.js';
 import { startStatusPoll } from './statusPoll.js';
+import { createPaletteEditor } from './paletteEditor.js';
 import { decoderEffortShown, decoderThreadsPayload, decoderThreadsLoaded, decoderThreadsAutoHint, decoderChoicePayload } from './decoderThreads.js';
 
 const deviceSelect          = /** @type {HTMLSelectElement} */ (document.getElementById('device-select'));
@@ -407,6 +408,10 @@ if (suppressUnknownRegion) {
   });
 }
 
+// ── Colours (FR-145) ──────────────────────────────────────────────────────
+
+const paletteEditor = createPaletteEditor({ onChange: () => syncDirtyUI() });
+
 // ── Dirty-state snapshot (FR-040) ────────────────────────────────────────
 
 /** JSON string of form values captured immediately after a successful page load.
@@ -424,6 +429,8 @@ let _cleanSnapshot = '';
  */
 function snapshotForm() {
   return JSON.stringify({
+    // FR-145: the unsaved colour changes are part of the form, so the dirty guard covers them.
+    _palette:             paletteEditor.snapshot(),
     audioDeviceId:        deviceSelect.value.trim() || null,
     audioOutputDeviceId:  outputDeviceSelect.value.trim() || null,
     port:                 portInput.value,
@@ -562,6 +569,7 @@ const UNSAVED_CHANGES_PROMPT = 'You have unsaved changes. Leave without saving?'
 function confirmLeaveIfDirty() {
   if (!isDirty()) return true;
   const confirmed = window.confirm(UNSAVED_CHANGES_PROMPT);
+  if (confirmed) paletteEditor.revert();   // FR-145: closing without saving drops the preview
   // Stand down the beforeunload guard on confirm — the operator has already agreed to discard.
   // Without this, the browser fires beforeunload as part of a navigation and produces a second,
   // redundant prompt.
@@ -1099,6 +1107,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Capture the clean baseline after all fields are fully populated (FR-040).
     _cleanSnapshot = snapshotForm();
+    paletteEditor.load();
 
   } catch (err) {
     showFeedback(`Failed to load settings: ${err.message}`, 'error');
@@ -1667,6 +1676,13 @@ saveBtn.addEventListener('click', async () => {
   // cannot switch it on again with an unrelated save.
   Object.assign(tx, changedSetting('transmitAllowed', _loadedTransmitAllowed, txTransmitAllowed.checked));
 
+  const badColour = paletteEditor.invalidValue();
+  if (badColour) {
+    showFeedback(`Colours: "${badColour}" is not #rgb, #rrggbb, #rrggbbaa or rgba(r, g, b, a).`, 'error');
+    saveBtn.disabled = false;
+    return;
+  }
+
   // FR-043: collect current frequency table entries for parallel POST.
   const freqEntries = collectFrequencies();
 
@@ -1753,6 +1769,7 @@ saveBtn.addEventListener('click', async () => {
         cycleAudioArchive,
       }),
       postFrequencies(freqEntries),
+      paletteEditor.save(),
     ]);
     // Task 8.7: show a restart notice when the TX mode changed.
     if (txRoleValue !== _loadedTxRole) {

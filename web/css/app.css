@@ -318,6 +318,19 @@ html::-webkit-scrollbar-thumb:hover,
   gap: 0.5rem;
 }
 
+/* The Colours tab (FR-145). */
+.palette-actions { flex-wrap: wrap; }
+.palette-group { margin: 0 0 0.75rem; }
+.palette-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 3rem minmax(0, 12rem);
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.3rem;
+}
+.palette-row input[type="color"] { width: 100%; min-height: 2rem; padding: 0; }
+.palette-row input[aria-invalid="true"] { border-color: var(--color-danger); }
+
 /* A line the operator must see: transmitting off, an unconfirmed PTT, a CAT failure (FR-134 to FR-136). */
 .tx-notice {
   margin: 0;

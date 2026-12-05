@@ -35,6 +35,7 @@ import { shouldCaptureDecode, buildTranscriptEntry, pushTranscriptEntry,
          TRANSCRIPT_LOG_MAX }                                               from './qsoTranscript.js';
 import { describeAbortReason } from './pttReasons.js';
 import { extractCqCallsign } from './cqCaller.js';
+import { applyActivePalette, clearPreviewProperties, PALETTE_EVENT } from './paletteLoader.js';
 
 const MAX_DECODE_ROWS = 200;
 
@@ -2112,6 +2113,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // Live waterfall renderer — replaces the static placeholder.
   const canvas   = /** @type {HTMLCanvasElement} */ (document.getElementById('waterfall'));
   const renderer = new WaterfallRenderer(canvas);
+  // FR-145: a palette applied or previewed also repaints the canvas colours and the waterfall table.
+  window.addEventListener(PALETTE_EVENT, () => renderer.refreshPalette());
 
   // FR-086: ResizeObserver can fire many times per frame during a window drag; repaint at most once
   // per animation frame. A change of devicePixelRatio (monitor change, browser zoom) changes the
@@ -2559,7 +2562,12 @@ function initSettingsPanel(settingsLink) {
     // The embedded Settings form may be dirty (FR-040/041): it answers whether the panel may close.
     guard: (frame) => frame?.contentWindow?.owsfzSettings,
     // The page reads its configuration at load only and no event reports a change, so re-read it.
-    afterClose: () => refreshConfigDerivedState(),
+    afterClose: () => {
+      refreshConfigDerivedState();
+      // FR-145: however Settings was closed, no unsaved preview stays on this page.
+      clearPreviewProperties(window);
+      applyActivePalette(window, getApiKey());
+    },
   });
 }
 

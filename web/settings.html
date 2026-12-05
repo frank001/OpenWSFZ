@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OpenWSFZ — Settings</title>
   <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/paletteBoot.js"></script>
 </head>
 <body>
 
@@ -57,6 +58,10 @@
         <button type="button" class="settings-tab-btn"
                 role="tab" aria-selected="false" aria-controls="tab-external-programs" id="tab-btn-external-programs">
           External Programs
+        </button>
+        <button type="button" class="settings-tab-btn"
+                role="tab" aria-selected="false" aria-controls="tab-colours" id="tab-btn-colours">
+          Colours
         </button>
       </div>
 
@@ -1039,6 +1044,31 @@
         </fieldset>
 
       </div><!-- /tab-external-programs -->
+
+      <!-- ── Colours (FR-145): palettes in their own files, with a live preview ─────────── -->
+      <div id="tab-colours" class="settings-tab-panel" role="tabpanel" aria-labelledby="tab-btn-colours">
+        <div class="field-group">
+          <label for="palette-select">Palette</label>
+          <div class="input-with-action palette-actions">
+            <select id="palette-select"></select>
+            <button type="button" id="palette-copy">Copy</button>
+            <button type="button" id="palette-rename" hidden>Rename</button>
+            <button type="button" id="palette-delete" hidden>Delete</button>
+            <button type="button" id="palette-reset" hidden>Reset to built-in</button>
+          </div>
+          <p class="field-hint">
+            Choosing a palette applies it at once. Changes below show at once and are kept with Save.
+            The sign-in page keeps its built-in colours.
+          </p>
+          <p class="field-hint">
+            Cannot read a page? Add <code>?palette=default</code> to the end of its address to see the
+            built-in colours.
+          </p>
+          <p id="palette-message" class="tx-notice" role="alert" hidden></p>
+        </div>
+        <div id="palette-contrast" aria-live="polite"></div>
+        <div id="palette-rows"></div>
+      </div><!-- /tab-colours -->
 
       <div class="form-footer">
         <button id="save-btn" type="button" class="primary">Save</button>
