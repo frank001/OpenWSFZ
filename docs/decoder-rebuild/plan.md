@@ -1,10 +1,16 @@
 # Decoder rebuild: plan
 
-**Status:** APPROVED by the Product Owner, 2026-11-24 ("1-5 ok, write the specs for qa"). All five §9 proposals were accepted as written. Specs: [`spec-dr0-dr1-measure-and-relief.md`](spec-dr0-dr1-measure-and-relief.md) and [`spec-dr2-lean-decoder.md`](spec-dr2-lean-decoder.md). **Progress since then: §0 below (updated 2026-11-28).** §1–§9 are the plan as approved and are kept as the record. Where §0 contradicts them, §0 wins.
+**Status:** APPROVED by the Product Owner, 2026-11-24 ("1-5 ok, write the specs for qa"). All five §9 proposals were accepted as written. Specs: [`spec-dr0-dr1-measure-and-relief.md`](spec-dr0-dr1-measure-and-relief.md) and [`spec-dr2-lean-decoder.md`](spec-dr2-lean-decoder.md). **Progress since then: §0 below (updated 2026-11-28; phase table and §0.4 corrected 2026-12-05).** §1–§9 are the plan as approved and are kept as the record. Where §0 contradicts them, §0 wins.
 
 ---
 
 ## 0. Where the programme stands (Architect, 2026-11-28; `main` `c6d54afb`, VERSION 1.1)
+
+**Correction, 2026-12-05 (`main` `0497775f`, VERSION 1.9):** all four build phases are done; the classic decoder was
+removed on 2026-11-29 (REMOVE-CLASSIC, PR #316, v1.3). The figures in §0.2 and §0.3 are still those of 2026-11-28.
+The decoder work stays **paused** (Product Owner, 2026-11-29, confirmed 2026-12-05). Since the pause, two separate
+issue fixes have gone in on lean, each on its own go: #327 (decodes before the slot ends, v1.7) and #328 (subtraction of
+signals only partly inside the window, v1.8).
 
 ### 0.1 Phases
 
@@ -14,7 +20,7 @@
 | 1: quick relief (DR-1) | ❌ skipped 2026-11-24. Settings gave ≈ 0 CPU relief | §5 |
 | 2: build lean (DR-2, steps 2a–2e) | ✅ done 2026-11-25. The Product Owner accepted the numbers as **targets, not gates** (rate and CPU missed, ours_only met). The default thread count became the machine's maximum. | `spec-dr2-lean-decoder.md`, `qa/decoder-rebuild/dr2e-result.md` |
 | 3: switch over (DR-3) | ✅ #295, 2026-11-26: **lean is the default engine** (v1.1), a stored `classic` migrates once, plus the duplicate fix (+3.19 pp on S40) | `qa/rr-study/results/2026-11-26-lc-base/dr3-s40-replay.md` |
-| 4: delete classic (DR-4) | ⏳ **not started, not requested.** Classic stays selectable. `kMinScorePass2` must survive it (§4.4). | §5 |
+| 4: delete classic (DR-4) | ✅ REMOVE-CLASSIC, PR #316, 2026-11-29 (v1.3, shim 20260085): the classic decoder is out of the build; its config keys are ignored at load with one start-up line naming them. `kMinScorePass2` survived (§4.4). | PR #316 |
 
 ### 0.2 After the switch: decode-rate levers on lean
 
@@ -71,7 +77,7 @@ The gain grows with crowding and is absent below about 25 decodes per cycle. On 
   - No lever.
   - **The second-phase call was priced as well:** +0.197 pp for +5.8 % CPU, with false output at 0.55 × the rescues. Not built.
   - **⏸️ Paused again.** See `spec-tb-start.md` §5a–§5c.
-- **DR-4** (delete classic) and the CPU target are the plan's own unfinished items. Neither has been requested.
+- **The CPU target** is the plan's only unfinished item (DR-4 was done on 2026-11-29, see §0.1). It has not been requested.
 - **The Product Owner's question of 2026-11-27, whether to pause the decoder work here,** stays open. The gap to WSJT-X is 9.7–13.1 pp on the strict count and 2.4–4.9 % counting our unconfirmed decodes.
 **Author:** Architect (AI-assisted), 2026-11-24T17:00Z
 **Requested by the Product Owner, 2026-11-24:** *"I want to rebuild the decoder and decoding phases from scratch using all the knowledge that we have gathered up to now. It needs to be leaner, decoding phases combined where possible. It has now become a CPU-heavy application and it should not be."*
