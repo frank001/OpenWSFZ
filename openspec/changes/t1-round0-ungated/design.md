@@ -18,7 +18,7 @@ Architect spec `qa/rr-study/2026-12-06-1636-architect-to-qa-spec-t1-round0.md`; 
 - **D2 The fail list.** Extend `:1654-1655` to `(b_st == FTZ_B_GATED_OUT && ((round > 0 && ungated_on) || (round == 0 && primary_ungated_on)))`.
 - **D3 No struct change.** One new bit in `ftz_params_t.flags`; the params version does not change (its meaning is unchanged); the managed `LeanCycleParams` gains one member, written into the wire flags where the residual flag is.
 - **D4 Test seam.** `ftz_residual_b_accept` is a test export that makes the residual rule unit-testable. If a round-0 `GATED_OUT` fixture is hard to synthesise, extract the round-0 rule the same way (a tiny pure function and a test export); say so in the hand-back.
-- **D5 Default false** in this change. The Captain sets the default from QA's OFF/ON whole-night replay; flipping it is a one-line change.
+- **D5 Default true** (Captain, 2026-12-06: "option 1", after QA's OFF/ON whole-night replay: net +423 matched, +153 unmatched rows, decoder CPU +1.3 %). The first build was false; the follow-up flips the default in `DecoderConfig` (constructor and `init`) and the tests that assert absent-key behaviour. A configuration file without the key therefore gets the ungating on after the upgrade.
 
 ## Risks
 

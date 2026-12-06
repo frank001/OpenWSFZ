@@ -21,12 +21,12 @@ The lean decoder SHALL accept a new parameter flag `FTZ_FLAG_PRIMARY_UNGATED` (5
 
 ### Requirement: FR-152 The setting decoder.coherentFallbackPrimaryUngated
 
-The configuration SHALL provide `decoder.coherentFallbackPrimaryUngated` (boolean, **default false**): absent means false; an explicit true or false round-trips through the configuration file and the configuration POST (an overlay); a change reaches the decoder before the next cycle. The decoder SHALL pass the flag into the lean request at both call sites whenever the setting is true (and `decoder.effort` is not `fast`), **whatever `decoder.coherentFallbackAudio` is** (round 0 reads the original audio in every mode).
+The configuration SHALL provide `decoder.coherentFallbackPrimaryUngated` (boolean, **default true**): absent means true (a configuration file without the key gets the ungating on); an explicit true or false round-trips through the configuration file and the configuration POST (an overlay); a change reaches the decoder before the next cycle. The decoder SHALL pass the flag into the lean request at both call sites whenever the setting is true (and `decoder.effort` is not `fast`), **whatever `decoder.coherentFallbackAudio` is** (round 0 reads the original audio in every mode).
 
 #### Scenario: Absent key
 
 - **WHEN** the configuration has no such key
-- **THEN** the setting is false and the flag is not passed
+- **THEN** the setting is true and the flag is passed (unless `decoder.effort` is `fast`); an explicit `false` turns it off
 
 #### Scenario: A change while running
 
