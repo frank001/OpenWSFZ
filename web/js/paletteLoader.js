@@ -12,6 +12,16 @@ export const PALETTE_CSS_URL = '/api/v1/palette/active.css';
 export const STYLE_ID = 'active-palette';
 /** Dispatched on a window after its palette changed, so canvas drawing reads the colours again. */
 export const PALETTE_EVENT = 'palette-changed';
+/**
+ * Dispatched on a window only when new palette CSS was injected into it (not by an unsaved preview), so
+ * the Colours tab can tell that the palette in use, or a file, changed elsewhere (A12.3).
+ */
+export const PALETTE_APPLIED_EVENT = 'palette-css-applied';
+/** How often a page asks whether the palette changed (A12.2); a 304 is a few hundred bytes. */
+export const PALETTE_RECHECK_MS = 10_000;
+
+/** The ETag of the CSS last injected into each window. */
+const lastEtag = new WeakMap();
 
 /** The page's own address, or the parent's (the Settings window is a frame), asks for the built-in colours. */
 export function wantsBuiltIn(win) {
@@ -43,30 +53,63 @@ export function injectPaletteCss(win, css) {
   }
   style.textContent = css;
   win.dispatchEvent(new win.Event(PALETTE_EVENT));
+  win.dispatchEvent(new win.Event(PALETTE_APPLIED_EVENT));
 }
 
 /**
- * Fetches and applies the active palette in `win`.
+ * Fetches and applies the active palette in `win`. When the CSS is what the window already has (the
+ * daemon answers 304 to the ETag), nothing is touched. A `?palette=default` window asks for nothing.
  *
  * @param {Window} win
  * @param {string|null} key the API key, if any
- * @returns {Promise<boolean>} true when something was applied
+ * @returns {Promise<boolean>} true when new CSS was applied
  */
 export async function applyActivePalette(win, key) {
   if (wantsBuiltIn(win)) return false;
 
   let css;
   try {
+    const known = lastEtag.get(win);
     const response = await win.fetch(PALETTE_CSS_URL, {
-      headers: key ? { 'X-Api-Key': key } : {},
+      headers: { ...(key ? { 'X-Api-Key': key } : {}), ...(known ? { 'If-None-Match': known } : {}) },
       cache: 'no-store',
     });
-    if (!response.ok) return false;
+    if (response.status === 304 || !response.ok) return false;
     css = await response.text();
+    const etag = response.headers?.get?.('ETag');
+    if (etag) lastEtag.set(win, etag); else lastEtag.delete(win);
   } catch {
     return false;
   }
 
   injectPaletteCss(win, css);
   return true;
+}
+
+/** The palette changed (the daemon said so): every window in `windows` reads it again (A12.1). */
+export function applyEverywhere(windows, key) {
+  return Promise.all(windows.map((win) => applyActivePalette(win, key)));
+}
+
+/**
+ * A12.2: asks again every `intervalMs`, and whenever the page becomes visible or gains focus, so pages
+ * without a WebSocket and hand-edited files are followed without a file watcher. Returns a stop function.
+ * Timers and the page are passed in so the test can drive them.
+ *
+ * @param {Window} win
+ * @param {() => string|null} getKey
+ * @param {{setInterval?: Function, clearInterval?: Function, intervalMs?: number}} [timers]
+ */
+export function watchPalette(win, getKey, { setInterval: every = win.setInterval.bind(win),
+  clearInterval: stopEvery = win.clearInterval.bind(win), intervalMs = PALETTE_RECHECK_MS } = {}) {
+  const check = () => { applyActivePalette(win, getKey()); };
+  const onVisible = () => { if (win.document.visibilityState === 'visible') check(); };
+  const timer = every(check, intervalMs);
+  win.document.addEventListener('visibilitychange', onVisible);
+  win.addEventListener('focus', check);
+  return () => {
+    stopEvery(timer);
+    win.document.removeEventListener('visibilitychange', onVisible);
+    win.removeEventListener('focus', check);
+  };
 }

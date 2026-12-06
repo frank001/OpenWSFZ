@@ -1064,6 +1064,13 @@
             </p>
             <p class="field-hint">Cannot read a page? Add <code>?palette=default</code> to its address.</p>
             <p id="palette-message" class="tx-notice" role="alert" hidden></p>
+            <div id="palette-conflict" class="tx-notice" role="alert" hidden>
+              <p>This palette was changed on another screen.</p>
+              <div class="palette-buttons">
+                <button type="button" id="palette-load-theirs">Load theirs</button>
+                <button type="button" id="palette-keep-mine">Keep mine</button>
+              </div>
+            </div>
           </div>
 
           <div class="palette-main">

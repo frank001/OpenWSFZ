@@ -35,7 +35,7 @@ import { shouldCaptureDecode, buildTranscriptEntry, pushTranscriptEntry,
          TRANSCRIPT_LOG_MAX }                                               from './qsoTranscript.js';
 import { describeAbortReason } from './pttReasons.js';
 import { extractCqCallsign } from './cqCaller.js';
-import { applyActivePalette, clearPreviewProperties, PALETTE_EVENT } from './paletteLoader.js';
+import { applyActivePalette, applyEverywhere, clearPreviewProperties, PALETTE_EVENT } from './paletteLoader.js';
 
 const MAX_DECODE_ROWS = 200;
 
@@ -2372,6 +2372,17 @@ document.addEventListener('DOMContentLoaded', () => {
     // FR-130: something one screen can change has changed; the notice carries nothing, so read it.
     if (event.type === 'stateChanged') {
       refreshConfigDerivedState();
+      return;
+    }
+
+    // FR-144 (A12.1): the palette in use, or which one is in use, changed (perhaps on another screen). The
+    // notice carries no colours: this page and the windows it holds (Settings, Radio) fetch the CSS again;
+    // each one repaints its canvases and rebuilds the waterfall table on the event that applying raises.
+    if (event.type === 'paletteChanged') {
+      const frames = Array.from(document.querySelectorAll('dialog iframe'))
+        .map((frame) => frame.contentWindow)
+        .filter(Boolean);
+      applyEverywhere([window, ...frames], getApiKey());
       return;
     }
 

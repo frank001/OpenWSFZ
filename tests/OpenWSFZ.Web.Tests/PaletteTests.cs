@@ -1,5 +1,7 @@
 using System.Net;
+using System.Net.WebSockets;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
@@ -23,6 +25,7 @@ public sealed class PaletteTests : IAsyncLifetime
     private readonly Capture _log = new();
     private WebApplication _app = null!;
     private HttpClient _client = null!;
+    private ClientWebSocket _screen = null!;
 
     private sealed class Capture : ILogger
     {
@@ -43,11 +46,18 @@ public sealed class PaletteTests : IAsyncLifetime
             configureServices: s => s.AddSingleton(store));
         await _app.StartAsync();
         var address = _app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
-        _client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{new Uri(address).Port}") };
+        var port = new Uri(address).Port;
+        _client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+
+        // A second screen: it hears what the daemon tells every page.
+        _screen = new ClientWebSocket();
+        await _screen.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/api/v1/ws"), CancellationToken.None);
+        TypeOf(await ReadFrameAsync()).Should().Be("status");
     }
 
     public async Task DisposeAsync()
     {
+        _screen.Dispose();
         _client.Dispose();
         await _app.StopAsync();
         await _app.DisposeAsync();
@@ -73,6 +83,69 @@ public sealed class PaletteTests : IAsyncLifetime
     private async Task<JsonNode> List() => JsonNode.Parse(await _client.GetStringAsync("/api/v1/palettes"))!;
     private async Task<string> Css() => await _client.GetStringAsync("/api/v1/palette/active.css");
     private static string[] Strings(JsonNode node) => node.AsArray().Select(n => n!.GetValue<string>()).ToArray();
+
+    private static readonly TimeSpan FrameTimeout = TimeSpan.FromSeconds(10);
+
+    private async Task<string> ReadFrameAsync()
+    {
+        using var cts = new CancellationTokenSource(FrameTimeout);
+        var buffer = new byte[4096];
+        using var message = new MemoryStream();
+        WebSocketReceiveResult result;
+        do
+        {
+            result = await _screen.ReceiveAsync(new ArraySegment<byte>(buffer), cts.Token);
+            message.Write(buffer, 0, result.Count);
+        } while (!result.EndOfMessage);
+        return Encoding.UTF8.GetString(message.ToArray());
+    }
+
+    private static string TypeOf(string frame)
+    {
+        using var doc = JsonDocument.Parse(frame);
+        return doc.RootElement.GetProperty("type").GetString()!;
+    }
+
+    /// <summary>Frames the second screen gets, heartbeats dropped, up to and including the first of <paramref name="type"/>.</summary>
+    private async Task<List<string>> TypesUntilAsync(string type)
+    {
+        var types = new List<string>();
+        while (true)
+        {
+            var got = TypeOf(await ReadFrameAsync());
+            if (got == "heartbeat") continue;
+            types.Add(got);
+            if (got == type) return types;
+        }
+    }
+
+    private bool _primed;
+
+    /// <summary>
+    /// The first abort changes the configuration (arm off), so it sends a status and two notices; later ones
+    /// send one notice. Run once, before anything is counted, so every later abort is exactly one notice.
+    /// </summary>
+    private async Task PrimeAsync()
+    {
+        if (_primed) return;
+        _primed = true;
+        (await _client.PostAsync("/api/v1/tx/abort", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await TypesUntilAsync("stateChanged")).Should().Equal("status", "stateChanged");
+        await TypesUntilAsync("stateChanged");
+    }
+
+    /// <summary>
+    /// How many <c>paletteChanged</c> notices the second screen got from <paramref name="actions"/>: they run,
+    /// then an abort (which always sends one <c>stateChanged</c>) closes the window, so nothing is waited
+    /// for by the clock.
+    /// </summary>
+    private async Task<int> NoticesAfterAsync(Func<Task> actions)
+    {
+        await PrimeAsync();
+        await actions();
+        (await _client.PostAsync("/api/v1/tx/abort", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        return (await TypesUntilAsync("stateChanged")).Count(t => t == "paletteChanged");
+    }
 
     private string[] FilesInFolder()
         => Directory.Exists(Folder) ? Directory.GetFiles(Folder).Select(p => Path.GetFileName(p)).Order(StringComparer.Ordinal).ToArray() : [];
@@ -153,6 +226,85 @@ public sealed class PaletteTests : IAsyncLifetime
 
         var response = await _client.GetAsync("/api/v1/palette/active.css");
         response.Content.Headers.ContentType!.MediaType.Should().Be("text/css");
+    }
+
+    // ── T22: the notice (A12.1) ──────────────────────────────────────────────
+
+    [Fact(DisplayName = "FR-144: T22: Use, Save of the one in use, Delete of it, Reset of Default in use and Rename of it each send one paletteChanged")]
+    public async Task Notice_IsSentOnEachActionThatChangesWhatIsInUse()
+    {
+        // Saving palettes that are not in use changes nothing in use.
+        (await NoticesAfterAsync(async () =>
+        {
+            await Put("Night", """{ "--color-bg": "#000000" }""");
+            await Put("Dusk", """{ "--color-bg": "#111111" }""");
+        })).Should().Be(0);
+
+        (await NoticesAfterAsync(async () => (await Activate("Night")).EnsureSuccessStatusCode())).Should().Be(1, "Use");
+        (await NoticesAfterAsync(async () => (await Put("Night", """{ "--color-bg": "#222222" }""")).EnsureSuccessStatusCode()))
+            .Should().Be(1, "Save of the one in use");
+        (await NoticesAfterAsync(async () => (await Rename("Night", "Dawn")).EnsureSuccessStatusCode()))
+            .Should().Be(1, "Rename of the one in use");
+        (await NoticesAfterAsync(async () => (await _client.DeleteAsync("/api/v1/palettes/Dawn")).EnsureSuccessStatusCode()))
+            .Should().Be(1, "Delete of the one in use: Default takes over");
+
+        // Default is in use now; saving a change to it is itself a notice.
+        (await NoticesAfterAsync(async () => (await Put("Default", """{ "--color-bg": "#010101" }""")).EnsureSuccessStatusCode()))
+            .Should().Be(1, "Save of Default in use");
+        (await NoticesAfterAsync(async () => (await _client.PostAsync("/api/v1/palettes/Default/reset", null)).EnsureSuccessStatusCode()))
+            .Should().Be(1, "Reset of Default in use");
+    }
+
+    [Fact(DisplayName = "FR-144: T22: Copy, and a save, rename or delete of a palette not in use, send nothing")]
+    public async Task Notice_IsNotSentForWhatIsNotInUse()
+    {
+        var notices = await NoticesAfterAsync(async () =>
+        {
+            await Put("Night", """{ "--color-bg": "#000000" }""");
+            await Put("Dusk", """{ "--color-bg": "#111111" }""");
+            (await Copy("Night", "Night copy")).EnsureSuccessStatusCode();
+            (await Put("Dusk", """{ "--color-bg": "#333333" }""")).EnsureSuccessStatusCode();
+            (await Rename("Dusk", "Twilight")).EnsureSuccessStatusCode();
+            (await _client.DeleteAsync("/api/v1/palettes/Twilight")).EnsureSuccessStatusCode();
+            (await _client.PostAsync("/api/v1/palettes/Default/reset", null)).EnsureSuccessStatusCode();   // Default's file is absent anyway
+        });
+
+        notices.Should().Be(0);
+    }
+
+    // ── T24: the ETag (A12.2) ────────────────────────────────────────────────
+
+    private async Task<HttpResponseMessage> CssIfNoneMatch(string? etag)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/palette/active.css");
+        if (etag is not null) request.Headers.TryAddWithoutValidation("If-None-Match", etag);
+        return await _client.SendAsync(request);
+    }
+
+    [Fact(DisplayName = "FR-144: T24: active.css has an ETag; 304 when unchanged, 200 after a change, a hand edit included")]
+    public async Task ActiveCss_ETag()
+    {
+        await Put("Night", """{ "--color-bg": "#000000" }""");
+        await Activate("Night");
+
+        var first = await CssIfNoneMatch(null);
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        var etag = first.Headers.ETag!.Tag;
+
+        (await CssIfNoneMatch(etag)).StatusCode.Should().Be(HttpStatusCode.NotModified);
+        (await CssIfNoneMatch("\"other\"")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await Put("Night", """{ "--color-bg": "#222222" }""");
+        var changed = await CssIfNoneMatch(etag);
+        changed.StatusCode.Should().Be(HttpStatusCode.OK, "a save");
+        changed.Headers.ETag!.Tag.Should().NotBe(etag);
+
+        var handEdited = changed.Headers.ETag.Tag;
+        File.WriteAllText(Path.Combine(Folder, "Night.json"), """{ "name": "Night", "tokens": { "--color-bg": "#444444" } }""");
+        var afterEdit = await CssIfNoneMatch(handEdited);
+        afterEdit.StatusCode.Should().Be(HttpStatusCode.OK, "a file edited by hand");
+        (await afterEdit.Content.ReadAsStringAsync()).Should().Contain("#444444");
+        (await CssIfNoneMatch(afterEdit.Headers.ETag!.Tag)).StatusCode.Should().Be(HttpStatusCode.NotModified);
     }
 
     // ── T10: the store ───────────────────────────────────────────────────────

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
@@ -14,12 +16,31 @@ internal static class PaletteEndpoints
 {
     private const int MaxBodyBytes = 64 * 1024;
 
-    public static void Map(IEndpointRouteBuilder app, PaletteStore store)
+    /// <summary>
+    /// Maps the endpoints. <paramref name="inUseChanged"/> is called after any request that changed the
+    /// palette in use or which one is in use (and after nothing else), so the pages can be told (A12.1).
+    /// </summary>
+    public static void Map(IEndpointRouteBuilder app, PaletteStore store, Action? inUseChanged = null)
     {
+        // What the pages show can only change through a request that changes (name, CSS) of the one in use.
+        IResult Changing(Func<IResult> act)
+        {
+            var before = store.InUse();
+            var result = act();
+            if (store.InUse() != before) inUseChanged?.Invoke();
+            return result;
+        }
+
+        // A12.2: an ETag (a hash of the generated CSS) so a re-check costs a 304, and a hand edit shows.
         app.MapGet("/api/v1/palette/active.css", (HttpContext context) =>
         {
+            var css  = store.ActiveCss();
+            var etag = "\"" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(css)), 0, 8).ToLowerInvariant() + "\"";
             context.Response.Headers.CacheControl = "no-store";
-            return Results.Text(store.ActiveCss(), "text/css");
+            context.Response.Headers.ETag = etag;
+            return context.Request.Headers.IfNoneMatch.Contains(etag)
+                ? Results.StatusCode(StatusCodes.Status304NotModified)
+                : Results.Text(css, "text/css");
         });
 
         app.MapGet("/api/v1/palettes", () =>
@@ -53,7 +74,7 @@ internal static class PaletteEndpoints
 
         app.MapPut("/api/v1/palettes/active", async (HttpRequest request) =>
             await BodyAsync(request) is { } body && Text(body["name"]) is { } name
-                ? Answer(store.SetActive(name))
+                ? Changing(() => Answer(store.SetActive(name)))
                 : Results.BadRequest("A JSON body with a name is required."));
 
         app.MapPut("/api/v1/palettes/{name}", async (string name, HttpRequest request) =>
@@ -67,22 +88,25 @@ internal static class PaletteEndpoints
                 if (Text(node) is not { } value) return Answer(PaletteError.BadValue);
                 entries[token] = value;
             }
-            return Answer(store.Save(name, entries));
+            return Changing(() => Answer(store.Save(name, entries)));
         });
 
-        app.MapPost("/api/v1/palettes/Default/reset", () =>
+        app.MapPost("/api/v1/palettes/Default/reset", () => Changing(() =>
         {
             store.ResetDefault();
             return Results.Ok();
-        });
+        }));
 
         app.MapPost("/api/v1/palettes/{name}/copy", async (string name, HttpRequest request) =>
             Answer(store.Copy(name, Text((await BodyAsync(request))?["newName"]))));
 
         app.MapPost("/api/v1/palettes/{name}/rename", async (string name, HttpRequest request) =>
-            Answer(store.Rename(name, Text((await BodyAsync(request))?["newName"]))));
+        {
+            var newName = Text((await BodyAsync(request))?["newName"]);
+            return Changing(() => Answer(store.Rename(name, newName)));
+        });
 
-        app.MapDelete("/api/v1/palettes/{name}", (string name) => Answer(store.Delete(name)));
+        app.MapDelete("/api/v1/palettes/{name}", (string name) => Changing(() => Answer(store.Delete(name))));
     }
 
     private static IResult Answer(PaletteError error) => error switch

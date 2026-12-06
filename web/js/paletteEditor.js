@@ -6,7 +6,7 @@
  */
 
 import { getApiKey, redirectToLogin } from './api.js';
-import { applyActivePalette, clearPreviewProperties, PALETTE_EVENT } from './paletteLoader.js';
+import { applyActivePalette, clearPreviewProperties, PALETTE_APPLIED_EVENT, PALETTE_EVENT } from './paletteLoader.js';
 import { contrastWarnings, pickerValue } from './paletteEditorLogic.js';
 import { copyName, createPaletteModel, DEFAULT_NAME } from './paletteModel.js';
 import { PORTRAIT_QUERY, LANDSCAPE_QUERY } from './phoneLayout.js';
@@ -89,7 +89,9 @@ export function createPaletteEditor({ onChange }) {
   const buttons  = {
     use: byId('palette-use'), copy: byId('palette-copy'), rename: byId('palette-rename'),
     remove: byId('palette-delete'), reset: byId('palette-reset'), undo: byId('palette-undo'), save: byId('palette-save'),
+    theirs: byId('palette-load-theirs'), mine: byId('palette-keep-mine'),
   };
+  const conflict = byId('palette-conflict');
 
   let visible = false;
   /** token → its row's elements, for the rows on screen */
@@ -217,6 +219,9 @@ export function createPaletteEditor({ onChange }) {
       return line;
     }));
 
+    // A12.3: the edited palette was changed on another screen.
+    conflict.hidden = !state.conflict;
+
     const isDefault = state.selected === DEFAULT_NAME;
     buttons.rename.disabled = isDefault;
     buttons.remove.disabled = isDefault;
@@ -281,7 +286,13 @@ export function createPaletteEditor({ onChange }) {
   buttons.reset.addEventListener('click', () => {
     if (window.confirm('Reset the Default palette to the built-in colours?')) act(() => model.reset());
   });
-  buttons.undo.addEventListener('click', () => { say(''); model.undo(); });
+  buttons.undo.addEventListener('click', () => { say(''); act(() => model.undo()); });
+  buttons.theirs.addEventListener('click', () => act(() => model.loadTheirs()));
+  buttons.mine.addEventListener('click', () => model.keepMine());
+
+  // A12.1/A12.2: new CSS reached this page (the daemon's notice, the re-check, or our own action): read the
+  // list and the selected palette again. Edits are never overwritten.
+  window.addEventListener(PALETTE_APPLIED_EVENT, () => { if (state.tokens.length) act(() => model.refresh()); });
   buttons.save.addEventListener('click', () => act(() => model.save()));
 
   // A list box on a wide screen, a plain select box on a phone (A11.7).

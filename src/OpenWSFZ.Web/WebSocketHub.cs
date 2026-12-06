@@ -446,6 +446,14 @@ internal static class WebSocketHub
         => BroadcastToScope(scope, JsonSerializer.Serialize(
             new WsStateChangedMessage("stateChanged"), AppJsonContext.Default.WsStateChangedMessage));
 
+    /// <summary>
+    /// Tells every page of one app instance that the palette in use, or which one is in use, changed (FR-144).
+    /// The frame carries no colours: the pages fetch the CSS through the authenticated endpoint.
+    /// </summary>
+    internal static Task BroadcastPaletteChanged(Guid scope)
+        => BroadcastToScope(scope, JsonSerializer.Serialize(
+            new WsPaletteChangedMessage("paletteChanged"), AppJsonContext.Default.WsPaletteChangedMessage));
+
     /// <summary>A QSO was logged from a page: other pages close their log dialog for it (FR-130).</summary>
     internal static Task BroadcastQsoLogged(Guid scope, string callsign, string startUtc)
         => BroadcastToScope(scope, JsonSerializer.Serialize(

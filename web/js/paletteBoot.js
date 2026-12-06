@@ -5,6 +5,8 @@
  */
 
 import { getApiKey } from './api.js';
-import { applyActivePalette } from './paletteLoader.js';
+import { applyActivePalette, watchPalette } from './paletteLoader.js';
 
 applyActivePalette(window, getApiKey());
+// A12.2: a change made elsewhere, or a file edited by hand, shows within about 10 s.
+watchPalette(window, getApiKey);

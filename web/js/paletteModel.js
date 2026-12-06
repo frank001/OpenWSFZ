@@ -42,6 +42,11 @@ export function sameColour(a, b) {
   return !!x && !!y && x.every((c, i) => c === y[i]) && Math.abs(alphaOf(a) - alphaOf(b)) < 0.005;
 }
 
+/** A palette file's entries as one comparable text (key order does not matter); null for no file. */
+export function snapshotOf(entries) {
+  return entries ? JSON.stringify(Object.entries(entries).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : null;
+}
+
 /** The name proposed for a copy. */
 export function copyName(name) {
   const suffix = ' copy';
@@ -70,6 +75,12 @@ export function createPaletteModel({ api, ask, onChange = () => {} }) {
     boxes: new Map(),
     /** "token.channel" → reason */
     errors: new Map(),
+    /** What the selected palette's file held when this tab last read or wrote it (snapshotOf). */
+    baseline: null,
+    /** The file as it is now, while `conflict` is set. */
+    arrived: null,
+    /** null, or 'changed' / 'gone': the selected palette was changed elsewhere while it has unsaved edits (A12.3). */
+    conflict: null,
   };
 
   /** An A box only where the colour has alpha. */
@@ -93,6 +104,8 @@ export function createPaletteModel({ api, ask, onChange = () => {} }) {
     state.inUse = list.active;
     state.selected = list.names.find((n) => n.toLowerCase() === name?.trim().toLowerCase()) ?? list.active;
     state.loadedEntries = (await api.read(state.selected)).entries;
+    state.baseline = snapshotOf(state.loadedEntries);
+    state.conflict = null;
     state.saved = effectiveValues(state.tokens, state.loadedEntries);
     showValues(state.saved);
     onChange();
@@ -131,7 +144,47 @@ export function createPaletteModel({ api, ask, onChange = () => {} }) {
     apply(token);
   }
 
-  function undo() {
+  /**
+   * A change arrived from elsewhere (the palette in use, or a file): the list is read again, and so is the
+   * selected palette. Edits are never overwritten; with edits, a change to the selected palette itself is
+   * reported as a conflict (A12.3). Without edits the tab simply shows the new state.
+   */
+  async function refresh() {
+    const list = await api.list();
+    state.names = list.names;
+    state.invalidNames = list.invalid;
+    state.inUse = list.active;
+
+    const found = list.names.find((n) => n.toLowerCase() === state.selected.toLowerCase());
+    let snap = null;
+    if (found) {
+      state.selected = found;
+      try { snap = snapshotOf((await api.read(found)).entries); } catch { snap = null; }
+    }
+    if (snap === state.baseline) { onChange(); return; }
+
+    if (!dirty()) { await load(snap === null ? undefined : state.selected); return; }
+    state.conflict = snap === null ? 'gone' : 'changed';
+    state.arrived = snap;
+    onChange();
+  }
+
+  /** "Keep mine": the edits stay, and the next Save overwrites (or creates the palette again). */
+  function keepMine() {
+    state.baseline = state.arrived;
+    state.conflict = null;
+    onChange();
+  }
+
+  /** "Load theirs": the edits are dropped for the palette as it is now (the one in use when it is gone). */
+  async function loadTheirs() {
+    const gone = state.conflict === 'gone';
+    await load(gone ? undefined : state.selected);
+  }
+
+  /** Back to the last saved state; when the file changed elsewhere meanwhile, to the file as it is now. */
+  async function undo() {
+    if (state.conflict) { await loadTheirs(); return; }
     showValues(state.saved);
     onChange();
   }
@@ -149,7 +202,7 @@ export function createPaletteModel({ api, ask, onChange = () => {} }) {
     if (!dirty()) return true;
     const answer = await ask({ canSave: canSave() });
     if (answer === 'save') return save();
-    if (answer === 'discard') { undo(); return true; }
+    if (answer === 'discard') { await undo(); return true; }
     return false;
   }
 
@@ -170,6 +223,9 @@ export function createPaletteModel({ api, ask, onChange = () => {} }) {
     pick,
     undo,
     save,
+    refresh,
+    keepMine,
+    loadTheirs,
     /** Selecting is for editing only: the palette in use does not change. */
     select: (name) => (name === state.selected ? Promise.resolve(true) : guarded(() => load(name))),
     use: () => guarded(async () => { await api.setActive(state.selected); await load(state.selected); }),

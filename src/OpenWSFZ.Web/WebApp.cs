@@ -1166,7 +1166,7 @@ public static class WebApp
         // Colour palettes (FR-144): mapped only where the host gave them a folder (the daemon does;
         // most test fixtures do not).
         if (app.Services.GetService<PaletteStore>() is { } palettes)
-            PaletteEndpoints.Map(app, palettes);
+            PaletteEndpoints.Map(app, palettes, () => _ = WebSocketHub.BroadcastPaletteChanged(scope));
 
         // Rig set endpoints (issue #252, FR-114).
         RigEndpoints.Map(app, app.Services.GetService<IRigController>(), app.Services.GetService<IRigControlsView>());

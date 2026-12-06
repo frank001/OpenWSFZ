@@ -205,3 +205,124 @@ test('FR-145: the tab as drawn: list, five buttons, waterfall bar, Show group, f
   const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.settings-tabs \{\s*display: flex;\s*flex-wrap: nowrap;[^}]*overflow-x: auto;/);
 });
+
+// ── T25: a change arrives from another screen (A12.3) ────────────────────────────────────────────────
+
+test('FR-144: T25: without edits an arriving change is simply shown; the list is refreshed', async () => {
+  const { model, files, store } = await make();
+  await model.select('Night');
+
+  files.set('Night', { '--color-bg': '#112233' });      // another screen saved it
+  files.set('Dusk', {}); store.active = 'Dusk';          // and used another one
+  await model.refresh();
+
+  assert.deepEqual(model.state.names, ['Default', 'Night', 'Dusk']);
+  assert.equal(model.state.inUse, 'Dusk');
+  assert.equal(model.state.current['--color-bg'], '#112233');
+  assert.equal(model.state.conflict, null);
+});
+
+test('FR-144: T25: with edits, a change to ANOTHER palette keeps the edits and the preview; only the list moves', async () => {
+  const { model, files, store } = await make();
+  await model.select('Night');
+  model.setBox('--color-bg', 'r', '9');
+  const mine = model.state.current['--color-bg'];
+
+  files.set('Default', { '--color-bg': '#abcdef' });
+  store.active = 'Night';
+  await model.refresh();
+
+  assert.equal(model.state.conflict, null, 'no notice: it is not the edited palette');
+  assert.equal(model.state.inUse, 'Night');
+  assert.equal(model.state.current['--color-bg'], mine);
+  assert.equal(model.dirty(), true);
+});
+
+test('FR-144: T25: the edited palette changed elsewhere: a notice; Keep mine keeps the edits and Save overwrites', async () => {
+  const { model, files, store } = await make();
+  await model.select('Night');
+  model.setBox('--color-bg', 'r', '9');
+  const mine = model.state.current['--color-bg'];
+
+  files.set('Night', { '--color-bg': '#445566' });
+  await model.refresh();
+  assert.equal(model.state.conflict, 'changed');
+  assert.equal(model.state.current['--color-bg'], mine, 'edits are never overwritten');
+
+  await model.refresh();   // asking again does not lose the choice to make
+  assert.equal(model.state.conflict, 'changed');
+
+  model.keepMine();
+  assert.equal(model.state.conflict, null);
+  await model.refresh();
+  assert.equal(model.state.conflict, null, 'the same change is not announced twice');
+  assert.equal(model.state.current['--color-bg'], mine);
+
+  assert.equal(await model.save(), true);
+  assert.equal(files.get('Night')['--color-bg'], mine);
+  assert.ok(store.calls.includes('put Night'));
+});
+
+test('FR-144: T25: Load theirs drops the edits for the palette as it is now', async () => {
+  const { model, files } = await make();
+  await model.select('Night');
+  model.setBox('--color-bg', 'r', '9');
+  files.set('Night', { '--color-bg': '#445566' });
+  await model.refresh();
+
+  await model.loadTheirs();
+
+  assert.equal(model.state.conflict, null);
+  assert.equal(model.state.current['--color-bg'], '#445566');
+  assert.equal(model.dirty(), false);
+});
+
+test('FR-144: T25: deleted or renamed elsewhere: a notice; Keep mine and Save create it again under the shown name', async () => {
+  const { model, files } = await make();
+  await model.select('Night');
+  model.setBox('--color-bg', 'r', '9');
+  const mine = model.state.current['--color-bg'];
+
+  files.delete('Night');                                   // deleted (or renamed) on another screen
+  await model.refresh();
+  assert.equal(model.state.conflict, 'gone');
+  assert.equal(model.state.selected, 'Night', 'the tab still shows its name');
+
+  model.keepMine();
+  assert.equal(await model.save(), true);
+  assert.equal(files.get('Night')['--color-bg'], mine, 'created again under the same name');
+  assert.equal(model.state.conflict, null);
+});
+
+test('FR-144: T25: Load theirs after a delete goes to the palette in use now', async () => {
+  const { model, files, store } = await make();
+  await model.select('Night');
+  model.setBox('--color-bg', 'r', '9');
+  files.delete('Night');
+  await model.refresh();
+
+  await model.loadTheirs();
+
+  assert.equal(model.state.selected, store.active);
+  assert.equal(model.state.conflict, null);
+});
+
+test('FR-144: T25: Undo with a notice showing returns to the file as it is now', async () => {
+  const { model, files } = await make();
+  await model.select('Night');
+  model.setBox('--color-bg', 'r', '9');
+  files.set('Night', { '--color-bg': '#445566' });
+  await model.refresh();
+
+  await model.undo();
+
+  assert.equal(model.state.conflict, null);
+  assert.equal(model.state.current['--color-bg'], '#445566');
+});
+
+test('FR-144: T25: the Colours tab shows the notice and its two buttons', () => {
+  const html = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
+  assert.match(html, /id="palette-conflict"[\s\S]*This palette was changed on another screen\.[\s\S]*Load theirs[\s\S]*Keep mine/);
+  const editor = readFileSync(new URL('./paletteEditor.js', import.meta.url), 'utf8');
+  assert.match(editor, /addEventListener\(PALETTE_APPLIED_EVENT/);
+});

@@ -28,10 +28,18 @@ range gets a red box and a reason, and Save is switched off until it is correcte
 unsaved changes you are asked **Save, Discard or Cancel**. A warning appears when text may be hard to read; it
 does not stop you from saving.
 
+**Several screens.** When you use, save, rename or delete the palette in use on one screen, every other open
+page follows at once, without a reload. If the Colours tab has unsaved changes when this happens, your
+changes are kept and so is the preview; the list is brought up to date. If the palette you are editing
+was itself changed, renamed or deleted on another screen, the tab says **This palette was changed on another
+screen.** **Load theirs** drops your changes; **Keep mine** keeps them, and Save then overwrites the file (or
+creates the palette again under the name the tab shows).
+
 ## If a page cannot be read any more
 
 Add `?palette=default` to the end of its address, for example `http://127.0.0.1:8080/?palette=default`.
-The page then shows the built-in colours, and so does Settings opened from it. Choose or fix a palette there.
+The page then shows the built-in colours, and so does Settings opened from it. Such a page ignores palette
+changes made elsewhere. Choose or fix a palette there.
 
 ## The files
 
@@ -43,7 +51,8 @@ Palettes are not in the configuration file. They are in a folder `palettes` next
 | `Default.json` | your changes to the built-in palette, if any |
 | `active.json` | which palette is used: `{ "name": "Night" }` |
 
-You can edit, copy, rename or delete these files by hand; the change shows at the next page load.
+You can edit, copy, rename or delete these files by hand; the change shows within about 10 seconds on every
+open page (each page asks the daemon again every 10 seconds, and when you come back to it), without a reload.
 
 ```json
 {

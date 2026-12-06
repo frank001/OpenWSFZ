@@ -138,6 +138,12 @@ internal sealed partial class PaletteStore
         }
     }
 
+    /// <summary>What the pages show right now: the name of the palette in use and its CSS (FR-144, A12.1).</summary>
+    public (string Active, string Css) InUse()
+    {
+        lock (_gate) return (ActiveName(), ActiveCss());
+    }
+
     /// <summary>The <c>:root</c> rule of the active palette's entries; empty when there are none.</summary>
     public string ActiveCss()
     {
