@@ -318,18 +318,67 @@ html::-webkit-scrollbar-thumb:hover,
   gap: 0.5rem;
 }
 
-/* The Colours tab (FR-145). */
-.palette-actions { flex-wrap: wrap; }
-.palette-group { margin: 0 0 0.75rem; }
+/* The Colours tab (FR-145): palettes on the left; the waterfall and one group of colours on the right. */
+.palette-layout { display: flex; gap: 1rem; align-items: flex-start; }
+.palette-side { flex: 0 0 190px; display: flex; flex-direction: column; gap: 0.5rem; }
+.palette-side .field-hint { margin: 0; }
+.palette-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.palette-heading { color: var(--color-muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; }
+.palette-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.palette-buttons button { padding: 0.25rem 0.5rem; }
+.palette-wide { grid-column: 1 / -1; }
+.palette-panel { margin: 0; padding: 0.5rem 0.6rem; min-width: 0; border: 1px solid var(--color-border); border-radius: var(--radius); }
+.palette-panel > legend { color: var(--color-muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; padding: 0 0.3rem; }
+#palette-bar { height: 18px; border: 1px solid var(--color-border); border-radius: 3px; margin-bottom: 0.5rem; }
+.palette-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.25rem; row-gap: 3px; }
 .palette-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 3rem minmax(0, 12rem);
+  grid-template-columns: 20px minmax(0, 1fr) repeat(4, 32px);
   align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.3rem;
+  column-gap: 4px;
 }
-.palette-row input[type="color"] { width: 100%; min-height: 2rem; padding: 0; }
-.palette-row input[aria-invalid="true"] { border-color: var(--color-danger); }
+.palette-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.85rem; }
+input.palette-swatch { width: 20px; height: 20px; min-height: 0; padding: 0; border: 1px solid var(--color-muted); background: none; cursor: pointer; }
+input.palette-swatch::-webkit-color-swatch-wrapper { padding: 0; }
+input.palette-swatch::-webkit-color-swatch { border: none; }
+input.palette-box {
+  width: 32px; min-width: 0; padding: 1px 3px; text-align: right;
+  font-family: var(--font-mono); font-size: 0.8rem;
+}
+input.palette-box[aria-invalid="true"] { border-color: var(--color-danger); }
+.palette-reason { grid-column: 2 / -1; color: var(--color-danger); font-size: 0.75rem; }
+.palette-group-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.4rem; }
+.palette-group-head select { width: auto; min-width: 14rem; }
+.palette-caption {
+  display: grid; grid-template-columns: 1fr repeat(4, 32px); column-gap: 4px;
+  width: calc(50% - 0.625rem); margin-left: auto; text-align: center; color: var(--color-muted); font-size: 0.7rem;
+}
+.palette-footer { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; margin-top: 0.75rem; }
+.palette-footer p { margin: 0; }
+.palette-footer-buttons { display: flex; gap: 0.5rem; margin-left: auto; white-space: nowrap; }
+/* The Colours tab has its own Undo and Save; the form's footer would be a second Save. */
+#settings-form.on-colours > .form-footer { display: none; }
+#palette-unsaved {
+  background: var(--color-surface); color: var(--color-text);
+  border: 1px solid var(--color-border); border-radius: var(--radius);
+}
+#palette-unsaved::backdrop { background: var(--color-dialog-backdrop); }
+#palette-unsaved .dialog-button-row { display: flex; gap: 0.5rem; justify-content: flex-end; }
+
+/* Phone (A11.7): stacked, one colour per row. */
+@media (max-width: 600px), (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  .palette-layout { flex-direction: column; align-items: stretch; }
+  .palette-side { flex: 0 0 auto; }
+  .palette-buttons { grid-template-columns: repeat(3, 1fr); }
+  .palette-wide { grid-column: span 2; }
+  .palette-grid { grid-template-columns: 1fr; row-gap: 6px; }
+  .palette-label { white-space: normal; line-height: 1.2; }
+  .palette-row { grid-template-columns: 44px minmax(0, 1fr) repeat(4, 44px); }
+  input.palette-swatch { width: 44px; height: 44px; }
+  input.palette-box { width: 44px; }
+  .palette-caption { grid-template-columns: 1fr repeat(4, 44px); width: 100%; }
+  .palette-footer { flex-direction: column; align-items: stretch; }
+}
 
 /* A line the operator must see: transmitting off, an unconfirmed PTT, a CAT failure (FR-134 to FR-136). */
 .tx-notice {
@@ -952,8 +1001,8 @@ html::-webkit-scrollbar-thumb:hover,
 /* ── Settings tabs (FR-035) ─────────────────────────────────────────────── */
 .settings-tabs {
   display: flex;
-  flex-wrap: wrap; /* narrow viewports: whole buttons wrap onto a new row
-                       instead of the row overflowing the container */
+  flex-wrap: nowrap; /* one row at every width (FR-145, spec A11.6); a narrow */
+  overflow-x: auto;  /* window scrolls it sideways                            */
   gap: 0;
   border-bottom: 1px solid var(--color-border);
   margin-bottom: 1.5rem;
@@ -967,7 +1016,8 @@ html::-webkit-scrollbar-thumb:hover,
   color: var(--color-muted);
   cursor: pointer;
   font-size: 0.9rem;
-  padding: 0.5rem 1.2rem;
+  flex: 0 0 auto;
+  padding: 0.5rem 0.65rem;
   white-space: nowrap; /* keep each label (e.g. "Radio hardware") on one
                           line — the wrapping bug was inside the button,
                           not the row */

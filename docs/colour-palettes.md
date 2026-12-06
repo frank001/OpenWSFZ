@@ -5,13 +5,28 @@ keeps its built-in colours.
 
 ## In Settings
 
-**Settings → Colours.** Choosing a palette applies it at once. Colours you change show at once, on Settings
-and on the page behind it, and are kept with **Save**. Closing Settings without saving puts the saved
-colours back.
+**Settings → Colours.**
 
-- **Default** is the built-in palette. You can change it; **Reset to built-in** undoes every change.
-- **Copy** makes a palette of your own, which you can **Rename** or **Delete**.
-- A warning appears when text may be hard to read. It does not stop you from saving.
+**The list on the left** holds your palettes; the one in use is marked *(in use)*. Clicking a palette selects it
+**for editing**: it does not change which one is in use. While the Colours tab is open, Settings and the page
+behind it show the selected palette, including your unsaved changes. Leaving the tab or closing Settings shows
+the palette in use again.
+
+| Button | What it does |
+|---|---|
+| **Use** | makes the selected palette the one in use |
+| **Copy** | asks for a name, makes a copy and selects it (without using it) |
+| **Rename**, **Delete** | for your own palettes; deleting the one in use puts **Default** in use |
+| **Reset to built-in** | for **Default** only: undoes every change you made to it |
+
+**The colours.** The waterfall is shown as one bar from quiet to strong, with its five steps under it. **Show
+group** picks which other colours you see. For each colour, click its square for a picker, or type **R G B** (0 to
+255). An **A** box (opacity, 0 to 1) appears only for colours that are see-through.
+
+**Save** writes the selected palette; **Undo changes** returns it to what was last saved. A value that is out of
+range gets a red box and a reason, and Save is switched off until it is corrected. If you try to leave with
+unsaved changes you are asked **Save, Discard or Cancel**. A warning appears when text may be hard to read; it
+does not stop you from saving.
 
 ## If a page cannot be read any more
 

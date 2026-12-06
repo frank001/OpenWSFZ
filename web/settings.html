@@ -57,7 +57,7 @@
         </button>
         <button type="button" class="settings-tab-btn"
                 role="tab" aria-selected="false" aria-controls="tab-external-programs" id="tab-btn-external-programs">
-          External Programs
+          External
         </button>
         <button type="button" class="settings-tab-btn"
                 role="tab" aria-selected="false" aria-controls="tab-colours" id="tab-btn-colours">
@@ -1047,27 +1047,51 @@
 
       <!-- ── Colours (FR-145): palettes in their own files, with a live preview ─────────── -->
       <div id="tab-colours" class="settings-tab-panel" role="tabpanel" aria-labelledby="tab-btn-colours">
-        <div class="field-group">
-          <label for="palette-select">Palette</label>
-          <div class="input-with-action palette-actions">
-            <select id="palette-select"></select>
-            <button type="button" id="palette-copy">Copy</button>
-            <button type="button" id="palette-rename" hidden>Rename</button>
-            <button type="button" id="palette-delete" hidden>Delete</button>
-            <button type="button" id="palette-reset" hidden>Reset to built-in</button>
+        <div class="palette-layout">
+          <div class="palette-side">
+            <label for="palette-select" class="palette-heading">Palettes</label>
+            <select id="palette-select" size="9"></select>
+            <div class="palette-buttons">
+              <button type="button" id="palette-use">Use</button>
+              <button type="button" id="palette-copy">Copy</button>
+              <button type="button" id="palette-rename" disabled>Rename</button>
+              <button type="button" id="palette-delete" disabled>Delete</button>
+              <button type="button" id="palette-reset" class="palette-wide">Reset to built-in</button>
+            </div>
+            <p class="field-hint">
+              Click a colour square for a picker, or type R G B (0-255). A is opacity (0-1), shown only where used.
+              The sign-in page keeps its built-in colours.
+            </p>
+            <p class="field-hint">Cannot read a page? Add <code>?palette=default</code> to its address.</p>
+            <p id="palette-message" class="tx-notice" role="alert" hidden></p>
           </div>
-          <p class="field-hint">
-            Choosing a palette applies it at once. Changes below show at once and are kept with Save.
-            The sign-in page keeps its built-in colours.
-          </p>
-          <p class="field-hint">
-            Cannot read a page? Add <code>?palette=default</code> to the end of its address to see the
-            built-in colours.
-          </p>
-          <p id="palette-message" class="tx-notice" role="alert" hidden></p>
+
+          <div class="palette-main">
+            <fieldset class="palette-panel">
+              <legend>Waterfall (quiet to strong)</legend>
+              <div id="palette-bar" aria-hidden="true"></div>
+              <div id="palette-stops" class="palette-grid"></div>
+            </fieldset>
+            <fieldset class="palette-panel">
+              <div class="palette-group-head">
+                <label for="palette-group" class="palette-heading">Show group</label>
+                <select id="palette-group"></select>
+              </div>
+              <div class="palette-caption" aria-hidden="true">
+                <span></span><span>R</span><span>G</span><span>B</span><span>A</span>
+              </div>
+              <div id="palette-rows" class="palette-grid"></div>
+            </fieldset>
+          </div>
         </div>
-        <div id="palette-contrast" aria-live="polite"></div>
-        <div id="palette-rows"></div>
+
+        <div class="palette-footer">
+          <div id="palette-contrast" aria-live="polite"></div>
+          <div class="palette-footer-buttons">
+            <button type="button" id="palette-undo" disabled>Undo changes</button>
+            <button type="button" id="palette-save" class="primary" disabled>Save</button>
+          </div>
+        </div>
       </div><!-- /tab-colours -->
 
       <div class="form-footer">
@@ -1077,6 +1101,18 @@
       </div>
 
     </form>
+
+    <!-- FR-145: unsaved colour changes are never dropped silently. Outside the settings form. -->
+    <dialog id="palette-unsaved" aria-labelledby="palette-unsaved-text">
+      <form method="dialog">
+        <p id="palette-unsaved-text">You have unsaved colour changes.</p>
+        <div class="dialog-button-row">
+          <button value="save" id="palette-unsaved-save" class="primary">Save</button>
+          <button value="discard">Discard</button>
+          <button value="cancel" autofocus>Cancel</button>
+        </div>
+      </form>
+    </dialog>
 
   </main>
 

@@ -226,6 +226,9 @@ const TAB_STORAGE_KEY = 'settings-tab';
 const tabBtns   = /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.settings-tab-btn'));
 const tabPanels = /** @type {NodeListOf<HTMLElement>}       */ (document.querySelectorAll('.settings-tab-panel'));
 
+/** The Colours tab's editor, once it exists (it is created further down). */
+let _paletteEditorForTabs = null;
+
 function activateTab(panelId) {
   tabBtns.forEach(btn => {
     const isActive = btn.getAttribute('aria-controls') === panelId;
@@ -236,12 +239,17 @@ function activateTab(panelId) {
     panel.classList.toggle('active', panel.id === panelId);
   });
   sessionStorage.setItem(TAB_STORAGE_KEY, panelId);
+  document.getElementById('settings-form').classList.toggle('on-colours', panelId === 'tab-colours');
+  _paletteEditorForTabs?.setVisible(panelId === 'tab-colours');
 }
 
 tabBtns.forEach(btn => {
-  btn.addEventListener('click', () => {
+  btn.addEventListener('click', async () => {
     const panelId = btn.getAttribute('aria-controls');
-    if (panelId) activateTab(panelId);
+    if (!panelId) return;
+    // FR-145: unsaved colour changes are asked about before the tab is left.
+    if (panelId !== 'tab-colours' && _paletteEditorForTabs?.dirty() && !(await _paletteEditorForTabs.leave())) return;
+    activateTab(panelId);
   });
 });
 
@@ -411,6 +419,8 @@ if (suppressUnknownRegion) {
 // ── Colours (FR-145) ──────────────────────────────────────────────────────
 
 const paletteEditor = createPaletteEditor({ onChange: () => syncDirtyUI() });
+_paletteEditorForTabs = paletteEditor;
+paletteEditor.setVisible(document.getElementById('tab-colours').classList.contains('active'));
 
 // ── Dirty-state snapshot (FR-040) ────────────────────────────────────────
 
@@ -566,10 +576,21 @@ const UNSAVED_CHANGES_PROMPT = 'You have unsaved changes. Leave without saving?'
  * Asks the FR-041 question if the form is dirty.
  * @returns {boolean} true if the caller may leave (clean, or the operator confirmed)
  */
+/**
+ * The close paths ask synchronously, the colour question cannot: with unsaved colour changes the
+ * answer is "no" for now, and `proceed` runs once the operator has saved or discarded them.
+ */
+function mayLeave(proceed) {
+  if (paletteEditor.dirty()) {
+    paletteEditor.leave().then(may => { if (may) proceed(); });
+    return false;
+  }
+  return confirmLeaveIfDirty();
+}
+
 function confirmLeaveIfDirty() {
   if (!isDirty()) return true;
   const confirmed = window.confirm(UNSAVED_CHANGES_PROMPT);
-  if (confirmed) paletteEditor.revert();   // FR-145: closing without saving drops the preview
   // Stand down the beforeunload guard on confirm — the operator has already agreed to discard.
   // Without this, the browser fires beforeunload as part of a navigation and produces a second,
   // redundant prompt.
@@ -579,8 +600,8 @@ function confirmLeaveIfDirty() {
 
 backLink.addEventListener('click', event => {
   if (!isEmbedded) {
-    // Direct visit (FR-041): unchanged behaviour.
-    if (!confirmLeaveIfDirty()) event.preventDefault();
+    // Direct visit (FR-041).
+    if (!mayLeave(() => backLink.click())) event.preventDefault();
     return;
   }
   // Embedded in the main page's panel (#212, FR-087): the link reads Close and asks the main page
@@ -605,11 +626,12 @@ if (isEmbedded) {
   // The main page's close function calls this synchronously: it runs the FR-041 prompt when the
   // form is dirty and returns whether the panel may close. (Same-origin direct call; a postMessage
   // reply protocol would add nothing but a round trip.)
-  /** @type {any} */ (window).owsfzSettings = { requestClose: confirmLeaveIfDirty };
+  /** @type {any} */ (window).owsfzSettings = { requestClose: () => mayLeave(requestParentClose) };
 
   // Escape with focus inside the iframe: the key never reaches the main page's document.
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
+    if (document.getElementById('palette-unsaved').open) return;   // Escape cancels that question
     event.preventDefault();
     requestParentClose();
   });
@@ -1676,13 +1698,6 @@ saveBtn.addEventListener('click', async () => {
   // cannot switch it on again with an unrelated save.
   Object.assign(tx, changedSetting('transmitAllowed', _loadedTransmitAllowed, txTransmitAllowed.checked));
 
-  const badColour = paletteEditor.invalidValue();
-  if (badColour) {
-    showFeedback(`Colours: "${badColour}" is not #rgb, #rrggbb, #rrggbbaa or rgba(r, g, b, a).`, 'error');
-    saveBtn.disabled = false;
-    return;
-  }
-
   // FR-043: collect current frequency table entries for parallel POST.
   const freqEntries = collectFrequencies();
 
@@ -1769,7 +1784,6 @@ saveBtn.addEventListener('click', async () => {
         cycleAudioArchive,
       }),
       postFrequencies(freqEntries),
-      paletteEditor.save(),
     ]);
     // Task 8.7: show a restart notice when the TX mode changed.
     if (txRoleValue !== _loadedTxRole) {

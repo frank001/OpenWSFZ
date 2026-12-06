@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert    from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  contrastRatio, contrastWarnings, effectiveValues, entriesToSave, isColour, pickerValue, withPickedColour,
+  contrastRatio, contrastWarnings, effectiveValues, entriesToSave, pickerValue,
 } from './paletteEditorLogic.js';
 
 const tokens = JSON.parse(readFileSync(new URL('../palette-tokens.json', import.meta.url), 'utf8')).tokens;
@@ -28,15 +28,9 @@ test('FR-145: a translucent foreground is judged as painted over the background'
   assert.equal(contrastRatio('rgba(255, 255, 255, 0)', '#000').toFixed(1), '1.0');
 });
 
-test('FR-145: the accepted colour forms', () => {
-  for (const ok of ['#0af', '#00aaff', '#00aaff80', 'rgba(0, 0, 0, 0.5)']) assert.ok(isColour(ok), ok);
-  for (const bad of ['', 'red', '#12345', 'rgb(0,0,0)', 'rgba(0,0,0,2)', 'rgba(999,0,0,1)']) assert.ok(!isColour(bad), bad);
-});
-
-test('FR-145: the picker shows the colour and keeps an alpha', () => {
+test('FR-145: the swatch shows the colour without its alpha', () => {
   assert.equal(pickerValue('rgba(40, 160, 130, 0.18)'), '#28a082');
-  assert.equal(withPickedColour('#fff', '#102030'), '#102030');
-  assert.equal(withPickedColour('rgba(40, 160, 130, 0.18)', '#102030'), 'rgba(16, 32, 48, 0.18)');
+  assert.equal(pickerValue('#0af'), '#00aaff');
 });
 
 test('FR-145: what is saved is what differs from built-in plus what the palette already set', () => {

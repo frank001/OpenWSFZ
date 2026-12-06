@@ -59,14 +59,6 @@ export function contrastWarnings(values) {
     .filter((w) => w.ratio !== null && w.ratio < MIN_CONTRAST);
 }
 
-/** True for #rgb, #rrggbb, #rrggbbaa and rgba(r, g, b, a): what the daemon accepts. */
-export function isColour(text) {
-  if (!parseColour(text)) return false;
-  if (!/^rgb/i.test(text)) return true;
-  const alpha = alphaOf(text);
-  return /^rgba\(/i.test(text) && alpha >= 0 && alpha <= 1;
-}
-
 /** Every token's value: the palette's entry, else the built-in default. */
 export function effectiveValues(tokens, entries) {
   return Object.fromEntries(tokens.map((t) => [t.token, entries?.[t.token] ?? t.default]));
@@ -76,14 +68,6 @@ export function effectiveValues(tokens, entries) {
 export function pickerValue(text) {
   const rgb = parseColour(text) ?? [0, 0, 0];
   return '#' + rgb.map((c) => c.toString(16).padStart(2, '0')).join('');
-}
-
-/** The colour after the picker chose `hex`: a translucent colour keeps its alpha. */
-export function withPickedColour(current, hex) {
-  const alpha = alphaOf(current);
-  if (alpha >= 1) return hex;
-  const [r, g, b] = parseColour(hex);
-  return `rgba(${r}, ${g}, ${b}, ${Math.round(alpha * 100) / 100})`;
 }
 
 /** The entries to save: what differs from built-in, and what the palette already set itself. */

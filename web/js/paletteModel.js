@@ -1,0 +1,182 @@
+/**
+ * The state and rules of the Colours tab (FR-145, spec section 11): which palette is selected, which
+ * is in use, the typed values, and what asks before unsaved changes are lost. No DOM; the API and the
+ * Save/Discard/Cancel question are passed in. Tested in paletteModel.test.js.
+ *
+ * @module paletteModel
+ */
+
+import { alphaOf, effectiveValues, entriesToSave } from './paletteEditorLogic.js';
+import { parseColour } from './paletteTokens.js';
+
+export const DEFAULT_NAME = 'Default';
+export const COLOUR_CHANNELS = Object.freeze(['r', 'g', 'b']);
+const MAX_NAME_LENGTH = 40;
+
+/** Why a typed box is not accepted, or null when it is. Nothing is ever clamped. */
+export function channelError(channel, text) {
+  if (channel === 'a') {
+    return /^(0|1|0?\.\d{1,2}|1\.0{1,2})$/.test(text) && Number(text) <= 1 ? null : '0 to 1, at most two decimals';
+  }
+  return /^\d{1,3}$/.test(text) && Number(text) <= 255 ? null : 'a whole number, 0 to 255';
+}
+
+/** The boxes' texts for a colour. */
+export function toBoxes(colour, withAlpha) {
+  const [r, g, b] = parseColour(colour) ?? [0, 0, 0];
+  const boxes = { r: String(r), g: String(g), b: String(b) };
+  if (withAlpha) boxes.a = String(Math.round(alphaOf(colour) * 100) / 100);
+  return boxes;
+}
+
+/** How a colour is stored: opaque as #rrggbb, with alpha as rgba(). */
+export function composeColour(r, g, b, a = 1) {
+  if (Number(a) < 1) return `rgba(${Number(r)}, ${Number(g)}, ${Number(b)}, ${Number(a)})`;
+  return '#' + [r, g, b].map((c) => Number(c).toString(16).padStart(2, '0')).join('');
+}
+
+/** The same colour, however it is written. */
+export function sameColour(a, b) {
+  const x = parseColour(a);
+  const y = parseColour(b);
+  return !!x && !!y && x.every((c, i) => c === y[i]) && Math.abs(alphaOf(a) - alphaOf(b)) < 0.005;
+}
+
+/** The name proposed for a copy. */
+export function copyName(name) {
+  const suffix = ' copy';
+  return name.slice(0, MAX_NAME_LENGTH - suffix.length).trimEnd() + suffix;
+}
+
+/**
+ * @param {{
+ *   api: {list: Function, read: Function, put: Function, setActive: Function, copy: Function,
+ *         rename: Function, remove: Function, reset: Function},
+ *   ask: (question: {canSave: boolean}) => Promise<'save'|'discard'|'cancel'>,
+ *   onChange?: () => void,
+ * }} deps
+ */
+export function createPaletteModel({ api, ask, onChange = () => {} }) {
+  const state = {
+    tokens: [],
+    names: [DEFAULT_NAME],
+    invalidNames: [],
+    inUse: DEFAULT_NAME,
+    selected: DEFAULT_NAME,
+    loadedEntries: {},
+    saved: {},
+    current: {},
+    /** token → typed texts */
+    boxes: new Map(),
+    /** "token.channel" → reason */
+    errors: new Map(),
+  };
+
+  /** An A box only where the colour has alpha. */
+  const hasAlpha = (token) => {
+    const t = state.tokens.find((x) => x.token === token);
+    return alphaOf(t.default) < 1 || alphaOf(state.saved[token]) < 1;
+  };
+
+  function showValues(values) {
+    state.current = { ...values };
+    state.errors.clear();
+    state.boxes = new Map(state.tokens.map((t) => [t.token, toBoxes(values[t.token], hasAlpha(t.token))]));
+  }
+
+  /** Reads the list and `name` (the one in use when not given or gone), dropping any edits. */
+  async function load(name) {
+    const list = await api.list();
+    state.tokens = list.tokens;
+    state.names = list.names;
+    state.invalidNames = list.invalid;
+    state.inUse = list.active;
+    state.selected = list.names.find((n) => n.toLowerCase() === name?.trim().toLowerCase()) ?? list.active;
+    state.loadedEntries = (await api.read(state.selected)).entries;
+    state.saved = effectiveValues(state.tokens, state.loadedEntries);
+    showValues(state.saved);
+    onChange();
+  }
+
+  const changed = () => state.tokens.map((t) => t.token).filter((k) => !sameColour(state.current[k], state.saved[k]));
+  const dirty = () => state.errors.size > 0 || changed().length > 0;
+  const canSave = () => state.errors.size === 0 && changed().length > 0;
+
+  /** Takes the boxes of one token over into its colour, if they are all valid. */
+  function apply(token) {
+    const boxes = state.boxes.get(token);
+    let valid = true;
+    for (const [channel, text] of Object.entries(boxes)) {
+      const error = channelError(channel, text);
+      if (error) { state.errors.set(`${token}.${channel}`, error); valid = false; }
+      else state.errors.delete(`${token}.${channel}`);
+    }
+    if (valid) {
+      const colour = composeColour(boxes.r, boxes.g, boxes.b, boxes.a ?? 1);
+      // Typed back to what was saved: keep the saved writing, so nothing looks changed.
+      state.current[token] = sameColour(colour, state.saved[token]) ? state.saved[token] : colour;
+    }
+    onChange();
+  }
+
+  function setBox(token, channel, text) {
+    state.boxes.get(token)[channel] = text.trim();
+    apply(token);
+  }
+
+  /** The colour picker chose `hex`; the alpha box stays. */
+  function pick(token, hex) {
+    const [r, g, b] = parseColour(hex);
+    Object.assign(state.boxes.get(token), { r: String(r), g: String(g), b: String(b) });
+    apply(token);
+  }
+
+  function undo() {
+    showValues(state.saved);
+    onChange();
+  }
+
+  /** Writes the selected palette; it does not change which palette is in use. */
+  async function save() {
+    if (!canSave()) return false;
+    await api.put(state.selected, entriesToSave(state.tokens, state.current, state.loadedEntries));
+    await load(state.selected);
+    return true;
+  }
+
+  /** True when it is fine to go on: nothing unsaved, or the operator saved or discarded it. */
+  async function guard() {
+    if (!dirty()) return true;
+    const answer = await ask({ canSave: canSave() });
+    if (answer === 'save') return save();
+    if (answer === 'discard') { undo(); return true; }
+    return false;
+  }
+
+  /** Runs one action after the guard; false when the operator cancelled. */
+  async function guarded(action) {
+    if (!(await guard())) return false;
+    await action();
+    return true;
+  }
+
+  return {
+    state,
+    load,
+    dirty,
+    canSave,
+    guard,
+    setBox,
+    pick,
+    undo,
+    save,
+    /** Selecting is for editing only: the palette in use does not change. */
+    select: (name) => (name === state.selected ? Promise.resolve(true) : guarded(() => load(name))),
+    use: () => guarded(async () => { await api.setActive(state.selected); await load(state.selected); }),
+    /** The copy is selected, not used. */
+    copy: (newName) => guarded(async () => { await api.copy(state.selected, newName); await load(newName); }),
+    rename: (newName) => guarded(async () => { await api.rename(state.selected, newName); await load(newName); }),
+    remove: () => guarded(async () => { await api.remove(state.selected); await load(); }),
+    reset: () => guarded(async () => { await api.reset(); await load(state.selected); }),
+  };
+}
