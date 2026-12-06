@@ -2037,6 +2037,54 @@ public sealed class ExternalReportingServiceTests
         }
     }
 
+    [Theory(DisplayName =
+        "FR-150: A Reply naming a DXpedition or RTTY Roundup row engages nobody: no callsign is extracted, MyCall present or absent")]
+    [InlineData("Q1ABC RR73; Q2XYZ <...> -12")]
+    [InlineData("Q1OFZ RR73; Q2XYZ <...> -12")]
+    [InlineData("Q2XYZ RR73; Q1OFZ <Q3FOX> +04")]
+    [InlineData("TU; Q1ABC Q2XYZ R 579 0123")]
+    [InlineData("TU; Q2XYZ Q1OFZ 579 0123")]
+    [InlineData("Q1ABC Q2XYZ 529 0007")]
+    [InlineData("Q1OFZ Q2XYZ R 599 7999")]
+    public async Task Reply_ContestForm_EngagesNobody(string row)
+    {
+        var port      = GetFreeUdpPort();
+        var reply     = Substitute.For<IExternalReplyTarget>();
+        var capturing = new CapturingLogger();
+
+        var config = new AppConfig() with
+        {
+            ExternalReporting = new ExternalReportingConfig(
+                enabled: true,
+                targets: [new ExternalReportingTarget("A", "127.0.0.1", port, true)],
+                honourInboundCommands: true)
+        };
+        var store   = new MutableConfigStore(config);
+        var channel = Channel.CreateBounded<DecodeBatch>(2);
+        var sut     = CreateSut(store, channel.Reader, BuildServiceProvider(reply: reply), logger: capturing);
+
+        using var cts    = new CancellationTokenSource();
+        using var sender = new UdpClient();
+        await sut.StartAsync(cts.Token);
+        try
+        {
+            await WaitForInboundBoundAsync(sut);
+
+            var datagram = BuildReplyDatagram(row);
+            await sender.SendAsync(datagram, datagram.Length, GetInboundEndpoint(sut));
+
+            await Poll.UntilAsync(
+                () => capturing.HasEntryContaining(LogLevel.Information, "no callsign could be extracted"),
+                timeout: TimeSpan.FromSeconds(5));
+
+            await reply.DidNotReceive().TryEngageAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        }
+        finally
+        {
+            await sut.StopAsync(CancellationToken.None);
+        }
+    }
+
     // ── sub-feas-speed-redesign two-stage publish, S3 (j) ───────────────────
 
     [Fact(DisplayName = "S3(j): a two-batch cycle sends one Decode datagram per decode and NO cycle-level message twice (no Clear, at most one Status)")]

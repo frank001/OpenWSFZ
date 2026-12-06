@@ -92,11 +92,17 @@ Of WSJT-X's 95,635 decodes, 8,289 (8.67 pp) were WSJT-X-only:
 | Isolated | 1.86 (520 rows at ≤ -20 dB) | no |
 | We decoded a different signal within 6 Hz | 1.21 | no |
 | Hashed callsign in the message | 0.87 | #60, not started |
-| DXpedition / contest (`;`) | 1 row | #225; no rate case |
+| DXpedition / contest (`;`) | 1 row left after the buckets above (**corrected 2026-12-06:** WSJT-X wrote 212 `;` rows, 184 of them above −10 dB; we wrote none) | #225; now Part A of STRONG-MISS (lean) |
 
-**Angles, none started. Decoder work stays paused; each one starts only on the Product Owner's word:**
+**Angles.** The decoder work was **unpaused by the Product Owner on 2026-12-06**. Angle 1 is STARTED; the others start only on his word:
 
-1. **STRONG-MISS: strong signals we miss.** WSJT-X decoded 60,531 signals above -10 dB, and we missed 2,546 of them (4.2 %). 1,765 of those had none of our decodes within 6 Hz, in a cycle where we otherwise decoded normally. Strong signals should be the easy ones. First step: an offline breakdown of these rows on the night's WAVs, no build.
+1. **STRONG-MISS: strong signals we miss. ▶️ STARTED 2026-12-06** (spec `qa/rr-study/2026-12-06-1256-architect-to-qa-spec-strong-miss-lean-225-replay-hash.md`: A = decode DXpedition/RTTY-Roundup messages (#225), B = replay on both captures, C = hashed desk check). WSJT-X decoded 60,531 signals above -10 dB, and we missed 2,547 of them (4.2 %). The Architect's desk split:
+   - 184 `;` messages (100 % missed);
+   - 242 hashed;
+   - 527 within 50 Hz of a signal ≥ 15 dB stronger, and 510 at 50–250 Hz from one (the crowded case, reopened for measurement by the Product Owner);
+   - 1,084 with no such neighbour.
+
+   Strong signals should be the easy ones. *(Earlier figure, superseded: "2,546 missed, 1,765 with none of our decodes within 6 Hz.")*
 2. **HASH-STRONG: hashed messages at strong signal.** 425 of the 834 hashed misses are above -10 dB. That points at hash resolution or display (#60) rather than demodulation. A desk check on data on file settles which.
 3. **XS-PRIOR on lean: the partner's predictable reply.** 1.07 pp are the reply to a message we decoded 15 s earlier, and 0.43 pp are the same pair's next step 30 s on. This was classic-era angle G, PARKED 2026-11-17 because the template detector was not sensitive enough (≈ 50 % at -15 dB). Lean is not bound by classic-era closures (Product Owner, 2026-11-27), but a reopening needs a more sensitive detector first.
 4. **XC-REACH: repeats the cross-cycle prior still misses.** 0.68 pp are the exact text we decoded 30 or 60 s earlier, missed even with the cross-cycle prior ON. First step: a desk count of why the prior did not fire (frequency drift, parity, gating).

@@ -761,6 +761,22 @@ static void hash_table_count_h12_multiplicity(const callsign_table_t* tbl, uint3
     *out_divergent = (count >= 2) && (most_recent_idx != first_match_idx);
 }
 
+/* #225 (shim 20260089): the same probe walk as hash_table_count_h12_multiplicity, for the 10-bit lookup a type 0.1 (DXpedition) message makes,
+ * returning only the number of entries that match. Read-only; no state; deliberately separate from the 12-bit function and its tls_h12_* /
+ * g_h12_* counters, which stay exactly as they were. */
+static int hash_table_count_h10_matches(const callsign_table_t* tbl, uint32_t hash)
+{
+    const uint8_t sh  = 12; /* FTX_CALLSIGN_HASH_10_BITS, matches hash_table_lookup's own ternary */
+    int           idx = (int)(((hash >> (12 - sh)) & 0x3FFu) * 23u) % HASH_TABLE_SIZE;
+    int           count = 0;
+    for (int probe = 0; probe < HASH_TABLE_SIZE; probe++) {
+        if (tbl->entries[idx].callsign[0] == '\0') break;
+        if (((tbl->entries[idx].hash & 0x3FFFFFu) >> sh) == hash) count++;
+        idx = (idx + 1) % HASH_TABLE_SIZE;
+    }
+    return count;
+}
+
 /* f-001-hashed-callsign-resolution (shim 20260031): counter for hash_table_add's
  * reject-when-full guard.  f-005-hash-table-saturation-diagnostic (shim 20260032) now
  * exposes it read-only via ft8_get_hash_table_reject_count() — the 256-slot saturation
@@ -873,6 +889,12 @@ static _Thread_local callsign_table_t* tls_hash_table = NULL;
 static bool cb_lookup_hash(ftx_callsign_hash_type_t t, uint32_t h, char* cs) {
     if (!tls_hash_table) { cs[0] = '\0'; return false; }
     bool found = hash_table_lookup(tls_hash_table, t, h, cs); /* UNCHANGED return path -- TRAP 1 */
+    if (t == FTX_CALLSIGN_HASH_10_BITS) {
+        /* #225 (shim 20260089): "NO NAME BEATS A WRONG NAME" for the 10-bit lookup too (a type 0.1 message's hashed call). Two or more
+         * entries on the probe chain share the 10-bit code: not found (the caller renders <...>). Same rule as the 12-bit path below,
+         * with no counters and no tls_h12_* state: that path's own bookkeeping is left exactly as it was. */
+        return found && hash_table_count_h10_matches(tls_hash_table, h) < 2;
+    }
     if (t == FTX_CALLSIGN_HASH_12_BITS) {
         tls_h12_lookup_performed = true;
         tls_h12_resolved         = found; /* f001-h12-unique-match-suppression D3: "the table

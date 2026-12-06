@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OpenWSFZ.Abstractions;
+using OpenWSFZ.Ft8;
 using OpenWSFZ.Web;
 
 namespace OpenWSFZ.Daemon;
@@ -1157,6 +1158,13 @@ public sealed class ExternalReportingService : IHostedService, IAsyncDisposable,
     /// </summary>
     private bool TryExtractCallsign(string message, out string callsign)
     {
+        // #225 (FR-150): a DXpedition or RTTY Roundup row is display only. Replying to one engages nothing.
+        if (Ft8Decoder.IsContestFormMessage(message.Trim(), GrammarStore))
+        {
+            callsign = string.Empty;
+            return false;
+        }
+
         if (QsoAnswererService.TryParseCq(message, out var cq, out _, GrammarStore))
         {
             callsign = cq;

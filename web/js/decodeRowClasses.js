@@ -27,12 +27,27 @@ export function tokenMatchesCallsign(token, callsign) {
  */
 
 /**
+ * #225 (FR-150): true when the tokens have the shape of a DXpedition (type 0.1) or ARRL RTTY Roundup (type 3) message:
+ * a token ending in ';' ("RR73;" or "TU;"), or four to six tokens ending in an RST (529 to 599) and a four-digit serial.
+ * Such a message is display only; it is never offered as a responder to select.
+ *
+ * @param {string[]} tokens
+ * @returns {boolean}
+ */
+export function isContestFormTokens(tokens) {
+  if (tokens.some(t => t.endsWith(';'))) return true;
+  const n = tokens.length;
+  return n >= 4 && n <= 6 && /^5[2-9]9$/.test(tokens[n - 2]) && /^[0-9]{4}$/.test(tokens[n - 1]);
+}
+
+/**
  * Decides which highlight classes a decoded message gets.
  *
  * - `cq`: the message starts with `CQ ` (TX-D01).
  * - `partner`: any space-delimited token matches the operator's callsign.
  * - `responder`: Caller role, WaitAnswer, partner-select None, three or more tokens, and the first token is our
- *   callsign or its base callsign (the decoder may drop a `/P` suffix).
+ *   callsign or its base callsign (the decoder may drop a `/P` suffix). Never for a DXpedition or RTTY Roundup text
+ *   (#225): it is displayed and, naming us, highlighted as `partner`, but a click on it selects nobody.
  *
  * @param {string} message
  * @param {DecodeRowContext} ctx
@@ -50,7 +65,8 @@ export function classifyDecodeRow(message, ctx) {
       && ctx.partnerSelect === 'None'
       && tokens.length >= 3
       && Boolean(call)
-      && (tokens[0] === call || tokens[0] === base),
+      && (tokens[0] === call || tokens[0] === base)
+      && !isContestFormTokens(tokens),
   };
 }
 

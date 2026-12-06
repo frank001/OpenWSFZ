@@ -1274,6 +1274,19 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         // here.
         if (!text.Contains(' ')) return false;
 
+        // ── #225 (FR-149): the two contest forms the unpacker now renders ────────────────────
+        // Type 0.1 (DXpedition) "<call> RR73; <call> <hash> <report>" and type 3 (ARRL RTTY
+        // Roundup) "[TU; ]<call> <call> [R ]<RST> <serial>". They are recognised by SHAPE, ahead of
+        // the token-count rules below (which would reject every one of them), and judged on their own
+        // terms: a text that has the shape but a malformed field is rejected here, never handed on.
+        // Every text this recognises was rejected before (4+ spaces, or a non-CQ 4-token form), so no
+        // previously accepted text changes.
+        switch (JudgeContestForm(text, grammarStore))
+        {
+            case ContestFormVerdict.Accept: return true;
+            case ContestFormVerdict.Reject: return false;
+        }
+
         // ── D9-R3: Oversized callsign token ──────────────────────────────────────
         // Applied to 2-token CQ/DE/QRZ messages (callsign is token 1) and 3-token
         // Standard QSO messages (tokens 0 and 1 are callsigns).
@@ -1418,6 +1431,105 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         if (token.Length is < 1 or > CqModifierLetterMax) return false;
         foreach (char c in token)
             if (c < 'A' || c > 'Z') return false;
+        return true;
+    }
+
+    /// <summary>Outcome of <see cref="JudgeContestForm"/>.</summary>
+    private enum ContestFormVerdict
+    {
+        /// <summary>Not one of the two contest forms: the ordinary rules decide.</summary>
+        NotThisForm,
+        /// <summary>One of the two forms, every field well-formed.</summary>
+        Accept,
+        /// <summary>One of the two forms by shape, but a field is malformed.</summary>
+        Reject,
+    }
+
+    /// <summary>Type 0.1's token that follows the first call: <c>RR73;</c> (the ';' is part of the token).</summary>
+    private const string DxpeditionRr73Token = "RR73;";
+
+    /// <summary>Type 3's optional leading token.</summary>
+    private const string RttyTuToken = "TU;";
+
+    /// <summary>Type 0.1 carries 5 tokens: call, <c>RR73;</c>, call, hashed call, report.</summary>
+    private const int DxpeditionTokenCount = 5;
+
+    /// <summary>Type 3's fewest tokens (call call RST serial) and most (TU; call call R RST serial).</summary>
+    private const int RttyMinTokens = 4, RttyMaxTokens = 6;
+
+    /// <summary>Type 0.1's report is an even number in this range (r5: -30 to +32 dB, steps of 2).</summary>
+    private const int DxpeditionReportMin = -30, DxpeditionReportMax = 32;
+
+    /// <summary>
+    /// #225 (FR-149): recognises a type 0.1 or type 3 text by shape and shape-checks its fields.
+    /// Call fields go through <see cref="IsHashOrParsedCallsign"/> (a <c>&lt;...&gt;</c> field is exempt);
+    /// type 0.1's third call is always a hash field. Not a raised token limit: any other 5+ token text is
+    /// not recognised here and is still rejected by Rule B.
+    /// </summary>
+    private static ContestFormVerdict JudgeContestForm(string text, ICallsignGrammarStore? grammarStore)
+    {
+        string[] t = text.Split(' ');
+        foreach (string token in t)
+            if (token.Length == 0) return ContestFormVerdict.NotThisForm;
+
+        // Type 0.1: "K1ABC RR73; W9XYZ <KH1/KH7Z> -12"
+        if (t.Length == DxpeditionTokenCount && t[1].Equals(DxpeditionRr73Token, StringComparison.Ordinal))
+        {
+            bool ok = IsHashOrParsedCallsign(t[0], grammarStore)
+                   && IsHashOrParsedCallsign(t[2], grammarStore)
+                   && IsHashField(t[3], grammarStore)
+                   && IsDxpeditionReport(t[4]);
+            return ok ? ContestFormVerdict.Accept : ContestFormVerdict.Reject;
+        }
+
+        // Type 3: "[TU; ]K1ABC W9XYZ [R ]579 0123"
+        if (t.Length is >= RttyMinTokens and <= RttyMaxTokens && IsRttyReport(t[^2]) && IsRttySerial(t[^1]))
+        {
+            int  first   = t[0].Equals(RttyTuToken, StringComparison.Ordinal) ? 1 : 0;
+            int  between = t.Length - first - 4;          // 0, or 1 for the "R" before the report
+            bool shapeOk = between is 0 or 1 && (between == 0 || t[first + 2].Equals("R", StringComparison.Ordinal));
+            bool ok = shapeOk
+                   && IsHashOrParsedCallsign(t[first], grammarStore)
+                   && IsHashOrParsedCallsign(t[first + 1], grammarStore);
+            return ok ? ContestFormVerdict.Accept : ContestFormVerdict.Reject;
+        }
+
+        return ContestFormVerdict.NotThisForm;
+    }
+
+    /// <summary>
+    /// #225 (FR-150): <c>true</c> when <paramref name="text"/> is a well-formed type 0.1 (DXpedition) or type 3 (ARRL RTTY Roundup)
+    /// text. Such a message is display only: no consumer answers, engages or logs it.
+    /// </summary>
+    internal static bool IsContestFormMessage(string text, ICallsignGrammarStore? grammarStore = null) =>
+        JudgeContestForm(text, grammarStore) == ContestFormVerdict.Accept;
+
+    /// <summary>A hash field: <c>&lt;...&gt;</c> (unresolved) or <c>&lt;CALL&gt;</c> with a shape-valid call inside.</summary>
+    private static bool IsHashField(string token, ICallsignGrammarStore? grammarStore)
+    {
+        if (token.Length < 3 || token[0] != '<' || token[^1] != '>') return false;
+        string inner = token[1..^1];
+        return inner == "..." || !IsCallsignShapeInvalid(inner, grammarStore);
+    }
+
+    /// <summary>Type 0.1's report: sign and two digits, an even number in -30..+32.</summary>
+    private static bool IsDxpeditionReport(string token)
+    {
+        if (!IsDbReport(token) || token.Length != 3) return false;
+        int value = int.Parse(token.AsSpan(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture);
+        if (token[0] == '-') value = -value;
+        return value is >= DxpeditionReportMin and <= DxpeditionReportMax && value % 2 == 0;
+    }
+
+    /// <summary>Type 3's RST: 529 to 599 (r3 = 2..9 as the middle digit).</summary>
+    private static bool IsRttyReport(string token) =>
+        token.Length == 3 && token[0] == '5' && token[1] is >= '2' and <= '9' && token[2] == '9';
+
+    /// <summary>Type 3's serial: four digits (s13 0-7999).</summary>
+    private static bool IsRttySerial(string token)
+    {
+        if (token.Length != 4) return false;
+        foreach (char c in token) if (!char.IsAsciiDigit(c)) return false;
         return true;
     }
 
@@ -1735,6 +1847,20 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     {
         var tokens = text.Split(' ');
         if (tokens.Length == 0) return null;
+
+        // #225 (FR-150): the two contest forms. Token 1 of a type 0.1 text is "RR73;", which is not a callsign; the station
+        // that sent it is its hashed call (the last-but-one token), usable only when the hash resolved. In a type 3 text the
+        // sender is the second call, after an optional leading "TU;".
+        switch (JudgeContestForm(text, grammarStore))
+        {
+            case ContestFormVerdict.Accept when tokens.Length == DxpeditionTokenCount && tokens[1].Equals(DxpeditionRr73Token, StringComparison.Ordinal):
+                return tokens[3].Length > 2 && tokens[3] != "<...>" ? BaseCallsign(tokens[3][1..^1], grammarStore) : null;
+            case ContestFormVerdict.Accept:
+                int firstCall = tokens[0].Equals(RttyTuToken, StringComparison.Ordinal) ? 1 : 0;
+                return IsCandidateCallsignToken(tokens[firstCall + 1]) ? BaseCallsign(tokens[firstCall + 1], grammarStore) : null;
+            case ContestFormVerdict.Reject:
+                return null;
+        }
 
         if (tokens[0].Equals("CQ", StringComparison.Ordinal))
         {
