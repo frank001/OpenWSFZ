@@ -79,6 +79,28 @@ The gain grows with crowding and is absent below about 25 decodes per cycle. On 
   - **⏸️ Paused again.** See `spec-tb-start.md` §5a–§5c.
 - **The CPU target** is the plan's only unfinished item (DR-4 was done on 2026-11-29, see §0.1). It has not been requested.
 - **The Product Owner's question of 2026-11-27, whether to pause the decoder work here,** stays open. The gap to WSJT-X is 9.7–13.1 pp on the strict count and 2.4–4.9 % counting our unconfirmed decodes.
+
+### 0.5 Open angles from the WSJT-X-only decodes (added 2026-12-06, Product Owner: "yes, add them")
+
+**Source:** the live night `20261205_2153` (build `b9ac3af1`, lean with partial pass, cross-cycle prior and #328 edge fit; 40 m; 12.1 h; WSJT-X beside it on the same audio). Aggregates only, same matching key as `qa/endurance/anova_common.py` (cycle + hash-normalised text). **One night, descriptive.** Never pool it with another night or era. Every figure is a **ceiling, not a prize**. Neither log carries AP suffixes, so these are not matching artefacts.
+
+Of WSJT-X's 95,635 decodes, 8,289 (8.67 pp) were WSJT-X-only:
+
+| Where we missed | pp of WSJT-X's decodes | Already covered? |
+|---|---|---|
+| Crowded: another WSJT-X decode within 50 Hz | 4.73 | K2 closed 2026-11-29 (§0.4) |
+| Isolated | 1.86 (520 rows at ≤ -20 dB) | no |
+| We decoded a different signal within 6 Hz | 1.21 | no |
+| Hashed callsign in the message | 0.87 | #60, not started |
+| DXpedition / contest (`;`) | 1 row | #225; no rate case |
+
+**Angles, none started. Decoder work stays paused; each one starts only on the Product Owner's word:**
+
+1. **STRONG-MISS: strong signals we miss.** WSJT-X decoded 60,531 signals above -10 dB, and we missed 2,546 of them (4.2 %). 1,765 of those had none of our decodes within 6 Hz, in a cycle where we otherwise decoded normally. Strong signals should be the easy ones. First step: an offline breakdown of these rows on the night's WAVs, no build.
+2. **HASH-STRONG: hashed messages at strong signal.** 425 of the 834 hashed misses are above -10 dB. That points at hash resolution or display (#60) rather than demodulation. A desk check on data on file settles which.
+3. **XS-PRIOR on lean: the partner's predictable reply.** 1.07 pp are the reply to a message we decoded 15 s earlier, and 0.43 pp are the same pair's next step 30 s on. This was classic-era angle G, PARKED 2026-11-17 because the template detector was not sensitive enough (≈ 50 % at -15 dB). Lean is not bound by classic-era closures (Product Owner, 2026-11-27), but a reopening needs a more sensitive detector first.
+4. **XC-REACH: repeats the cross-cycle prior still misses.** 0.68 pp are the exact text we decoded 30 or 60 s earlier, missed even with the cross-cycle prior ON. First step: a desk count of why the prior did not fire (frequency drift, parity, gating).
+
 **Author:** Architect (AI-assisted), 2026-11-24T17:00Z
 **Requested by the Product Owner, 2026-11-24:** *"I want to rebuild the decoder and decoding phases from scratch using all the knowledge that we have gathered up to now. It needs to be leaner, decoding phases combined where possible. It has now become a CPU-heavy application and it should not be."*
 
