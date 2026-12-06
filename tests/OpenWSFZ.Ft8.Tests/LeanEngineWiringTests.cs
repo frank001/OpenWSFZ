@@ -336,13 +336,13 @@ public sealed class LeanEngineWiringTests
         fake.Requests[1].ResidualCandidates.Should().BeFalse("the residual-candidates rule acts only in Both mode, as in the classic path");
     }
 
-    [Fact(DisplayName = "FR-152: T1-ROUND0 T3: the lean cycle carries the round-0 ungating when set, in every fallback audio mode, and never with effort fast; off by default; a change reaches the next cycle")]
+    [Fact(DisplayName = "FR-152: T1-ROUND0 T3: the lean cycle carries the round-0 ungating when set, in every fallback audio mode, and never with effort fast; a bare decoder object starts off (the daemon sets the configured value, default true); a change reaches the next cycle")]
     public async Task Request_CarriesThePrimaryUngating_InEveryAudioMode_NotWithFast()
     {
         var fake = new LeanFake();
         var (decoder, _) = Build(fake);
 
-        decoder.CoherentFallbackPrimaryUngated.Should().BeFalse("off until the daemon sets it");
+        decoder.CoherentFallbackPrimaryUngated.Should().BeFalse("the object itself starts off; the daemon sets the configured value (default true) before the first cycle");
         await decoder.DecodeAsync(LoudPcm(), Start, null);                               // [0] default
         decoder.SetCoherentFallbackPrimaryUngated(true);
         decoder.CoherentFallbackPrimaryUngated.Should().BeTrue();

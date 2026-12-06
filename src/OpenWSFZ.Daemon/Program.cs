@@ -892,7 +892,7 @@ app.Lifetime.ApplicationStarted.Register(() =>
         initialDecoder.OsdCorrThreshold,
         initialDecoder.OsdNhardMax);
     ft8Decoder.SetCoherentFallbackAudio(initialDecoder.CoherentFallbackAudio);   // COH-FB-AUDIO: default Both (key absent = Both); read once per cycle
-    ft8Decoder.SetCoherentFallbackPrimaryUngated(initialDecoder.CoherentFallbackPrimaryUngated);   // T1-ROUND0 (FR-152): default false
+    ft8Decoder.SetCoherentFallbackPrimaryUngated(initialDecoder.CoherentFallbackPrimaryUngated);   // T1-ROUND0 (FR-152): default true (key absent = ON; explicit false = off)
     ft8Decoder.SetCoherentFallbackResidualUngated(initialDecoder.CoherentFallbackResidualUngated);   // COH-GATE-G R-F4: default true (key absent = ON; explicit false = off); read once per cycle
     ft8Decoder.SetCqApEnabled(initialDecoder.CqApEnabled);   // CQ-AP: default false (key absent = OFF); read once per cycle
     ft8Decoder.SetCoherentFallbackResidualCandidates(initialDecoder.CoherentFallbackResidualCandidates);   // COH-RES-CAND: default false (key absent = off); read once per cycle

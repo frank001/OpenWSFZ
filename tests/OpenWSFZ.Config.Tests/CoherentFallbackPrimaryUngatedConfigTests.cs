@@ -7,7 +7,7 @@ using Xunit;
 namespace OpenWSFZ.Config.Tests;
 
 /// <summary>
-/// T1-ROUND0 (FR-152): <c>decoder.coherentFallbackPrimaryUngated</c> defaults to <c>false</c> (an absent key and a missing decoder section read false); an explicit value survives
+/// T1-ROUND0 (FR-152): <c>decoder.coherentFallbackPrimaryUngated</c> defaults to <c>true</c> (an absent key and a missing decoder section read true; ON since the Captain's decision of 2026-12-06); an explicit value survives
 /// a load, an unrelated save and a reload. HK-035: what an ABSENT key deserialises to is checked through the real source-generated deserialisation and the real
 /// <see cref="JsonConfigStore"/> path.
 /// </summary>
@@ -27,14 +27,14 @@ public sealed class CoherentFallbackPrimaryUngatedConfigTests
     // Both markers true so no migration rewrites the decoder section: the file under test is read as written.
     private const string MarkersOnly = "\"nhard40MigrationApplied\":true";
 
-    [Fact(DisplayName = "FR-152: the code default is false, an absent key reads false, explicit values are read, the wire name is camelCase")]
+    [Fact(DisplayName = "FR-152: the code default is true, an absent key reads true, explicit values are read, the wire name is camelCase")]
     public void CodeDefault_IsFalse_AbsentKeyReadsFalse()
     {
-        new DecoderConfig().CoherentFallbackPrimaryUngated.Should().BeFalse();
-        JsonSerializer.Deserialize("""{"decoder":{}}""", ConfigJsonContext.Default.AppConfig)!.Decoder!.CoherentFallbackPrimaryUngated.Should().BeFalse();
-        JsonSerializer.Deserialize("""{}""", ConfigJsonContext.Default.AppConfig)!.Decoder.Should().BeNull("no decoder section: the daemon falls back to a new DecoderConfig, which is false");
+        new DecoderConfig().CoherentFallbackPrimaryUngated.Should().BeTrue();
+        JsonSerializer.Deserialize("""{"decoder":{}}""", ConfigJsonContext.Default.AppConfig)!.Decoder!.CoherentFallbackPrimaryUngated.Should().BeTrue();
+        JsonSerializer.Deserialize("""{}""", ConfigJsonContext.Default.AppConfig)!.Decoder.Should().BeNull("no decoder section: the daemon falls back to a new DecoderConfig, which is true");
         JsonSerializer.Deserialize("""{"decoder":{"coherentFallbackResidualUngated":true}}""", ConfigJsonContext.Default.AppConfig)!
-            .Decoder!.CoherentFallbackPrimaryUngated.Should().BeFalse("the residual setting is a different key");
+            .Decoder!.CoherentFallbackPrimaryUngated.Should().BeTrue("the residual setting is a different key");
         JsonSerializer.Deserialize("""{"decoder":{"coherentFallbackPrimaryUngated":true}}""", ConfigJsonContext.Default.AppConfig)!.Decoder!.CoherentFallbackPrimaryUngated.Should().BeTrue();
         JsonSerializer.Deserialize("""{"decoder":{"coherentFallbackPrimaryUngated":false}}""", ConfigJsonContext.Default.AppConfig)!.Decoder!.CoherentFallbackPrimaryUngated.Should().BeFalse();
 
@@ -42,15 +42,19 @@ public sealed class CoherentFallbackPrimaryUngatedConfigTests
         doc.RootElement.GetProperty("coherentFallbackPrimaryUngated").GetBoolean().Should().BeTrue();
     }
 
-    [Fact(DisplayName = "FR-152: a stored decoder section without the key loads false; a file with no decoder section reads false")]
-    public void StoredWithoutTheKey_LoadsFalse()
+    [Fact(DisplayName = "FR-152: an existing config file without the key loads true (ON on upgrade, intended); a file with no decoder section reads true; saved back it carries the key as true")]
+    public async Task StoredWithoutTheKey_LoadsTrue()
     {
         using var dir = new TempDirectory();
         File.WriteAllText(ConfigPath(dir), "{\"decoder\":{\"kMinScorePass2\":10," + MarkersOnly + "}}");
-        Effective(new JsonConfigStore(ConfigPath(dir))).Should().BeFalse();
+        var store = new JsonConfigStore(ConfigPath(dir));
+        Effective(store).Should().BeTrue();
+        await store.SaveAsync(store.Current with { ShowCycleCountdown = !store.Current.ShowCycleCountdown });
+        using (var written = JsonDocument.Parse(File.ReadAllText(ConfigPath(dir))))
+            written.RootElement.GetProperty("decoder").GetProperty("coherentFallbackPrimaryUngated").GetBoolean().Should().BeTrue();
 
         File.WriteAllText(ConfigPath(dir), "{\"showCycleCountdown\":true," + MarkersOnly + "}");
-        Effective(new JsonConfigStore(ConfigPath(dir))).Should().BeFalse();
+        Effective(new JsonConfigStore(ConfigPath(dir))).Should().BeTrue();
     }
 
     [Theory(DisplayName = "FR-152: an explicit value survives a load, an unrelated save and a reload")]

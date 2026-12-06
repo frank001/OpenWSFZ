@@ -21,13 +21,14 @@ public sealed class CoherentFallbackPrimaryUngatedApiTests : IClassFixture<WebTe
 
     private static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
 
-    [Fact(DisplayName = "FR-152: serialised as a boolean; an absent key reads false, an explicit true reads true")]
+    [Fact(DisplayName = "FR-152: serialised as a boolean; an absent key reads true, an explicit false reads false")]
     public void WireFormat()
     {
         var json = JsonSerializer.Serialize(new DecoderConfig { CoherentFallbackPrimaryUngated = true }, AppJsonContext.Default.DecoderConfig);
         json.Should().Contain("\"coherentFallbackPrimaryUngated\":true");
         JsonSerializer.Deserialize(json, AppJsonContext.Default.DecoderConfig)!.CoherentFallbackPrimaryUngated.Should().BeTrue();
-        JsonSerializer.Deserialize("""{"kMinScorePass2":10}""", AppJsonContext.Default.DecoderConfig)!.CoherentFallbackPrimaryUngated.Should().BeFalse("an absent key reads false");
+        JsonSerializer.Deserialize("""{"kMinScorePass2":10}""", AppJsonContext.Default.DecoderConfig)!.CoherentFallbackPrimaryUngated.Should().BeTrue("an absent key reads true");
+        JsonSerializer.Deserialize("""{"coherentFallbackPrimaryUngated":false}""", AppJsonContext.Default.DecoderConfig)!.CoherentFallbackPrimaryUngated.Should().BeFalse("an explicit false stays off");
     }
 
     [Fact(DisplayName = "FR-152: POST /api/v1/config is an overlay - posting only the key changes only that key; a body without it keeps it")]
@@ -52,5 +53,11 @@ public sealed class CoherentFallbackPrimaryUngatedApiTests : IClassFixture<WebTe
         var r3 = await client.PostAsync("/api/v1/config", Json("""{"decoder":{"coherentFallbackPrimaryUngated":false}}"""));
         r3.StatusCode.Should().Be(HttpStatusCode.OK);
         store.Current.Decoder!.CoherentFallbackPrimaryUngated.Should().BeFalse();
+
+        // default ON: an overlay that does not mention the key must keep an explicit false, not reset it to the new default.
+        var r4 = await client.PostAsync("/api/v1/config", Json("""{"decoder":{"kMinScorePass2":13}}"""));
+        r4.StatusCode.Should().Be(HttpStatusCode.OK);
+        store.Current.Decoder!.KMinScorePass2.Should().Be(13);
+        store.Current.Decoder.CoherentFallbackPrimaryUngated.Should().BeFalse("an overlay without the key keeps an explicit false");
     }
 }
