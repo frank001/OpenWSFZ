@@ -65,6 +65,8 @@ export function createPaletteModel({ api, ask, onChange = () => {} }) {
   const state = {
     tokens: [],
     names: [DEFAULT_NAME],
+    /** name → {builtIn, changed} (A13.4); a built-in has edits stored when `changed`. */
+    info: new Map([[DEFAULT_NAME, { builtIn: true, changed: false }]]),
     invalidNames: [],
     inUse: DEFAULT_NAME,
     selected: DEFAULT_NAME,
@@ -83,6 +85,15 @@ export function createPaletteModel({ api, ask, onChange = () => {} }) {
     conflict: null,
   };
 
+  /** Reads the list answer: names, and which are built in and changed (an older daemon: only Default is built in). */
+  function takeList(list) {
+    state.names = list.names;
+    state.info = new Map(list.names.map((name) => [name, { builtIn: name === DEFAULT_NAME, changed: false }]));
+    for (const p of list.palettes ?? []) state.info.set(p.name, { builtIn: !!p.builtIn, changed: !!p.changed });
+    state.invalidNames = list.invalid;
+    state.inUse = list.active;
+  }
+
   /** An A box only where the colour has alpha. */
   const hasAlpha = (token) => {
     const t = state.tokens.find((x) => x.token === token);
@@ -99,9 +110,7 @@ export function createPaletteModel({ api, ask, onChange = () => {} }) {
   async function load(name) {
     const list = await api.list();
     state.tokens = list.tokens;
-    state.names = list.names;
-    state.invalidNames = list.invalid;
-    state.inUse = list.active;
+    takeList(list);
     state.selected = list.names.find((n) => n.toLowerCase() === name?.trim().toLowerCase()) ?? list.active;
     state.loadedEntries = (await api.read(state.selected)).entries;
     state.baseline = snapshotOf(state.loadedEntries);
@@ -151,9 +160,7 @@ export function createPaletteModel({ api, ask, onChange = () => {} }) {
    */
   async function refresh() {
     const list = await api.list();
-    state.names = list.names;
-    state.invalidNames = list.invalid;
-    state.inUse = list.active;
+    takeList(list);
 
     const found = list.names.find((n) => n.toLowerCase() === state.selected.toLowerCase());
     let snap = null;
@@ -233,6 +240,10 @@ export function createPaletteModel({ api, ask, onChange = () => {} }) {
     copy: (newName) => guarded(async () => { await api.copy(state.selected, newName); await load(newName); }),
     rename: (newName) => guarded(async () => { await api.rename(state.selected, newName); await load(newName); }),
     remove: () => guarded(async () => { await api.remove(state.selected); await load(); }),
-    reset: () => guarded(async () => { await api.reset(); await load(state.selected); }),
+    /** Reset to built-in: drops the stored edits of the selected built-in (A13.3). */
+    reset: () => guarded(async () => { await api.reset(state.selected); await load(state.selected); }),
+    isBuiltIn: () => !!state.info.get(state.selected)?.builtIn,
+    /** Reset is for a built-in that has edits stored (A13.4). */
+    canReset: () => !!state.info.get(state.selected)?.builtIn && !!state.info.get(state.selected)?.changed,
   };
 }

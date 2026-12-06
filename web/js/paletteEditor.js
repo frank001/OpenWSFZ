@@ -8,7 +8,7 @@
 import { getApiKey, redirectToLogin } from './api.js';
 import { applyActivePalette, clearPreviewProperties, PALETTE_APPLIED_EVENT, PALETTE_EVENT } from './paletteLoader.js';
 import { contrastWarnings, pickerValue } from './paletteEditorLogic.js';
-import { copyName, createPaletteModel, DEFAULT_NAME } from './paletteModel.js';
+import { copyName, createPaletteModel } from './paletteModel.js';
 import { PORTRAIT_QUERY, LANDSCAPE_QUERY } from './phoneLayout.js';
 
 const STOP_PREFIX = '--wf-stop-';
@@ -50,7 +50,7 @@ const api = {
   copy: (name, newName) => request('POST', paletteUrl(name, 'copy'), { newName }),
   rename: (name, newName) => request('POST', paletteUrl(name, 'rename'), { newName }),
   remove: (name) => request('DELETE', paletteUrl(name)),
-  reset: () => request('POST', '/api/v1/palettes/Default/reset'),
+  reset: (name) => request('POST', paletteUrl(name, 'reset')),
 };
 
 /** This page and, when it is the Settings window, the page behind it. */
@@ -188,6 +188,8 @@ export function createPaletteEditor({ onChange }) {
       const option = document.createElement('option');
       option.value = name;
       option.textContent = name
+        + (state.info.get(name)?.builtIn ? ' (built-in)' : '')
+        + (state.info.get(name)?.changed ? ' (changed)' : '')
         + (name === state.inUse ? ' (in use)' : '')
         + (state.invalidNames.includes(name) ? ' (invalid file)' : '');
       return option;
@@ -222,10 +224,10 @@ export function createPaletteEditor({ onChange }) {
     // A12.3: the edited palette was changed on another screen.
     conflict.hidden = !state.conflict;
 
-    const isDefault = state.selected === DEFAULT_NAME;
-    buttons.rename.disabled = isDefault;
-    buttons.remove.disabled = isDefault;
-    buttons.reset.disabled  = !isDefault;
+    // A13.4: a built-in is Default or a shipped palette; it is neither renamed nor deleted, and Reset needs edits.
+    buttons.rename.disabled = model.isBuiltIn();
+    buttons.remove.disabled = model.isBuiltIn();
+    buttons.reset.disabled  = !model.canReset();
     buttons.use.disabled    = state.selected === state.inUse;
     buttons.undo.disabled   = !model.dirty();
     buttons.save.disabled   = !model.canSave();
@@ -284,7 +286,7 @@ export function createPaletteEditor({ onChange }) {
     if (window.confirm(`Delete the palette "${state.selected}"?`)) act(() => model.remove());
   });
   buttons.reset.addEventListener('click', () => {
-    if (window.confirm('Reset the Default palette to the built-in colours?')) act(() => model.reset());
+    if (window.confirm(`Reset "${state.selected}" to its built-in colours? Your changes to it are lost.`)) act(() => model.reset());
   });
   buttons.undo.addEventListener('click', () => { say(''); act(() => model.undo()); });
   buttons.theirs.addEventListener('click', () => act(() => model.loadTheirs()));

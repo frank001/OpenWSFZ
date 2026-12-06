@@ -20,7 +20,17 @@ internal enum PaletteError
     BadValue,
     Clash,
     NotFound,
+    /// <summary>A built-in palette cannot be renamed or deleted (A13.1).</summary>
+    BuiltIn,
+    /// <summary>Only a built-in palette can be reset (A13.3).</summary>
+    NotBuiltIn,
 }
+
+/// <summary>One line of the palette list: its name, whether it is built in, and whether edits are stored (A13.4).</summary>
+internal sealed record PaletteInfo(string Name, bool BuiltIn, bool Changed);
+
+/// <summary>The palette list: every palette in order, the files that cannot be applied, and the one in use.</summary>
+internal sealed record PaletteListing(IReadOnlyList<PaletteInfo> Palettes, IReadOnlyList<string> Invalid, string Active);
 
 /// <summary>
 /// Colour palettes in their own files beside the configuration file (FR-144): one
@@ -28,6 +38,11 @@ internal enum PaletteError
 /// so a file edited, copied, renamed or deleted by hand shows on the next page load. A file name is
 /// only ever built from a validated name, writes go through a temporary file, and a file that does
 /// not parse is never rewritten.
+/// <para>
+/// The built-in palettes (A13.1) are <c>Default</c> and every file of the shipped folder, a folder of the web
+/// assets. A user file with a built-in's name holds that built-in's edits (only what differs from it); it is
+/// never a clash, and never a second palette.
+/// </para>
 /// </summary>
 internal sealed partial class PaletteStore
 {
@@ -49,17 +64,27 @@ internal sealed partial class PaletteStore
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     private readonly string _directory;
+    private readonly string _shippedDirectory;
     private readonly string _tokensFile;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
     private readonly HashSet<string> _warned = new(StringComparer.Ordinal);
     private IReadOnlyList<PaletteToken>? _tokens;
 
-    public PaletteStore(string directory, string tokensFile, ILogger logger)
+    /// <param name="directory">The user's palette folder, beside the configuration file.</param>
+    /// <param name="tokensFile"><c>palette-tokens.json</c> of the web assets.</param>
+    /// <param name="logger">Where the one Warning per unusable value or file goes.</param>
+    /// <param name="shippedDirectory">
+    /// The shipped palettes; by default <c>palettes/</c> beside <paramref name="tokensFile"/> (a folder of the
+    /// web assets, so it is in the publish output). The list of shipped palettes is whatever is in it.
+    /// </param>
+    public PaletteStore(string directory, string tokensFile, ILogger logger, string? shippedDirectory = null)
     {
-        _directory  = directory;
-        _tokensFile = tokensFile;
-        _logger     = logger;
+        _directory        = directory;
+        _tokensFile       = tokensFile;
+        _logger           = logger;
+        _shippedDirectory = shippedDirectory
+                            ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(tokensFile)) ?? ".", "palettes");
     }
 
     [GeneratedRegex("^[A-Za-z0-9 _-]+$")]
@@ -101,35 +126,129 @@ internal sealed partial class PaletteStore
     private static bool IsDefault(string? name)
         => string.Equals(name?.Trim(), DefaultName, StringComparison.OrdinalIgnoreCase);
 
+    // ── Built-in palettes (A13.1) ─────────────────────────────────────────────
+
+    /// <summary>A shipped palette: the name of its file and the entries it holds.</summary>
+    private sealed record Shipped(string Name, IReadOnlyDictionary<string, string> Entries);
+
+    /// <summary>The shipped palettes, alphabetically: whatever files are in the shipped folder.</summary>
+    private List<Shipped> ShippedPalettes()
+    {
+        if (!Directory.Exists(_shippedDirectory)) return [];
+        return Directory.EnumerateFiles(_shippedDirectory, "*.json")
+            .Select(path => (Name: Path.GetFileNameWithoutExtension(path), Path: path))
+            .Where(f => ValidName(f.Name) is not null)   // not Default, active or a device name
+            .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(f => new Shipped(f.Name, ReadEntries(f.Path) ?? Empty()))
+            .ToList();
+    }
+
+    /// <summary>The built-in's own name (Default, or the shipped file's) for any spelling of it; null when it is none.</summary>
+    private string? BuiltInName(string? name)
+    {
+        var trimmed = name?.Trim();
+        if (string.IsNullOrEmpty(trimmed)) return null;
+        if (IsDefault(trimmed)) return DefaultName;
+        return ShippedPalettes().FirstOrDefault(p => string.Equals(p.Name, trimmed, StringComparison.OrdinalIgnoreCase))?.Name;
+    }
+
+    /// <summary>What a built-in is before any edit: nothing for Default (the token defaults), the file for a shipped one.</summary>
+    private IReadOnlyDictionary<string, string> BaseOf(string builtIn)
+        => IsDefault(builtIn)
+            ? Empty()
+            : ShippedPalettes().First(p => string.Equals(p.Name, builtIn, StringComparison.OrdinalIgnoreCase)).Entries;
+
+    private string BaseValue(IReadOnlyDictionary<string, string> basis, PaletteToken token)
+        => basis.TryGetValue(token.Token, out var value) ? value : token.Default;
+
+    /// <summary>The stored edits of a built-in; none when there is no file or it does not parse.</summary>
+    private Dictionary<string, string> EditsOf(string builtIn)
+        => Find(builtIn) is { } path ? ReadEntries(path) ?? Empty() : Empty();
+
+    /// <summary>A built-in as it is applied: its own entries, with the stored edits over them.</summary>
+    private Dictionary<string, string> EffectiveOf(string builtIn)
+    {
+        var entries = new Dictionary<string, string>(BaseOf(builtIn), StringComparer.Ordinal);
+        foreach (var (token, value) in EditsOf(builtIn)) entries[token] = value;
+        return entries;
+    }
+
+    /// <summary>True when stored edits differ from the built-in (a file holding only its own values is not "changed").</summary>
+    private bool IsChanged(string builtIn)
+    {
+        var basis = BaseOf(builtIn);
+        var edits = EditsOf(builtIn);
+        return Tokens.Any(t => edits.TryGetValue(t.Token, out var value) && !SameColour(value, BaseValue(basis, t)));
+    }
+
+    /// <summary>
+    /// The same colour however it is written (<c>#fff</c> and <c>#ffffff</c>; <c>rgba(…, 1)</c> and the hex form).
+    /// Case, spaces and a trailing zero do not matter.
+    /// </summary>
+    internal static bool SameColour(string a, string b)
+        => ParseColour(a) is { } x && ParseColour(b) is { } y
+           && x.R == y.R && x.G == y.G && x.B == y.B && Math.Abs(x.A - y.A) < 0.005;
+
+    private static (int R, int G, int B, double A)? ParseColour(string text)
+    {
+        var value = text.Trim();
+        if (value.StartsWith('#'))
+        {
+            var hex = value[1..];
+            if (hex.Length is 3 or 4) hex = string.Concat(hex.Select(c => new string(c, 2)));
+            if (hex.Length is not (6 or 8) || !hex.All(Uri.IsHexDigit)) return null;
+            return (Convert.ToInt32(hex[..2], 16), Convert.ToInt32(hex[2..4], 16), Convert.ToInt32(hex[4..6], 16),
+                    hex.Length == 8 ? Convert.ToInt32(hex[6..], 16) / 255.0 : 1.0);
+        }
+        if (!value.StartsWith("rgba(", StringComparison.OrdinalIgnoreCase) || !value.EndsWith(')')) return null;
+        var parts = value[5..^1].Split(',');
+        return parts.Length == 4
+               && int.TryParse(parts[0], out var r) && int.TryParse(parts[1], out var g) && int.TryParse(parts[2], out var b)
+               && double.TryParse(parts[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var alpha)
+            ? (r, g, b, alpha)
+            : null;
+    }
+
     // ── Reading ──────────────────────────────────────────────────────────────
 
-    /// <summary>Default first, then the files; the ones that cannot be applied; and the active one.</summary>
-    public (IReadOnlyList<string> Names, IReadOnlyList<string> Invalid, string Active) List()
+    /// <summary>
+    /// Default first, then the shipped palettes, then the user's, each alphabetically (A13.4); the ones whose
+    /// file cannot be applied; and the one in use.
+    /// </summary>
+    public PaletteListing List()
     {
         lock (_gate)
         {
-            var names   = new List<string> { DefaultName };
-            var invalid = new List<string>();
+            var palettes = new List<PaletteInfo>();
+            var invalid  = new List<string>();
+            var builtIns = new List<string> { DefaultName };
+            builtIns.AddRange(ShippedPalettes().Select(p => p.Name));
+
+            foreach (var name in builtIns)
+            {
+                palettes.Add(new PaletteInfo(name, BuiltIn: true, Changed: IsChanged(name)));
+                if (Find(name) is { } path && ReadEntries(path) is null) invalid.Add(name);
+            }
+
             foreach (var (name, path) in Files())
             {
-                if (IsDefault(name)) { if (ReadEntries(path) is null) invalid.Add(DefaultName); continue; }
-                names.Add(name);
+                if (BuiltInName(name) is not null) continue;   // that is a built-in's edits, listed above
+                palettes.Add(new PaletteInfo(name, BuiltIn: false, Changed: false));
                 if (ValidName(name) is null || ReadEntries(path) is null) invalid.Add(name);
             }
-            return (names, invalid, ActiveName());
+            return new PaletteListing(palettes, invalid, ActiveName());
         }
     }
 
-    /// <summary>A palette's entries; an invalid file has none. Null when there is no such palette.</summary>
+    /// <summary>
+    /// A palette's entries; an invalid file has none. For a built-in they are its own entries with the stored
+    /// edits over them. Null when there is no such palette.
+    /// </summary>
     public Palette? Read(string name)
     {
         lock (_gate)
         {
-            if (IsDefault(name))
-            {
-                var path = Find(DefaultName);
-                return new Palette(DefaultName, (path is null ? null : ReadEntries(path)) ?? Empty());
-            }
+            if (BuiltInName(name) is { } builtIn) return new Palette(builtIn, EffectiveOf(builtIn));
 
             var file = Find(ValidName(name));
             return file is null
@@ -162,7 +281,10 @@ internal sealed partial class PaletteStore
 
     // ── Writing ──────────────────────────────────────────────────────────────
 
-    /// <summary>Creates or replaces a palette. Default keeps only the entries that differ from built-in.</summary>
+    /// <summary>
+    /// Creates or replaces a palette. A built-in keeps only the entries that differ from it (A13.1); a save that
+    /// leaves no difference deletes its file.
+    /// </summary>
     public PaletteError Save(string name, IReadOnlyDictionary<string, string> entries)
     {
         var known = Tokens.ToDictionary(t => t.Token, StringComparer.Ordinal);
@@ -173,12 +295,14 @@ internal sealed partial class PaletteStore
 
         lock (_gate)
         {
-            if (IsDefault(name))
+            if (BuiltInName(name) is { } builtIn)
             {
-                var changed = kept.Where(e => !string.Equals(e.Value, known[e.Key].Default, StringComparison.OrdinalIgnoreCase))
+                var basis   = BaseOf(builtIn);
+                var changed = kept.Where(e => !SameColour(e.Value, BaseValue(basis, known[e.Key])))
                                   .ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal);
-                if (changed.Count == 0) DeleteIfPresent(Find(DefaultName));
-                else Write(Find(DefaultName) ?? PathFor(DefaultName), DefaultName, changed);
+                var file = Find(builtIn);
+                if (changed.Count == 0) DeleteIfPresent(file);
+                else Write(file ?? PathFor(builtIn), builtIn, changed);
                 return PaletteError.None;
             }
 
@@ -191,19 +315,18 @@ internal sealed partial class PaletteStore
         }
     }
 
-    /// <summary>Copies a palette; a copy of Default holds all its effective values.</summary>
+    /// <summary>Copies a palette; a copy of a built-in holds all its effective values. A built-in's name is taken (409).</summary>
     public PaletteError Copy(string name, string? newName)
     {
         lock (_gate)
         {
             var source = Read(name);
             if (source is null) return PaletteError.NotFound;
-            var valid = ValidName(newName);
-            if (valid is null) return PaletteError.BadName;
-            if (Find(valid) is not null) return PaletteError.Clash;
+            var valid = NewName(newName, out var error);
+            if (valid is null) return error;
 
             var entries = source.Entries;
-            if (IsDefault(name))
+            if (BuiltInName(name) is not null)
                 entries = Tokens.ToDictionary(
                     t => t.Token, t => source.Entries.GetValueOrDefault(t.Token, t.Default), StringComparer.Ordinal);
 
@@ -212,15 +335,33 @@ internal sealed partial class PaletteStore
         }
     }
 
-    /// <summary>Renames the file, keeping its content; the active palette follows. Default cannot be renamed.</summary>
+    /// <summary>
+    /// The name a new user palette may take: valid, not a built-in's (case-insensitive, trimmed) and not taken.
+    /// Otherwise null and why.
+    /// </summary>
+    private string? NewName(string? name, out PaletteError error)
+    {
+        error = PaletteError.None;
+        var trimmed = name?.Trim();
+        if (BuiltInName(trimmed) is not null) { error = PaletteError.Clash; return null; }
+        var valid = ValidName(trimmed);
+        if (valid is null) { error = PaletteError.BadName; return null; }
+        if (Find(valid) is not null) { error = PaletteError.Clash; return null; }
+        return valid;
+    }
+
+    /// <summary>Renames the file, keeping its content; the active palette follows. A built-in cannot be renamed.</summary>
     public PaletteError Rename(string name, string? newName)
     {
-        if (IsDefault(name)) return PaletteError.BadName;
         lock (_gate)
         {
+            if (BuiltInName(name) is not null) return PaletteError.BuiltIn;
             var file = Find(ValidName(name));
             if (file is null) return PaletteError.NotFound;
-            var valid = ValidName(newName);
+
+            var trimmed = newName?.Trim();
+            if (BuiltInName(trimmed) is not null) return PaletteError.Clash;
+            var valid = ValidName(trimmed);
             if (valid is null) return PaletteError.BadName;
             var other = Find(valid);
             if (other is not null && !string.Equals(other, file, StringComparison.Ordinal)) return PaletteError.Clash;
@@ -235,12 +376,12 @@ internal sealed partial class PaletteStore
         }
     }
 
-    /// <summary>Deletes a palette file; deleting the active one makes Default active.</summary>
+    /// <summary>Deletes a palette file; deleting the active one makes Default active. A built-in cannot be deleted.</summary>
     public PaletteError Delete(string name)
     {
-        if (IsDefault(name)) return PaletteError.BadName;
         lock (_gate)
         {
+            if (BuiltInName(name) is not null) return PaletteError.BuiltIn;
             var file = Find(ValidName(name));
             if (file is null) return PaletteError.NotFound;
 
@@ -255,7 +396,7 @@ internal sealed partial class PaletteStore
     {
         lock (_gate)
         {
-            if (IsDefault(name)) { WriteActive(DefaultName); return PaletteError.None; }
+            if (BuiltInName(name) is { } builtIn) { WriteActive(builtIn); return PaletteError.None; }
             var file = Find(ValidName(name));
             if (file is null) return PaletteError.NotFound;
             WriteActive(Path.GetFileNameWithoutExtension(file));
@@ -263,10 +404,14 @@ internal sealed partial class PaletteStore
         }
     }
 
-    /// <summary>"Reset to built-in": deletes <c>Default.json</c>.</summary>
-    public void ResetDefault()
+    /// <summary>"Reset to built-in" (A13.3): deletes the built-in's edit file, so its own values apply again.</summary>
+    public PaletteError Reset(string name)
     {
-        lock (_gate) DeleteIfPresent(Find(DefaultName));
+        lock (_gate)
+        {
+            if (BuiltInName(name) is { } builtIn) { DeleteIfPresent(Find(builtIn)); return PaletteError.None; }
+            return Find(ValidName(name)) is null ? PaletteError.NotFound : PaletteError.NotBuiltIn;
+        }
     }
 
     // ── Files ────────────────────────────────────────────────────────────────
@@ -298,6 +443,7 @@ internal sealed partial class PaletteStore
         try
         {
             var name = JsonNode.Parse(File.ReadAllText(path))?["name"]?.GetValue<string>();
+            if (BuiltInName(name) is { } builtIn) return builtIn;
             var file = Find(ValidName(name));
             return file is null ? DefaultName : Path.GetFileNameWithoutExtension(file);
         }

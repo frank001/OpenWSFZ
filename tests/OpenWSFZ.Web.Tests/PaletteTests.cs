@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
@@ -22,6 +23,8 @@ public sealed class PaletteTests : IAsyncLifetime
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "openwsfz-palette-tests-" + Path.GetRandomFileName());
     private string Folder => Path.Combine(_root, "palettes");
+    /// <summary>The shipped palettes of these tests: a folder of their own, empty unless a test ships files into it.</summary>
+    private string Shipped => Path.Combine(_root, "shipped");
     private readonly Capture _log = new();
     private WebApplication _app = null!;
     private HttpClient _client = null!;
@@ -41,7 +44,8 @@ public sealed class PaletteTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         Directory.CreateDirectory(_root);
-        var store = new PaletteStore(Folder, Path.Combine(AppContext.BaseDirectory, "web", "palette-tokens.json"), _log);
+        Directory.CreateDirectory(Shipped);
+        var store = new PaletteStore(Folder, Path.Combine(AppContext.BaseDirectory, "web", "palette-tokens.json"), _log, Shipped);
         _app = WebApp.Create(port: 0, configStore: new TestConfigStore(),
             configureServices: s => s.AddSingleton(store));
         await _app.StartAsync();
@@ -307,6 +311,229 @@ public sealed class PaletteTests : IAsyncLifetime
         (await CssIfNoneMatch(afterEdit.Headers.ETag!.Tag)).StatusCode.Should().Be(HttpStatusCode.NotModified);
     }
 
+    // ── §13: palettes shipped with the application ───────────────────────────
+
+    private const string NavyShipped = """
+        { "name": "Navy blue", "tokens": { "--color-bg": "#001133", "--color-accent": "#88aaff" },
+          "waterfall": ["#000011", "#001133", "#224488", "#88aaff", "#ffffff"] }
+        """;
+
+    private const string CrimsonShipped = """{ "name": "Crimson red", "tokens": { "--color-bg": "#330011" } }""";
+
+    private void Ship(string name, string json) => File.WriteAllText(Path.Combine(Shipped, name + ".json"), json);
+
+    private void UserFile(string name, string json)
+    {
+        Directory.CreateDirectory(Folder);
+        File.WriteAllText(Path.Combine(Folder, name + ".json"), json);
+    }
+
+    private async Task<JsonNode> Info(string name)
+        => (await List())["palettes"]!.AsArray().Single(p => p!["name"]!.GetValue<string>() == name)!;
+
+    private async Task<string[]> Names() => Strings((await List())["names"]!);
+
+    [Fact(DisplayName = "FR-144: T27: the built-in list is Default and the files of the shipped folder, whatever number: two files, two; three, three")]
+    public async Task Shipped_ListComesFromTheFolder()
+    {
+        Ship("Navy blue", NavyShipped);
+        Ship("Crimson red", CrimsonShipped);
+        await Put("Mine", """{ "--color-bg": "#222222" }""");
+
+        (await Names()).Should().Equal("Default", "Crimson red", "Navy blue", "Mine");
+        var listing = (await List())["palettes"]!.AsArray();
+        listing.Select(p => (p!["name"]!.GetValue<string>(), p["builtIn"]!.GetValue<bool>(), p["changed"]!.GetValue<bool>()))
+            .Should().Equal(("Default", true, false), ("Crimson red", true, false), ("Navy blue", true, false), ("Mine", false, false));
+
+        Ship("Aqua", """{ "name": "Aqua", "tokens": { "--color-bg": "#003333" } }""");
+        (await Names()).Should().Equal("Default", "Aqua", "Crimson red", "Navy blue", "Mine");
+        (await Info("Aqua"))["builtIn"]!.GetValue<bool>().Should().BeTrue();
+    }
+
+    [Fact(DisplayName = "FR-144: T27: a shipped palette can be used, and missing tokens are Default's")]
+    public async Task Shipped_CanBeUsed()
+    {
+        Ship("Navy blue", NavyShipped);
+
+        (await Activate("navy BLUE")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await List())["active"]!.GetValue<string>().Should().Be("Navy blue");
+        (await Css()).Should().Contain("--color-bg: #001133;").And.Contain("--wf-stop-3: #88aaff;")
+            .And.NotContain("--color-text", "a token the file leaves out is the built-in value");
+        FilesInFolder().Should().Equal("active.json");
+    }
+
+    [Fact(DisplayName = "FR-144: T28: a full user file named like a shipped palette appears once, not changed, with the same CSS")]
+    public async Task Shipped_FullUserFileWithTheShippedValues_IsNotChanged()
+    {
+        Ship("Navy blue", NavyShipped);
+        await Activate("Navy blue");
+        var shippedCss = await Css();
+
+        UserFile("Navy blue", NavyShipped);   // made before it shipped; its values are the shipped ones
+        var before = File.ReadAllText(Path.Combine(Folder, "Navy blue.json"));
+
+        (await Names()).Count(n => n == "Navy blue").Should().Be(1);
+        (await Info("Navy blue"))["changed"]!.GetValue<bool>().Should().BeFalse();
+        (await Info("Navy blue"))["builtIn"]!.GetValue<bool>().Should().BeTrue();
+        (await Css()).Should().Be(shippedCss);
+        File.ReadAllText(Path.Combine(Folder, "Navy blue.json")).Should().Be(before, "nothing on the disk is rewritten by reading");
+    }
+
+    [Fact(DisplayName = "FR-144: T28: the same file with one value changed is changed and that value is applied")]
+    public async Task Shipped_UserFileWithOneChange_IsChanged()
+    {
+        Ship("Navy blue", NavyShipped);
+        UserFile("Navy blue", NavyShipped.Replace("#88aaff\" ]", "#88aaff\" ]").Replace("\"--color-accent\": \"#88aaff\"", "\"--color-accent\": \"#ff0000\""));
+        await Activate("Navy blue");
+
+        (await Info("Navy blue"))["changed"]!.GetValue<bool>().Should().BeTrue();
+        (await Css()).Should().Contain("--color-accent: #ff0000;").And.Contain("--color-bg: #001133;");
+    }
+
+    [Fact(DisplayName = "FR-144: T28: an unreadable file with a shipped name: the shipped values apply, and one Warning")]
+    public async Task Shipped_UnreadableUserFile_ShippedValuesAndOneWarning()
+    {
+        Ship("Navy blue", NavyShipped);
+        UserFile("Navy blue", "{ not json");
+        await Activate("Navy blue");
+
+        (await Css()).Should().Contain("--color-bg: #001133;");
+        await List(); await Css();
+        lock (_log.Warnings) _log.Warnings.Count(w => w.Contains("Navy blue.json")).Should().Be(1);
+        (await Names()).Count(n => n == "Navy blue").Should().Be(1);
+        File.ReadAllText(Path.Combine(Folder, "Navy blue.json")).Should().Be("{ not json", "never rewritten");
+    }
+
+    [Fact(DisplayName = "FR-144: T28: a user file named like a palette that does not ship stays a user palette")]
+    public async Task NotShipped_UserFileStaysAUserPalette()
+    {
+        UserFile("Pastel", """{ "name": "Pastel", "tokens": { "--color-bg": "#f6f4fa" } }""");
+
+        (await Info("Pastel"))["builtIn"]!.GetValue<bool>().Should().BeFalse();
+        (await Rename("Pastel", "Pale")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Theory(DisplayName = "FR-144: T29: Rename and Delete of a built-in are 409; Copy or Rename TO a built-in's name are 409, trimmed and case-insensitive")]
+    [InlineData("Navy blue")]
+    [InlineData("Default")]
+    public async Task BuiltIn_CannotBeRenamedDeletedOrTaken(string builtIn)
+    {
+        Ship("Navy blue", NavyShipped);
+        await Put("Mine", """{ "--color-bg": "#222222" }""");
+
+        (await Rename(builtIn, "Other")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await _client.DeleteAsync($"/api/v1/palettes/{Uri.EscapeDataString(builtIn)}")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        foreach (var taken in new[] { builtIn, "  " + builtIn.ToUpperInvariant() + " ", builtIn.ToLowerInvariant() })
+        {
+            (await Copy("Mine", taken)).StatusCode.Should().Be(HttpStatusCode.Conflict, $"Copy to '{taken}'");
+            (await Rename("Mine", taken)).StatusCode.Should().Be(HttpStatusCode.Conflict, $"Rename to '{taken}'");
+        }
+        (await Names()).Should().Contain("Mine").And.Contain("Navy blue");
+        FilesInFolder().Should().Equal("Mine.json");
+    }
+
+    [Fact(DisplayName = "FR-144: T29: PUT to a built-in stores only the differences; a save with none deletes the file")]
+    public async Task BuiltIn_SaveStoresOnlyTheDifferences()
+    {
+        Ship("Navy blue", NavyShipped);
+        // The editor sends every value it shows: the shipped ones, Default's for the rest, and the change.
+        var every = new JsonObject();
+        foreach (var t in (await List())["tokens"]!.AsArray()) every[t!["token"]!.GetValue<string>()] = t["default"]!.GetValue<string>();
+        every["--color-bg"]     = "#001133";   // the shipped value: not a difference
+        every["--color-accent"] = "#123456";   // the one edit
+        string[] stops = ["#000011", "#001133", "#224488", "#88aaff", "#ffffff"];   // Navy blue's shipped waterfall
+        for (var i = 0; i < stops.Length; i++) every[$"--wf-stop-{i}"] = stops[i];
+
+        (await Put("Navy blue", every.ToJsonString())).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var stored = JsonNode.Parse(File.ReadAllText(Path.Combine(Folder, "Navy blue.json")))!;
+        stored["name"]!.GetValue<string>().Should().Be("Navy blue");
+        stored["tokens"]!.AsObject().Select(kv => kv.Key).Should().Equal("--color-accent");
+        stored["waterfall"].Should().BeNull("the shipped waterfall is not a difference");
+        stored["tokens"]!["--color-accent"]!.GetValue<string>().Should().Be("#123456");
+        (await Info("Navy blue"))["changed"]!.GetValue<bool>().Should().BeTrue();
+
+        // Back to the shipped colour: nothing differs, so the file goes.
+        (await Put("Navy blue", """{ "--color-accent": "#88AAFF" }""")).StatusCode.Should().Be(HttpStatusCode.OK);
+        FilesInFolder().Should().BeEmpty();
+        (await Info("Navy blue"))["changed"]!.GetValue<bool>().Should().BeFalse();
+    }
+
+    [Fact(DisplayName = "FR-144: T29: Copy of a shipped palette holds every effective value and is a user palette")]
+    public async Task BuiltIn_CopyHoldsEveryValue()
+    {
+        Ship("Navy blue", NavyShipped);
+
+        (await Copy("Navy blue", "My navy")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var entries = JsonNode.Parse(await _client.GetStringAsync("/api/v1/palettes/My%20navy"))!["entries"]!.AsObject();
+        entries.Count.Should().Be((await List())["tokens"]!.AsArray().Count);
+        entries["--color-bg"]!.GetValue<string>().Should().Be("#001133");
+        (await Info("My navy"))["builtIn"]!.GetValue<bool>().Should().BeFalse();
+    }
+
+    [Fact(DisplayName = "FR-144: T30: Reset on a changed built-in restores its shipped values and deletes the file; Default's reset is unchanged")]
+    public async Task BuiltIn_Reset()
+    {
+        Ship("Navy blue", NavyShipped);
+        await Activate("Navy blue");
+        await Put("Navy blue", """{ "--color-bg": "#999999" }""");
+        (await Css()).Should().Contain("--color-bg: #999999;");
+
+        (await _client.PostAsync("/api/v1/palettes/Navy%20blue/reset", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await Css()).Should().Contain("--color-bg: #001133;");
+        FilesInFolder().Should().Equal("active.json");
+        (await Info("Navy blue"))["changed"]!.GetValue<bool>().Should().BeFalse();
+
+        await Put("Default", """{ "--color-bg": "#010101" }""");
+        (await _client.PostAsync("/api/v1/palettes/Default/reset", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        FilesInFolder().Should().NotContain("Default.json");
+
+        await Put("Mine", "{ }");
+        (await _client.PostAsync("/api/v1/palettes/Mine/reset", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await _client.PostAsync("/api/v1/palettes/Nope/reset", null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact(DisplayName = "FR-144: T27: SameColour compares colours, not spellings")]
+    public void SameColour_ComparesTheColour()
+    {
+        PaletteStore.SameColour("#FFF", "#ffffff").Should().BeTrue();
+        PaletteStore.SameColour("rgba(10, 20, 30, 1)", "#0a141e").Should().BeTrue();
+        PaletteStore.SameColour("rgba(0,0,0,.5)", "rgba(0, 0, 0, 0.50)").Should().BeTrue();
+        PaletteStore.SameColour("#102030", "#102031").Should().BeFalse();
+        PaletteStore.SameColour("rgba(0, 0, 0, 0.5)", "rgba(0, 0, 0, 0.65)").Should().BeFalse();
+    }
+
+    // ── T31: the shipped files are QA's approved copies ──────────────────────
+
+    // Pinned by dev-tasks/2026-12-05-shipped-palettes.md and 2026-12-05-idle-tx-colour-and-neon.md (QA, with the
+    // Captain's approval; Neon is final per QA's message of 2026-12-06). A change of a shipped file is a change of
+    // an approved palette: it needs a ruling, not a new hash here.
+    private static readonly Dictionary<string, string> ApprovedShippedHashes = new(StringComparer.Ordinal)
+    {
+        ["Crimson red.json"] = "8055c98b9680534f08bb683b6f76d1ee515df632bd9797f819990f3e22e8bfb8",
+        ["Navy blue.json"]   = "3c462bffe939daa7305f2e433fcbff3df938584b142bf61332420d740a422f18",
+        ["Neon.json"]        = "4b52f90fd55651e39f99eb48913296283e5a1bbbd72740a6e3b43c835374dc85",
+        ["Pastel.json"]      = "f5420cae6f51499fe816f8e36826d451af86b79ec61c89feb84c3e0939726518",
+    };
+
+    [Fact(DisplayName = "FR-144: T31: the shipped files are byte-identical to the approved copies, and the list is the folder")]
+    public async Task ShippedFiles_AreTheApprovedCopies()
+    {
+        var folder = Path.Combine(AppContext.BaseDirectory, "web", "palettes");
+        var found  = Directory.GetFiles(folder, "*.json").ToDictionary(
+            f => Path.GetFileName(f), f => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f))).ToLowerInvariant());
+
+        found.Should().BeEquivalentTo(ApprovedShippedHashes);
+
+        // The real folder, through the real store: the four appear as built-ins after Default.
+        var store = new PaletteStore(Folder, Path.Combine(AppContext.BaseDirectory, "web", "palette-tokens.json"), _log);
+        store.List().Palettes.Select(p => p.Name).Should().Equal("Default", "Crimson red", "Navy blue", "Neon", "Pastel");
+        await Task.CompletedTask;
+    }
+
     // ── T10: the store ───────────────────────────────────────────────────────
 
     [Fact(DisplayName = "FR-144: T10: create, copy, rename (active follows), delete (active falls back), reset Default")]
@@ -347,7 +574,6 @@ public sealed class PaletteTests : IAsyncLifetime
     [InlineData(@"..\x")]
     [InlineData("a/b")]
     [InlineData("active")]
-    [InlineData("default")]
     [InlineData("NUL")]
     [InlineData("com1")]
     [InlineData("LPT9")]
@@ -391,8 +617,8 @@ public sealed class PaletteTests : IAsyncLifetime
         (await Activate("Nope")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await Put("Night", """{ "--color-bg": "red; } body { display:none" }""")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await Put("Night", """{ "--color-bg": 5 }""")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await Rename("Default", "New")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await _client.DeleteAsync("/api/v1/palettes/Default")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Rename("Default", "New")).StatusCode.Should().Be(HttpStatusCode.Conflict, "a built-in (A13.3)");
+        (await _client.DeleteAsync("/api/v1/palettes/Default")).StatusCode.Should().Be(HttpStatusCode.Conflict, "a built-in (A13.3)");
         Directory.Exists(Folder).Should().BeFalse();
     }
 

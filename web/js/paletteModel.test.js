@@ -9,13 +9,17 @@ const tokens = JSON.parse(readFileSync(new URL('../palette-tokens.json', import.
 /** A daemon's palettes in memory, with a record of what was written. */
 function fakeApi() {
   const files = new Map([['Default', {}], ['Night', { '--color-bg': '#000000' }]]);
-  const store = { active: 'Default', calls: [] };
+  const store = { active: 'Default', calls: [], builtIns: new Set(['Default']), changed: new Set() };
   const write = (call) => store.calls.push(call);
   return {
     store,
     files,
     api: {
-      list: async () => ({ names: [...files.keys()], invalid: [], active: store.active, tokens }),
+      list: async () => ({
+        names: [...files.keys()],
+        palettes: [...files.keys()].map((name) => ({ name, builtIn: store.builtIns.has(name), changed: store.changed.has(name) })),
+        invalid: [], active: store.active, tokens,
+      }),
       read: async (name) => ({ name, entries: { ...files.get(name) } }),
       put: async (name, entries) => { write(`put ${name}`); files.set(name, entries); },
       setActive: async (name) => { write(`use ${name}`); store.active = name; },
@@ -26,7 +30,7 @@ function fakeApi() {
         if (store.active === name) store.active = newName;
       },
       remove: async (name) => { write(`remove ${name}`); files.delete(name); if (store.active === name) store.active = 'Default'; },
-      reset: async () => { write('reset'); files.set('Default', {}); },
+      reset: async (name) => { write(`reset ${name}`); if (store.builtIns.has(name)) files.set(name, {}); store.changed.delete(name); },
     },
   };
 }
@@ -325,4 +329,49 @@ test('FR-144: T25: the Colours tab shows the notice and its two buttons', () => 
   assert.match(html, /id="palette-conflict"[\s\S]*This palette was changed on another screen\.[\s\S]*Load theirs[\s\S]*Keep mine/);
   const editor = readFileSync(new URL('./paletteEditor.js', import.meta.url), 'utf8');
   assert.match(editor, /addEventListener\(PALETTE_APPLIED_EVENT/);
+});
+
+// ── §13: built-in palettes (A13.1, A13.4) ───────────────────────────────────────────────────────────
+
+test('FR-144: T30: the list says which palettes are built in and changed; Reset is for a built-in with edits', async () => {
+  const { model, store, files } = await make();
+  files.set('Navy blue', { '--color-bg': '#001133' });
+  store.builtIns.add('Navy blue');
+  await model.load();
+
+  assert.equal(model.isBuiltIn(), true);          // Default
+  assert.equal(model.canReset(), false);
+
+  await model.select('Navy blue');
+  assert.equal(model.isBuiltIn(), true, 'Rename and Delete are off for any built-in');
+  assert.equal(model.canReset(), false, 'nothing stored: nothing to reset');
+
+  store.changed.add('Navy blue');
+  await model.load('Navy blue');
+  assert.equal(model.canReset(), true);
+
+  await model.select('Night');
+  assert.equal(model.isBuiltIn(), false);
+  assert.equal(model.canReset(), false);
+});
+
+test('FR-144: T30: Reset names the selected built-in and keeps it selected', async () => {
+  const { model, store, files } = await make();
+  files.set('Navy blue', { '--color-bg': '#112233' });
+  store.builtIns.add('Navy blue'); store.changed.add('Navy blue');
+  await model.load('Navy blue');
+
+  await model.reset();
+
+  assert.deepEqual(store.calls, ['reset Navy blue']);
+  assert.equal(model.state.selected, 'Navy blue');
+  assert.equal(model.canReset(), false);
+});
+
+test('FR-144: the list shows (built-in) and (changed), and Reset is enabled by the model', () => {
+  const editor = readFileSync(new URL('./paletteEditor.js', import.meta.url), 'utf8');
+  assert.match(editor, /' \(built-in\)'/);
+  assert.match(editor, /' \(changed\)'/);
+  assert.match(editor, /buttons\.reset\.disabled\s*=\s*!model\.canReset\(\)/);
+  assert.match(editor, /paletteUrl\(name, 'reset'\)/);
 });

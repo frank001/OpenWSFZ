@@ -7,7 +7,9 @@ keeps its built-in colours.
 
 **Settings → Colours.**
 
-**The list on the left** holds your palettes; the one in use is marked *(in use)*. Clicking a palette selects it
+**The list on the left** holds the palettes: **Default** first, then the palettes that come with the application,
+then your own, each in alphabetical order. The one in use is marked *(in use)*; palettes that come with the
+application are marked *(built-in)*, and *(changed)* when you have changed one. Clicking a palette selects it
 **for editing**: it does not change which one is in use. While the Colours tab is open, Settings and the page
 behind it show the selected palette, including your unsaved changes. Leaving the tab or closing Settings shows
 the palette in use again.
@@ -16,8 +18,8 @@ the palette in use again.
 |---|---|
 | **Use** | makes the selected palette the one in use |
 | **Copy** | asks for a name, makes a copy and selects it (without using it) |
-| **Rename**, **Delete** | for your own palettes; deleting the one in use puts **Default** in use |
-| **Reset to built-in** | for **Default** only: undoes every change you made to it |
+| **Rename**, **Delete** | for your own palettes; deleting the one in use puts **Default** in use. Built-in palettes cannot be renamed or deleted: **Copy** one to get your own variant |
+| **Reset to built-in** | for a built-in palette you have changed: undoes every change you made to it |
 
 **The colours.** The waterfall is shown as one bar from quiet to strong, with its five steps under it. **Show
 group** picks which other colours you see. For each colour, click its square for a picker, or type **R G B** (0 to
@@ -35,6 +37,20 @@ was itself changed, renamed or deleted on another screen, the tab says **This pa
 screen.** **Load theirs** drops your changes; **Keep mine** keeps them, and Save then overwrites the file (or
 creates the palette again under the name the tab shows).
 
+## Palettes that come with the application
+
+Besides **Default**, the application ships a few palettes (currently Crimson red, Navy blue, Neon and Pastel).
+They behave like **Default**: you can edit and use them, and **Reset to built-in** undoes your changes. Your
+changes are kept in your own `palettes` folder as `<name>.json`, holding only what differs from the shipped
+palette; a save that leaves no difference removes that file. Their names are taken: you cannot Copy or Rename
+a palette to one of them.
+
+A file in your `palettes` folder with the name of a shipped palette (for example one you made yourself before it
+shipped) is read as that palette's changes. It is not a second palette. If its colours are the shipped ones, the
+palette shows no *(changed)* mark. Nothing in your folder is renamed or rewritten when the application is
+upgraded. A shipped palette is a file in the application's own `web/palettes` folder; the list is whatever is
+in it.
+
 ## If a page cannot be read any more
 
 Add `?palette=default` to the end of its address, for example `http://127.0.0.1:8080/?palette=default`.
@@ -48,7 +64,7 @@ Palettes are not in the configuration file. They are in a folder `palettes` next
 | File | What it is |
 |---|---|
 | `<name>.json` | one palette |
-| `Default.json` | your changes to the built-in palette, if any |
+| `Default.json`, `Navy blue.json`, … | your changes to a built-in palette, if any (only what differs) |
 | `active.json` | which palette is used: `{ "name": "Night" }` |
 
 You can edit, copy, rename or delete these files by hand; the change shows within about 10 seconds on every

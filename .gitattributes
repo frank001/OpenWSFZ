@@ -10,3 +10,6 @@
 # other checkout. Found and fixed during r2-coherent-llr-instrument (task 5.2)
 # when the exact same failure recurred.
 *.sh text eol=lf
+
+# Shipped palettes (FR-144, A13.1): byte-identical copies of the files the Captain approved; never rewrite their line endings.
+web/palettes/*.json -text

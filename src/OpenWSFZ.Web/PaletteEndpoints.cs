@@ -45,7 +45,7 @@ internal static class PaletteEndpoints
 
         app.MapGet("/api/v1/palettes", () =>
         {
-            var (names, invalid, active) = store.List();
+            var listing = store.List();
             var tokens = new JsonArray();
             // (JsonNode?) everywhere something goes into a JsonArray: without it the generic Add<T> is
             // chosen, which needs reflection and breaks the AOT publish (IL2026, IL3050).
@@ -54,12 +54,17 @@ internal static class PaletteEndpoints
                 {
                     ["token"] = t.Token, ["group"] = t.Group, ["label"] = t.Label, ["default"] = t.Default,
                 });
+            // `names` stays for the pages that only need the names; `palettes` says which are built in and changed (A13.4).
+            var palettes = new JsonArray();
+            foreach (var p in listing.Palettes)
+                palettes.Add((JsonNode?)new JsonObject { ["name"] = p.Name, ["builtIn"] = p.BuiltIn, ["changed"] = p.Changed });
             return Json(new JsonObject
             {
-                ["names"]   = Array(names),
-                ["invalid"] = Array(invalid),
-                ["active"]  = active,
-                ["tokens"]  = tokens,
+                ["names"]    = Array(listing.Palettes.Select(p => p.Name)),
+                ["palettes"] = palettes,
+                ["invalid"]  = Array(listing.Invalid),
+                ["active"]   = listing.Active,
+                ["tokens"]   = tokens,
             });
         });
 
@@ -91,11 +96,8 @@ internal static class PaletteEndpoints
             return Changing(() => Answer(store.Save(name, entries)));
         });
 
-        app.MapPost("/api/v1/palettes/Default/reset", () => Changing(() =>
-        {
-            store.ResetDefault();
-            return Results.Ok();
-        }));
+        // A13.3: reset works for every built-in; Default's path is the same route.
+        app.MapPost("/api/v1/palettes/{name}/reset", (string name) => Changing(() => Answer(store.Reset(name))));
 
         app.MapPost("/api/v1/palettes/{name}/copy", async (string name, HttpRequest request) =>
             Answer(store.Copy(name, Text((await BodyAsync(request))?["newName"]))));
@@ -115,6 +117,10 @@ internal static class PaletteEndpoints
         PaletteError.NotFound => Results.NotFound(),
         PaletteError.Clash    => Results.Problem(statusCode: StatusCodes.Status409Conflict,
                                      detail: "a palette with that name already exists"),
+        PaletteError.BuiltIn  => Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                                     detail: "a built-in palette cannot be renamed or deleted; copy it instead"),
+        PaletteError.NotBuiltIn => Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                                     detail: "only a built-in palette can be reset"),
         PaletteError.BadValue => Results.BadRequest("A colour must be #rgb, #rrggbb, #rrggbbaa or rgba(r, g, b, a)."),
         _                     => Results.BadRequest(
                                      "A palette name is 1 to 40 letters, digits, spaces, _ or -, and not a reserved name."),
