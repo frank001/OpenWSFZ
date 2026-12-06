@@ -40,6 +40,17 @@ public sealed class PrimaryUngatedTests : IDisposable
         Ft8LibInterop.LeanGatedOutDecoded(0, residualUngated, primaryUngated: true).Should().BeTrue();
     }
 
+    [Fact(DisplayName = "FR-153: a round-0 row published only because of the primary ungating carries the ungated mark that the n_ungated counters count; with the flag off, or with only the residual flag, round 0 marks nothing")]
+    public void Round0_UngatedMark_IsSetOnlyByThePrimaryFlag()
+    {
+        // ungated_out is the mark the publish step copies to the hit, and the hit's mark is what the cycle's and the round's n_ungated counters count (ftz_decoder.c, the publish loop)
+        Ft8LibInterop.LeanBTakeRule(0, f1bPassed: false, residualUngated: false, primaryUngated: true).Ungated.Should().BeTrue("marked, so the existing counters count it");
+        Ft8LibInterop.LeanBTakeRule(0, f1bPassed: false, residualUngated: true, primaryUngated: true).Ungated.Should().BeTrue();
+        Ft8LibInterop.LeanBTakeRule(0, f1bPassed: false, residualUngated: false, primaryUngated: false).Ungated.Should().BeFalse("flag off: nothing published, nothing marked");
+        Ft8LibInterop.LeanBTakeRule(0, f1bPassed: false, residualUngated: true, primaryUngated: false).Ungated.Should().BeFalse("the residual flag does not mark a round-0 row");
+        Ft8LibInterop.LeanBTakeRule(0, f1bPassed: true, residualUngated: true, primaryUngated: true).Ungated.Should().BeFalse("a row that passed T1 is not an ungated row");
+    }
+
     [Theory(DisplayName = "FR-151: T1/T2 the residual rounds follow only the residual flag, as before: the new flag changes nothing there")]
     [InlineData(1)]
     [InlineData(2)]
