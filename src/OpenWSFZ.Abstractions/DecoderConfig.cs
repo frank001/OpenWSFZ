@@ -42,6 +42,8 @@ public sealed record DecoderConfig
         CoherentFallbackAudio coherentFallbackAudio = CoherentFallbackAudio.Both,
         // COH-GATE-G R-F4: in the constructor with its default (true since v0.69), for the same reason as the fields above.
         bool coherentFallbackResidualUngated = true,
+        // T1-ROUND0 (FR-152): in the constructor with its default (false), for the same reason.
+        bool coherentFallbackPrimaryUngated = false,
         // CQ-AP: in the constructor with its default (false), for the same reason as the fields above.
         bool cqApEnabled = false,
         // COH-RES-CAND v2: in the constructor with its default (false), for the same reason as the fields above.
@@ -66,6 +68,7 @@ public sealed record DecoderConfig
         Nhard24MigrationApplied = nhard24MigrationApplied;
         CoherentFallbackAudio   = coherentFallbackAudio;
         CoherentFallbackResidualUngated = coherentFallbackResidualUngated;
+        CoherentFallbackPrimaryUngated = coherentFallbackPrimaryUngated;
         CqApEnabled = cqApEnabled;
         CoherentFallbackResidualCandidates = coherentFallbackResidualCandidates;
         CrossCyclePrior = crossCyclePrior;
@@ -203,6 +206,14 @@ public sealed record DecoderConfig
     /// ("RF4+L1' ON"): never pool its decodes with figures from the setting off.
     /// </summary>
     public bool CoherentFallbackResidualUngated { get; init; } = true;
+
+    /// <summary>
+    /// T1-ROUND0 (FR-152): when <c>true</c>, round 0 of the lean decode also publishes a tier-B row whose payload is new and CRC-valid but whose F1b is above T1 (state GatedOut),
+    /// marked ungated like a residual-round row. <b>Default <c>false</c></b>: an absent key reads <c>false</c>; the Captain sets the default from the whole-night OFF/ON replay.
+    /// It applies in every <see cref="CoherentFallbackAudio"/> mode (round 0 reads the original audio in each) and not with <c>effort = fast</c> (no tier B). Config file and API only
+    /// (no Settings-page control); the POST is an overlay. Read once per cycle; takes effect on the next cycle.
+    /// </summary>
+    public bool CoherentFallbackPrimaryUngated { get; init; }
 
     /// <summary>
     /// CQ-AP: when <c>true</c>, a candidate whose normal decode attempt failed (the QSO-context AP attempt included) gets ONE more attempt, a CQ a-priori

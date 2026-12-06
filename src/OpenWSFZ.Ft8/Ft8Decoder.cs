@@ -153,6 +153,19 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <summary>COH-GATE-G R-F4: whether the residual-run ungating is requested now (the read-back of <see cref="SetCoherentFallbackResidualUngated"/>).</summary>
     public bool CoherentFallbackResidualUngated => _coherentFallbackResidualUngated;
 
+    private volatile bool _coherentFallbackPrimaryUngated;   // false until the daemon sets the configured value (default false) before the first cycle
+
+    /// <summary>
+    /// T1-ROUND0 (FR-151): sets <c>decoder.coherentFallbackPrimaryUngated</c>. <c>true</c>: round 0 also publishes a tier-B row whose F1b is above T1, as the residual ungating does
+    /// for a residual round. It is independent of the fallback audio mode (round 0 reads the original audio in every mode) and is not sent with <c>effort = fast</c> (no tier B there).
+    /// <c>false</c> leaves round 0 exactly as it was. Takes effect on the next cycle.
+    /// </summary>
+    public void SetCoherentFallbackPrimaryUngated(bool enabled)
+        => _coherentFallbackPrimaryUngated = enabled;
+
+    /// <summary>T1-ROUND0 (FR-151): whether the round-0 ungating is requested now (the read-back of <see cref="SetCoherentFallbackPrimaryUngated"/>).</summary>
+    public bool CoherentFallbackPrimaryUngated => _coherentFallbackPrimaryUngated;
+
     private volatile bool _coherentFallbackResidualCandidates;   // the object starts false; the daemon sets the configured value (default false) before the first cycle
 
     /// <summary>
@@ -627,6 +640,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         bool bothAudio       = _coherentFallbackAudio == CoherentFallbackAudio.Both;
         bool residualUngated = _coherentFallbackResidualUngated && bothAudio;
         bool residualCands   = _coherentFallbackResidualCandidates && bothAudio;
+        bool primaryUngated  = _coherentFallbackPrimaryUngated && effort != DecoderEffort.Fast;   // T1-ROUND0: round 0 runs on the original audio in every mode; only fast has no tier B
         // Step 2d: the cross-cycle stage runs in a staged cycle that can carry its batch; every setting is read once per cycle, as in the classic path.
         bool staged        = onFirstBatch is not null;
         bool xcOn          = staged && onThirdBatch is not null && _crossCyclePrior;
@@ -673,7 +687,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             ResidualUngated: residualUngated, ResidualCandidates: residualCands,
             NoTierB: effort == DecoderEffort.Fast, WantResidual: xcOn, SkipFits: true,
             Thin: LeanThin, TimeOsr: LeanTimeOsr, FreqOsr: LeanFreqOsr,
-            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall);
+            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall, PrimaryUngated: primaryUngated);
 
         // Batch 1 leaves from the native call's round-0 hand-off: the callback (on the native call's thread) only completes this source with a copy; THIS flow publishes.
         var round0 = new TaskCompletionSource<LeanRound0>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -947,7 +961,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             ResidualUngated: _coherentFallbackResidualUngated && bothAudio, ResidualCandidates: _coherentFallbackResidualCandidates && bothAudio,
             NoTierB: effort == DecoderEffort.Fast, WantResidual: false, SkipFits: true,
             Thin: LeanThin, TimeOsr: LeanTimeOsr, FreqOsr: LeanFreqOsr,
-            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall);
+            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall, PrimaryUngated: _coherentFallbackPrimaryUngated && effort != DecoderEffort.Fast);
 
         // Save, decode and restore on one flow; the restore runs whatever the decode did.
         LeanCycleOutcome outcome = await Task.Run(() =>

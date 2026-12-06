@@ -214,6 +214,8 @@ link /DLL ^
   /EXPORT:ftz_patch_keep ^
   /EXPORT:ftz_payload_same_qso ^
   /EXPORT:ftz_residual_b_accept ^
+  /EXPORT:ftz_b_take_rule ^
+  /EXPORT:ftz_gated_out_decoded ^
   /EXPORT:ftz_dedup_select ^
   /EXPORT:ftz_text_replace_wins ^
   /EXPORT:ftz_fit_needed ^

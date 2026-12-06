@@ -491,7 +491,7 @@ internal static class Ft8LibInterop
     /// <c>ft8_coherent_fallback_set_groups</c>) with the new structs <c>FT8CohSetOutcome</c> and <c>FT8CohSetsResult</c>; nothing in the
     /// decode path calls them, no existing export or struct changes.
     /// </remarks>
-    private const int ExpectedShimVersion = 20260089;
+    private const int ExpectedShimVersion = 20260090;
 
     /// <summary>
     /// The native shim's actual loaded ABI version, as read once by the startup ABI
@@ -848,6 +848,7 @@ internal static class Ft8LibInterop
             Flags         = (request.CqAp ? FtzParamsWire.FlagCqAp : 0) | (request.BudgetMs.HasValue ? FtzParamsWire.FlagBudget : 0)
                           | (request.Rounds ? FtzParamsWire.FlagRounds : 0)
                           | (request.ResidualUngated ? FtzParamsWire.FlagResidualUngated : 0)
+                          | (request.PrimaryUngated ? FtzParamsWire.FlagPrimaryUngated : 0)
                           | (request.ResidualCandidates ? FtzParamsWire.FlagResidualCandidates : 0)
                           | (request.NoTierB ? FtzParamsWire.FlagNoTierB : 0)
                           | (request.SkipFits ? FtzParamsWire.FlagSkipFits : 0)
@@ -1014,6 +1015,7 @@ internal static class Ft8LibInterop
             MaxCandidates = request.MaxCandidates,
             Flags         = (request.CqAp ? FtzParamsWire.FlagCqAp : 0) | (request.BudgetMs.HasValue ? FtzParamsWire.FlagBudget : 0)
                           | (request.ResidualUngated ? FtzParamsWire.FlagResidualUngated : 0)
+                          | (request.PrimaryUngated ? FtzParamsWire.FlagPrimaryUngated : 0)
                           | (request.ResidualCandidates ? FtzParamsWire.FlagResidualCandidates : 0)
                           | (request.NoTierB ? FtzParamsWire.FlagNoTierB : 0)
                           | (request.Probe ? FtzParamsWire.FlagProbe : 0)
@@ -1222,6 +1224,27 @@ internal static class Ft8LibInterop
 
     [DllImport("libft8.dll", EntryPoint = "ftz_residual_b_accept", CallingConvention = CallingConvention.Cdecl)]
     private static extern int NativeFtzResidualBAccept(int f1bPassed, int publishedFreqHz, int ungatedOn, int rescandOn, out int ungatedOut);
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_b_take_rule", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzBTakeRule(int round, int f1bPassed, int residualUngatedOn, int primaryUngatedOn, out int ungatedOut);
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_gated_out_decoded", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzGatedOutDecoded(int round, int residualUngatedOn, int primaryUngatedOn);
+
+    /// <summary>T1-ROUND0 (FR-151, test export): the take rule of a CRC-valid, new tier-B row in <paramref name="round"/>, and whether it is published only because of the ungating that applies to that round.</summary>
+    internal static (bool Taken, bool Ungated) LeanBTakeRule(int round, bool f1bPassed, bool residualUngated, bool primaryUngated)
+    {
+        EnsureInitialized();
+        int taken = NativeFtzBTakeRule(round, f1bPassed ? 1 : 0, residualUngated ? 1 : 0, primaryUngated ? 1 : 0, out int ungated);
+        return (taken != 0, ungated != 0);
+    }
+
+    /// <summary>T1-ROUND0 (FR-151, test export): whether a GATED_OUT tier-B row of <paramref name="round"/> counts as decoded in the fail list.</summary>
+    internal static bool LeanGatedOutDecoded(int round, bool residualUngated, bool primaryUngated)
+    {
+        EnsureInitialized();
+        return NativeFtzGatedOutDecoded(round, residualUngated ? 1 : 0, primaryUngated ? 1 : 0) != 0;
+    }
 
     /// <summary>DR-2 step 2c (test export): whether a residual candidate at <paramref name="baseHz"/> lies in [f - 50, f + 100] Hz of any signal subtracted in the round.</summary>
     internal static bool LeanPatchKeep(float baseHz, float[] subtractedHz)
