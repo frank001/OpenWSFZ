@@ -253,4 +253,32 @@ Part A's display is checked by T5 and the check replay. **No** live on-air check
 - The "`;` 1 row" figure is corrected. It was the residual after earlier buckets. The count is 212 (184 above −10 dB, all missed).
 - Angle 1 is marked STARTED with a pointer to this spec.
 
+## 10. QA's (k) review: accepted, with three additions (2026-12-06, `date -u` 13:00:22Z)
+
+QA read §0 items 1–4 and A4 on `370129c8`, code only. **All four items are CONFIRMED.**
+- Item 1: `ftz_decoder.c:1705-1712` drops the payload before `seen_payloads` (`:1717`). The subtraction (`:1255-1263`) fits published results only.
+- Item 4: `unpack28` saves every 28-bit call it renders (`message.c:838`) through `cb_save_hash`. The 10-bit lookup exists (`ft8_shim.c:710`, `sh = 12`).
+- PSK Reporter is already safe: `PskSenderExtractor.cs:53` rejects any text containing `;`.
+
+The Architect checked addition 2 in the code (`src/OpenWSFZ.Ft8/Native/ft8_shim.c:871-898`). These three are written into the spec:
+
+1. **Tier-B `known` (§1.6 step 4).** The same drop keeps the payload out of tier B's known-payload set (`ftz_decoder.c:1493`). A's check replay therefore also reports, in those cycles, tier-B outcomes that change between `main` and A, counted by `FTZ_B_*` code. No bar.
+2. **A1 extended: "no name beats a wrong name" for 10-bit hashes too.**
+   - `cb_lookup_hash` applies the multiplicity suppression (≥ 2 candidates on the probe chain → not found → `<...>`) to the **12-bit type only** (`ft8_shim.c:876-893`).
+   - A 10-bit lookup returns the first probe-chain match unchecked. With 1,024 values against a table of up to 4,096 entries, a wrong resolved call in a 0.1 message would show at a visible rate.
+   - **In scope (Architect's call):** the Developer applies the same rule to 10-bit lookups, with a unit test (two table entries sharing a 10-bit hash → `<...>`; one → resolved).
+   - The 12-bit path's counters (`tls_h12_*`, SUP-B) stay as they are. The 10-bit path gets no counters unless they come for free.
+3. **T3 redefined.** WSJT-X resolves the hash from its own table, which we cannot reproduce. So T3 compares:
+   - the **non-hash tokens byte-identically** (bar 212 / 212, unchanged reasoning);
+   - **the hash field's form** (`<...>` vs a bracketed call) as a category only.
+   - The count of rows where our resolved name differs from WSJT-X's is reported separately, as a shape count, with no text and no bar.
+
+**A4 (QA, into the handoff as T5 tasks):** every text splitter that T5 covers, with both forms, `MyCall` absent and present:
+- `QsoAnswererService.cs:1822`, `:2218`, `:2272`;
+- `QsoCallerService.cs:1820`, `:1870`;
+- `ExternalReportingService.cs:1166`;
+- `Ft8Decoder.ExtractPrimaryCallsignToken` (`:1734`, called at `:863`/`:878` for the region filter).
+
+**Ledger:** SL1 ✅ HIT.
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
