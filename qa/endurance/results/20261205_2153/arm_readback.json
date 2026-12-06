@@ -1,0 +1,162 @@
+{
+ "config": {
+  "audioDeviceId": "{0.0.1.00000000}.{8894825e-253e-474c-8abe-157b78fc763b}",
+  "audioDeviceFriendlyName": "Microphone (2- USB Audio CODEC )",
+  "audioOutputDeviceId": null,
+  "audioOutputFriendlyName": null,
+  "port": 8080,
+  "showCycleCountdown": false,
+  "decodingEnabled": true,
+  "logLevel": "Information",
+  "logging": {
+   "fileEnabled": true,
+   "directory": "D:/Projects/claude/OpenWSFZ/worktrees/qa/artefacts/20261205_2153_endurance_run/daemon-logs",
+   "fileLogLevel": "Information",
+   "rotationSchedule": "daily",
+   "rotationTime": "00:00",
+   "rotationDayOfWeek": "Monday",
+   "maxFiles": 7
+  },
+  "decodeLog": {
+   "enabled": true,
+   "path": "D:/Projects/claude/OpenWSFZ/worktrees/qa/artefacts/20261205_2153_endurance_run/ALL.TXT",
+   "dialFrequencyMHz": 7.074
+  },
+  "cat": {
+   "enabled": false,
+   "rigModel": "SerialCat",
+   "serialPort": "COM6",
+   "baudRate": 9600,
+   "rigctldHost": "127.0.0.1",
+   "rigctldPort": 4532,
+   "pollIntervalSeconds": 1,
+   "lastPolledFrequencyMHz": null,
+   "maxRfPowerWatts": null,
+   "rigctldLaunch": {
+    "enabled": false,
+    "executablePath": "",
+    "modelNumber": 0,
+    "rigPort": "",
+    "baudRate": 0,
+    "extraArguments": []
+   }
+  },
+  "ptt": {
+   "method": "AudioVox",
+   "serialPort": "COM7",
+   "serialLine": "Rts",
+   "leadTimeMs": 50,
+   "tailTimeMs": 50,
+   "watchdogTimeoutMs": 20000
+  },
+  "tx": {
+   "autoAnswer": false,
+   "callsign": "PD2FZ",
+   "grid": "JO33",
+   "retryCount": 3,
+   "watchdogMinutes": 4,
+   "rxAudioOffsetHz": 1500,
+   "txAudioOffsetHz": 1500,
+   "holdTxFreq": false,
+   "role": "Answerer",
+   "callerPartnerSelect": "First",
+   "qsoConfirmation": true,
+   "retainedTxPower": "",
+   "retainedComment": "",
+   "retainedPropMode": "",
+   "transmitAllowed": false,
+   "rigInterlock": {
+    "enabled": false,
+    "requiredMode": "",
+    "maxStateAgeSeconds": 5
+   }
+  },
+  "remoteAccess": {
+   "enabled": false,
+   "passphrase": ""
+  },
+  "decoder": {
+   "kMinScorePass2": 5,
+   "osdCorrThreshold": 0.05,
+   "osdNhardMax": 24,
+   "nhard40MigrationApplied": true,
+   "nhard24MigrationApplied": true,
+   "coherentFallbackAudio": "Both",
+   "coherentFallbackResidualUngated": true,
+   "cqApEnabled": true,
+   "coherentFallbackResidualCandidates": true,
+   "crossCyclePrior": true,
+   "crossCyclePriorShadow": false,
+   "threads": 0,
+   "effort": "normal",
+   "partialPassEnabled": true,
+   "partialPassAtSeconds": 13
+  },
+  "decodeNoiseSuppression": {
+   "suppressUnknownRegion": false,
+   "suppressSynthetic": false
+  },
+  "externalReporting": {
+   "enabled": false,
+   "targets": [],
+   "honourInboundCommands": false,
+   "restrictExternalRepliesToDecodeFilter": false,
+   "instanceId": "OpenWSFZ",
+   "role": "leader",
+   "leaderUrl": null,
+   "followerUrls": []
+  },
+  "cycleAudioArchive": {
+   "mode": "all",
+   "directory": "D:/Projects/claude/OpenWSFZ/worktrees/qa/artefacts/20261205_2153_endurance_run/cycle-audio",
+   "maxSizeMb": 16384,
+   "maxAgeHours": 48,
+   "writeManifest": true
+  },
+  "pskReporter": {
+   "enabled": true,
+   "antennaInformation": "",
+   "locator": "",
+   "host": "report.pskreporter.info",
+   "port": 4739
+  }
+ },
+ "status": {
+  "state": "Running",
+  "version": "1.10",
+  "audioDevice": "Microphone (2- USB Audio CODEC )",
+  "captureActive": true,
+  "audioActive": true,
+  "decodingEnabled": true,
+  "dialFrequencyMHz": 7.074,
+  "catConnectionStatus": "Disabled",
+  "rxAudioOffsetHz": 1500,
+  "txAudioOffsetHz": 1500,
+  "holdTxFreq": false,
+  "shimVersion": 20260088,
+  "hashTableRejectCount": 0,
+  "cycleArchiveDroppedCycles": 0,
+  "dataFlowing": true,
+  "lastChunkAgeMs": 55,
+  "watchdogRestartCount": 0,
+  "captureState": "Capturing",
+  "captureRestartCount": 0,
+  "consecutiveCaptureFailures": 0,
+  "lastCaptureError": null,
+  "captureOverrunCount": 0,
+  "captureChannelDroppedChunks": 0,
+  "processorCount": 16,
+  "instanceId": "54f76ffd39904e1f935231b8340e2f57",
+  "remoteAccessRestartDue": false,
+  "transmitAllowed": false,
+  "catReason": null,
+  "catPttNote": null,
+  "pttMethodRunning": "AudioVox",
+  "rigRfPowerWatts": null,
+  "rigRfPowerFraction": null,
+  "rigMode": null,
+  "rigStateAgeMs": null,
+  "rigctldLaunchState": "Disabled",
+  "rigctldRestartCount": 0
+ }
+}
