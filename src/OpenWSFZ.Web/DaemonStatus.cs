@@ -144,6 +144,12 @@ public sealed record DaemonStatus(
 
     private static readonly string ProcessInstanceId = Guid.NewGuid().ToString("N");
 
+    /// <summary>
+    /// True when the saved remote-access <c>enabled</c> flag or passphrase differs from the values the
+    /// daemon read at startup, so a restart is due (FR-141). Neither value is sent.
+    /// </summary>
+    public bool RemoteAccessRestartDue { get; init; }
+
     /// <summary><c>tx.transmitAllowed</c> (FR-134); the main page says so while it is false.</summary>
     public bool TransmitAllowed { get; init; } = true;
 

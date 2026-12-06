@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert    from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { changedSetting, unlistedDevice, deviceFriendlyName } from './settingsLogic.js';
+import { changedSetting, unlistedDevice, deviceFriendlyName, remoteAccessWarningNeeded } from './settingsLogic.js';
 
 test('FR-138: T18: a configured id not in a non-empty list gets an option and keeps the stored name', () => {
   const unlisted = unlistedDevice('{id-9}', 'Speaker Q', ['', '{id-1}', '{id-2}']);
@@ -43,4 +43,21 @@ test('FR-134: an unchanged setting is not posted, a changed one is', () => {
   assert.deepEqual(changedSetting('transmitAllowed', false, false), {});
   assert.deepEqual(changedSetting('transmitAllowed', true, false), { transmitAllowed: false });
   assert.deepEqual(changedSetting('transmitAllowed', false, true), { transmitAllowed: true });
+});
+
+test('FR-141: T1: the remote-access warning only when a restart is due or the form differs', () => {
+  const loaded = { enabled: true, passphrase: 'Q-pass' };
+  assert.equal(remoteAccessWarningNeeded(false, loaded, { ...loaded }), false);
+  assert.equal(remoteAccessWarningNeeded(true, loaded, { ...loaded }), true);
+  assert.equal(remoteAccessWarningNeeded(false, loaded, { ...loaded, enabled: false }), true);
+  assert.equal(remoteAccessWarningNeeded(false, loaded, { ...loaded, passphrase: 'Q-other' }), true);
+  assert.equal(remoteAccessWarningNeeded(true, null, loaded), false);
+});
+
+test('FR-141: T1: no restart link in the PTT hint; both notice links say "Go to Restart Daemon"', () => {
+  const html = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(html, /ptt-method-restart-link/);
+  assert.match(html, /then a daemon restart \(Advanced tab\)/);
+  for (const id of ['ptt-restart-notice-link', 'remote-access-restart-link'])
+    assert.match(html, new RegExp(`id="${id}">Go to Restart Daemon</a>`), id);
 });

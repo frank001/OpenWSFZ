@@ -9,10 +9,11 @@
 
 import { isEmbedded, getConfig, getDevices, getOutputDevices, postConfig, getStatus, getSerialPorts, getFrequencies, postFrequencies, postCatRetry, postPttTest, postSystemRestart, getApiKey, getLogsTail, getRegionDataStatus, postRegionDataRefresh, getRegionDataLookup } from './api.js';
 import { resolveUnknownCheckboxDisplay } from './decodeNoiseSuppression.js';
-import { changedSetting, unlistedDevice, deviceFriendlyName } from './settingsLogic.js';
+import { changedSetting, unlistedDevice, deviceFriendlyName, remoteAccessWarningNeeded } from './settingsLogic.js';
 import { pttRefusalSentence } from './pttReasons.js';
 import { waitForNewInstance, followCatUntilSettled } from './restartLogic.js';
 import { startStatusPoll } from './statusPoll.js';
+import { createPaletteEditor } from './paletteEditor.js';
 import { decoderEffortShown, decoderThreadsPayload, decoderThreadsLoaded, decoderThreadsAutoHint, decoderChoicePayload } from './decoderThreads.js';
 
 const deviceSelect          = /** @type {HTMLSelectElement} */ (document.getElementById('device-select'));
@@ -69,7 +70,6 @@ const pttTailTimeMs        = /** @type {HTMLInputElement}  */ (document.getEleme
 const pttWatchdogTimeoutMs = /** @type {HTMLInputElement}  */ (document.getElementById('ptt-watchdog-timeout-ms'));
 const pttTestBtn           = /** @type {HTMLButtonElement} */ (document.getElementById('ptt-test-btn'));
 const pttTestBadge         = /** @type {HTMLElement}       */ (document.getElementById('ptt-test-badge'));
-const pttMethodRestartLink = /** @type {HTMLAnchorElement} */ (document.getElementById('ptt-method-restart-link'));
 
 // FR-137: what the daemon is running now, and the ptt section as the page loaded it.
 const pttRunningLine       = /** @type {HTMLElement} */ (document.getElementById('ptt-running'));
@@ -226,6 +226,9 @@ const TAB_STORAGE_KEY = 'settings-tab';
 const tabBtns   = /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.settings-tab-btn'));
 const tabPanels = /** @type {NodeListOf<HTMLElement>}       */ (document.querySelectorAll('.settings-tab-panel'));
 
+/** The Colours tab's editor, once it exists (it is created further down). */
+let _paletteEditorForTabs = null;
+
 function activateTab(panelId) {
   tabBtns.forEach(btn => {
     const isActive = btn.getAttribute('aria-controls') === panelId;
@@ -236,12 +239,17 @@ function activateTab(panelId) {
     panel.classList.toggle('active', panel.id === panelId);
   });
   sessionStorage.setItem(TAB_STORAGE_KEY, panelId);
+  document.getElementById('settings-form').classList.toggle('on-colours', panelId === 'tab-colours');
+  _paletteEditorForTabs?.setVisible(panelId === 'tab-colours');
 }
 
 tabBtns.forEach(btn => {
-  btn.addEventListener('click', () => {
+  btn.addEventListener('click', async () => {
     const panelId = btn.getAttribute('aria-controls');
-    if (panelId) activateTab(panelId);
+    if (!panelId) return;
+    // FR-145: unsaved colour changes are asked about before the tab is left.
+    if (panelId !== 'tab-colours' && _paletteEditorForTabs?.dirty() && !(await _paletteEditorForTabs.leave())) return;
+    activateTab(panelId);
   });
 });
 
@@ -408,6 +416,12 @@ if (suppressUnknownRegion) {
   });
 }
 
+// ── Colours (FR-145) ──────────────────────────────────────────────────────
+
+const paletteEditor = createPaletteEditor({ onChange: () => syncDirtyUI() });
+_paletteEditorForTabs = paletteEditor;
+paletteEditor.setVisible(document.getElementById('tab-colours').classList.contains('active'));
+
 // ── Dirty-state snapshot (FR-040) ────────────────────────────────────────
 
 /** JSON string of form values captured immediately after a successful page load.
@@ -425,6 +439,8 @@ let _cleanSnapshot = '';
  */
 function snapshotForm() {
   return JSON.stringify({
+    // FR-145: the unsaved colour changes are part of the form, so the dirty guard covers them.
+    _palette:             paletteEditor.snapshot(),
     audioDeviceId:        deviceSelect.value.trim() || null,
     audioOutputDeviceId:  outputDeviceSelect.value.trim() || null,
     port:                 portInput.value,
@@ -560,6 +576,18 @@ const UNSAVED_CHANGES_PROMPT = 'You have unsaved changes. Leave without saving?'
  * Asks the FR-041 question if the form is dirty.
  * @returns {boolean} true if the caller may leave (clean, or the operator confirmed)
  */
+/**
+ * The close paths ask synchronously, the colour question cannot: with unsaved colour changes the
+ * answer is "no" for now, and `proceed` runs once the operator has saved or discarded them.
+ */
+function mayLeave(proceed) {
+  if (paletteEditor.dirty()) {
+    paletteEditor.leave().then(may => { if (may) proceed(); });
+    return false;
+  }
+  return confirmLeaveIfDirty();
+}
+
 function confirmLeaveIfDirty() {
   if (!isDirty()) return true;
   const confirmed = window.confirm(UNSAVED_CHANGES_PROMPT);
@@ -572,8 +600,8 @@ function confirmLeaveIfDirty() {
 
 backLink.addEventListener('click', event => {
   if (!isEmbedded) {
-    // Direct visit (FR-041): unchanged behaviour.
-    if (!confirmLeaveIfDirty()) event.preventDefault();
+    // Direct visit (FR-041).
+    if (!mayLeave(() => backLink.click())) event.preventDefault();
     return;
   }
   // Embedded in the main page's panel (#212, FR-087): the link reads Close and asks the main page
@@ -598,11 +626,12 @@ if (isEmbedded) {
   // The main page's close function calls this synchronously: it runs the FR-041 prompt when the
   // form is dirty and returns whether the panel may close. (Same-origin direct call; a postMessage
   // reply protocol would add nothing but a round trip.)
-  /** @type {any} */ (window).owsfzSettings = { requestClose: confirmLeaveIfDirty };
+  /** @type {any} */ (window).owsfzSettings = { requestClose: () => mayLeave(requestParentClose) };
 
   // Escape with focus inside the iframe: the key never reaches the main page's document.
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
+    if (document.getElementById('palette-unsaved').open) return;   // Escape cancels that question
     event.preventDefault();
     requestParentClose();
   });
@@ -1049,6 +1078,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const ra = config.remoteAccess ?? {};
     remoteAccessEnabled.checked    = ra.enabled    ?? false;
     remoteAccessPassphrase.value   = ra.passphrase ?? '';
+    _loadedRemoteAccess            = currentRemoteAccess();
+    _remoteAccessRestartDue        = status?.remoteAccessRestartDue ?? false;
     updateRemoteAccessVisibility();
 
     // Pre-fill decoder settings (decoder-settings-page).
@@ -1098,6 +1129,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Capture the clean baseline after all fields are fully populated (FR-040).
     _cleanSnapshot = snapshotForm();
+    paletteEditor.load();
 
   } catch (err) {
     showFeedback(`Failed to load settings: ${err.message}`, 'error');
@@ -1194,6 +1226,8 @@ function applyRadioStatus(status) {
   if (!status) return;
 
   showLaunchState(status);
+  _remoteAccessRestartDue = status.remoteAccessRestartDue ?? false;
+  updateRemoteAccessWarning();
   _pttRunning = status.pttMethodRunning ?? null;
   _livePttMethodIsAudioVox = pttNeverKeys(_pttRunning ?? _savedPttMethod);
   showRunningPtt(_savedPttMethod);
@@ -1304,7 +1338,6 @@ function goToRestartDaemonAction(event) {
   restartDaemonBtn.focus();
 }
 
-pttMethodRestartLink.addEventListener('click', goToRestartDaemonAction);
 pttRestartNoticeLink.addEventListener('click', goToRestartDaemonAction);
 remoteAccessRestartLink.addEventListener('click', goToRestartDaemonAction);
 
@@ -1388,9 +1421,26 @@ restartDaemonBtn.addEventListener('click', async () => {
 function updateRemoteAccessVisibility() {
   const enabled = remoteAccessEnabled.checked;
   remoteAccessPassphraseGroup.style.display = enabled ? '' : 'none';
-  remoteAccessRestartWarning.style.display  = enabled ? '' : 'none';
   remoteAccessDisclaimer.style.display      = enabled ? '' : 'none';
+  updateRemoteAccessWarning();
 }
+
+/** What the page loaded, or last saved, for the remote-access section. */
+let _loadedRemoteAccess = null;
+/** status.remoteAccessRestartDue: the saved values differ from the ones the daemon started with. */
+let _remoteAccessRestartDue = false;
+
+function currentRemoteAccess() {
+  return { enabled: remoteAccessEnabled.checked, passphrase: remoteAccessPassphrase.value.trim() };
+}
+
+/** FR-141: the restart warning only when a restart is due, or the form holds a change. */
+function updateRemoteAccessWarning() {
+  const needed = remoteAccessWarningNeeded(_remoteAccessRestartDue, _loadedRemoteAccess, currentRemoteAccess());
+  remoteAccessRestartWarning.style.display = needed ? '' : 'none';
+}
+
+remoteAccessPassphrase.addEventListener('input', updateRemoteAccessWarning);
 
 remoteAccessEnabled.addEventListener('change', updateRemoteAccessVisibility);
 
@@ -1746,6 +1796,8 @@ saveBtn.addEventListener('click', async () => {
       refreshPskReporterStatus();
     }
     _loadedTransmitAllowed = txTransmitAllowed.checked;
+    _loadedRemoteAccess    = currentRemoteAccess();
+    updateRemoteAccessWarning();
     _loadedPtt = ptt;
     _savedPttMethod = ptt.method;
     showRunningPtt(ptt.method);

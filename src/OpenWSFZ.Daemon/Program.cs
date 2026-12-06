@@ -621,6 +621,12 @@ var app = WebApp.Create(
         services.AddSingleton<IRigState>(sp => sp.GetRequiredService<RigState>());
         services.AddSingleton<PttKeyTracker>();
         services.AddSingleton<IPttKeyState>(sp => sp.GetRequiredService<PttKeyTracker>());
+        // FR-144: colour palettes live in their own files, in palettes/ beside the configuration file.
+        services.AddSingleton(sp => new PaletteStore(
+            Path.Combine(Path.GetDirectoryName(Path.GetFullPath(configPath))!, "palettes"),
+            Path.Combine(AppContext.BaseDirectory, "web", "palette-tokens.json"),
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger<PaletteStore>()));
+
         // FR-140: after a restart, the supervisor and CAT wait for the replaced instance to exit.
         services.AddSingleton<IPreviousInstance>(sp => new OpenWSFZ.Daemon.PreviousInstanceGate(
             options.RelaunchedFromPid,
@@ -811,7 +817,8 @@ var app = WebApp.Create(
                 sp.GetService<IApConstraintSink>(),
                 sp.GetService<ICatState>(),
                 sp.GetService<IDecodeFilterStore>(),
-                sp.GetService<IEngagementTargetValidator>());
+                sp.GetService<IEngagementTargetValidator>(),
+                sp.GetService<ICallsignGrammarStore>());
             // Set IsActive immediately so the service behaves correctly from the first batch.
             svc.IsActive = (txRole == TxRole.Answerer);
             svc.Register = sp.GetRequiredService<RecentQsoRegister>();

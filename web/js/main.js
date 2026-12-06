@@ -34,6 +34,8 @@ import { shouldCaptureDecode, buildTranscriptEntry, pushTranscriptEntry,
          hasEnteredNewActiveTxState, cacheRealRowText, pickRowText,
          TRANSCRIPT_LOG_MAX }                                               from './qsoTranscript.js';
 import { describeAbortReason } from './pttReasons.js';
+import { extractCqCallsign } from './cqCaller.js';
+import { applyActivePalette, applyEverywhere, clearPreviewProperties, PALETTE_EVENT } from './paletteLoader.js';
 
 const MAX_DECODE_ROWS = 200;
 
@@ -446,20 +448,6 @@ function parseFt8CycleStartUtc(ft8Time) {
   const month = String(now.getUTCMonth() + 1).padStart(2, '0');
   const day   = String(now.getUTCDate()).padStart(2, '0');
   return `${year}-${month}-${day}T${h}:${m}:${s}Z`;
-}
-
-/**
- * Extract the target callsign from a CQ message.
- * CQ callsign grid     → token[1]   (3 tokens)
- * CQ modifier callsign → token[2]   (4 tokens, e.g. "CQ DX Q1TST JO22")
- * @param {string} message  Full FT8 message text.
- * @returns {string|null}
- */
-function extractCqCallsign(message) {
-  const tokens = message.split(' ');
-  if (tokens.length === 3) return tokens[1];  // CQ callsign grid
-  if (tokens.length >= 4)  return tokens[2];  // CQ modifier callsign [grid]
-  return null;
 }
 
 /**
@@ -2125,6 +2113,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // Live waterfall renderer — replaces the static placeholder.
   const canvas   = /** @type {HTMLCanvasElement} */ (document.getElementById('waterfall'));
   const renderer = new WaterfallRenderer(canvas);
+  // FR-145: a palette applied or previewed also repaints the canvas colours and the waterfall table.
+  window.addEventListener(PALETTE_EVENT, () => renderer.refreshPalette());
 
   // FR-086: ResizeObserver can fire many times per frame during a window drag; repaint at most once
   // per animation frame. A change of devicePixelRatio (monitor change, browser zoom) changes the
@@ -2385,6 +2375,17 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    // FR-144 (A12.1): the palette in use, or which one is in use, changed (perhaps on another screen). The
+    // notice carries no colours: this page and the windows it holds (Settings, Radio) fetch the CSS again;
+    // each one repaints its canvases and rebuilds the waterfall table on the event that applying raises.
+    if (event.type === 'paletteChanged') {
+      const frames = Array.from(document.querySelectorAll('dialog iframe'))
+        .map((frame) => frame.contentWindow)
+        .filter(Boolean);
+      applyEverywhere([window, ...frames], getApiKey());
+      return;
+    }
+
     // FR-130: a QSO was logged (perhaps on another screen): its log dialog here is done with.
     if (event.type === 'qsoLogged') {
       onQsoLogged(event);
@@ -2572,7 +2573,12 @@ function initSettingsPanel(settingsLink) {
     // The embedded Settings form may be dirty (FR-040/041): it answers whether the panel may close.
     guard: (frame) => frame?.contentWindow?.owsfzSettings,
     // The page reads its configuration at load only and no event reports a change, so re-read it.
-    afterClose: () => refreshConfigDerivedState(),
+    afterClose: () => {
+      refreshConfigDerivedState();
+      // FR-145: however Settings was closed, no unsaved preview stays on this page.
+      clearPreviewProperties(window);
+      applyActivePalette(window, getApiKey());
+    },
   });
 }
 

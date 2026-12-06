@@ -59,6 +59,7 @@ namespace OpenWSFZ.Web;
 [JsonSerializable(typeof(WsQsoReviewMessage))]
 [JsonSerializable(typeof(WsQsoResentMessage))]
 [JsonSerializable(typeof(WsStateChangedMessage))]
+[JsonSerializable(typeof(WsPaletteChangedMessage))]
 [JsonSerializable(typeof(WsQsoLoggedMessage))]
 [JsonSerializable(typeof(LogQsoDuplicateResponse))]
 [JsonSerializable(typeof(ResendLastResponse))]
@@ -451,6 +452,9 @@ internal sealed record WsQsoResentMessage(
 
 /// <summary>The content-free <c>stateChanged</c> notice (FR-130).</summary>
 internal sealed record WsStateChangedMessage(string Type);
+
+/// <summary>The content-free <c>paletteChanged</c> notice (FR-144): the palette in use, or which one is in use, changed.</summary>
+internal sealed record WsPaletteChangedMessage(string Type);
 
 /// <summary>The <c>qsoLogged</c> notice (FR-130): which QSO a page saved.</summary>
 internal sealed record WsQsoLoggedMessage(string Type, string Callsign, string StartUtc);

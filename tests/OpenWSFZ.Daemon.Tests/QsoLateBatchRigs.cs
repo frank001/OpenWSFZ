@@ -200,6 +200,9 @@ internal sealed class AnswererRig : QsoRigBase
             watchdogDurationOverride: TimeSpan.FromMinutes(4), timeProvider: Clock);
     }
 
+    /// <summary>A service that was never started, so its loop never runs (as on a stop right after start).</summary>
+    public static AnswererRig CreateUnstarted() => new(autoAnswer: false, retryCount: 2);
+
     public static async Task<AnswererRig> CreateAsync(bool autoAnswer = true, int retryCount = 2)
     {
         var rig = new AnswererRig(autoAnswer, retryCount);

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OpenWSFZ — Settings</title>
   <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/paletteBoot.js"></script>
 </head>
 <body>
 
@@ -56,7 +57,11 @@
         </button>
         <button type="button" class="settings-tab-btn"
                 role="tab" aria-selected="false" aria-controls="tab-external-programs" id="tab-btn-external-programs">
-          External Programs
+          External
+        </button>
+        <button type="button" class="settings-tab-btn"
+                role="tab" aria-selected="false" aria-controls="tab-colours" id="tab-btn-colours">
+          Colours
         </button>
       </div>
 
@@ -306,15 +311,13 @@
               <option value="SerialRtsDtr">SerialRtsDtr — key via a raw serial RTS/DTR line</option>
             </select>
             <p class="field-hint">
-              Changing this requires Save, then
-              <a href="#" id="ptt-method-restart-link">Settings → Advanced → Restart Daemon</a>
-              before it takes effect — <code>ptt.method</code> is read once at startup, not
-              hot-reloaded.
+              Changing this requires Save, then a daemon restart (Advanced tab) before it takes
+              effect — <code>ptt.method</code> is read once at startup, not hot-reloaded.
             </p>
             <p class="field-hint" id="ptt-running" hidden></p>
             <p class="tx-notice" id="ptt-restart-notice" hidden>
               <span id="ptt-restart-text"></span>
-              <a href="#" id="ptt-restart-notice-link">Restart Daemon</a>
+              <a href="#" id="ptt-restart-notice-link">Go to Restart Daemon</a>
             </p>
           </div>
 
@@ -755,7 +758,7 @@
           <div id="remote-access-restart-warning" class="settings-warning" style="display:none"
                role="alert" aria-live="polite">
             ⚠ A restart is required for binding changes to take effect —
-            <a href="#" id="remote-access-restart-link">Settings → Advanced → Restart Daemon</a>.
+            <a href="#" id="remote-access-restart-link">Go to Restart Daemon</a>.
           </div>
 
           <!-- Legal disclaimer (only visible when enabled) -->
@@ -1042,6 +1045,62 @@
 
       </div><!-- /tab-external-programs -->
 
+      <!-- ── Colours (FR-145): palettes in their own files, with a live preview ─────────── -->
+      <div id="tab-colours" class="settings-tab-panel" role="tabpanel" aria-labelledby="tab-btn-colours">
+        <div class="palette-layout">
+          <div class="palette-side">
+            <label for="palette-select" class="palette-heading">Palettes</label>
+            <select id="palette-select" size="9"></select>
+            <div class="palette-buttons">
+              <button type="button" id="palette-use">Use</button>
+              <button type="button" id="palette-copy">Copy</button>
+              <button type="button" id="palette-rename" disabled>Rename</button>
+              <button type="button" id="palette-delete" disabled>Delete</button>
+              <button type="button" id="palette-reset" class="palette-wide">Reset to built-in</button>
+            </div>
+            <p class="field-hint">
+              Click a colour square for a picker, or type R G B (0-255). A is opacity (0-1), shown only where used.
+              The sign-in page keeps its built-in colours.
+            </p>
+            <p class="field-hint">Cannot read a page? Add <code>?palette=default</code> to its address.</p>
+            <p id="palette-message" class="tx-notice" role="alert" hidden></p>
+            <div id="palette-conflict" class="tx-notice" role="alert" hidden>
+              <p>This palette was changed on another screen.</p>
+              <div class="palette-buttons">
+                <button type="button" id="palette-load-theirs">Load theirs</button>
+                <button type="button" id="palette-keep-mine">Keep mine</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="palette-main">
+            <fieldset class="palette-panel">
+              <legend>Waterfall (quiet to strong)</legend>
+              <div id="palette-bar" aria-hidden="true"></div>
+              <div id="palette-stops" class="palette-grid"></div>
+            </fieldset>
+            <fieldset class="palette-panel">
+              <div class="palette-group-head">
+                <label for="palette-group" class="palette-heading">Show group</label>
+                <select id="palette-group"></select>
+              </div>
+              <div class="palette-caption" aria-hidden="true">
+                <span></span><span>R</span><span>G</span><span>B</span><span>A</span>
+              </div>
+              <div id="palette-rows" class="palette-grid"></div>
+            </fieldset>
+          </div>
+        </div>
+
+        <div class="palette-footer">
+          <div id="palette-contrast" aria-live="polite"></div>
+          <div class="palette-footer-buttons">
+            <button type="button" id="palette-undo" disabled>Undo changes</button>
+            <button type="button" id="palette-save" class="primary" disabled>Save</button>
+          </div>
+        </div>
+      </div><!-- /tab-colours -->
+
       <div class="form-footer">
         <button id="save-btn" type="button" class="primary">Save</button>
         <span id="unsaved-badge" hidden>Unsaved changes</span>
@@ -1049,6 +1108,18 @@
       </div>
 
     </form>
+
+    <!-- FR-145: unsaved colour changes are never dropped silently. Outside the settings form. -->
+    <dialog id="palette-unsaved" aria-labelledby="palette-unsaved-text">
+      <form method="dialog">
+        <p id="palette-unsaved-text">You have unsaved colour changes.</p>
+        <div class="dialog-button-row">
+          <button value="save" id="palette-unsaved-save" class="primary">Save</button>
+          <button value="discard">Discard</button>
+          <button value="cancel" autofocus>Cancel</button>
+        </div>
+      </form>
+    </dialog>
 
   </main>
 

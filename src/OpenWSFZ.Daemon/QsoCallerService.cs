@@ -421,7 +421,20 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
     // ── The queued row reply (FR-132) ─────────────────────────────────────────
 
     private QueuedReplyTimer? _queuedReplyTimer;
-    private QueuedReplyTimer QueuedReply => _queuedReplyTimer ??= new QueuedReplyTimer(_timeProvider);
+    // One instance for the life of the service: Close() on it must also reach a later arm.
+    private QueuedReplyTimer QueuedReply
+        => LazyInitializer.EnsureInitialized(ref _queuedReplyTimer, () => new QueuedReplyTimer(_timeProvider));
+
+    /// <summary>
+    /// Stops the service. The queued-reply timer is closed here and not only when the loop ends: since
+    /// .NET 10 a service stopped right after it was started may never run <c>ExecuteAsync</c> at all,
+    /// and its armed timer would stay behind (FR-132, #338).
+    /// </summary>
+    public override Task StopAsync(CancellationToken cancellationToken)
+    {
+        QueuedReply.Close();
+        return base.StopAsync(cancellationToken);
+    }
 
     /// <summary>
     /// A responder has just been armed by a click or an external reply: it replaces every other queued transmission (an armed Resend last included),

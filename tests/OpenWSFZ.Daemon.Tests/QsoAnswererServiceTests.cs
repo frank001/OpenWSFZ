@@ -994,6 +994,22 @@ public sealed class QsoAnswererServiceTests : IAsyncLifetime
         grid.Should().Be(expGrid);
     }
 
+    private sealed class ShortSuffixGrammar : ICallsignGrammarStore
+    {
+        public CallsignGrammarConfig Current => CallsignGrammarConfig.BuiltInDefault with { SuffixLengthMax = 2 };
+    }
+
+    [Fact(DisplayName = "FR-142: T6: with a grammar that refuses the follower, the modifier branch is not taken")]
+    public void TryParseCq_UsesTheGrammarStore()
+    {
+        QsoAnswererService.TryParseCq("CQ POTA Q1ABC", out var builtIn, out _).Should().BeTrue();
+        builtIn.Should().Be("Q1ABC");
+
+        QsoAnswererService.TryParseCq("CQ POTA Q1ABC", out var strict, out _, new ShortSuffixGrammar())
+            .Should().BeTrue();
+        strict.Should().Be("POTA", "Q1ABC does not parse under this grammar, so POTA is read as before");
+    }
+
     [Theory(DisplayName = "TryParseCq: a CQ modifier is skipped when the next token is a callsign")]
     [InlineData("CQ DX Q1ABC",          "Q1ABC",       null)]
     [InlineData("CQ DX Q1ABC FN42",     "Q1ABC",       "FN42")]

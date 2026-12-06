@@ -48,3 +48,17 @@ export function deviceFriendlyName(selectedId, selectedLabel, unlisted) {
   if (unlisted && selectedId === unlisted.id) return unlisted.name;
   return selectedLabel?.trim() || null;
 }
+
+/**
+ * Whether the remote-access "restart required" warning is shown (FR-141): the daemon says a restart
+ * is due, or the form differs from what the page loaded. Nothing is claimed before the page loaded.
+ *
+ * @param {boolean} restartDue status.remoteAccessRestartDue
+ * @param {{enabled: boolean, passphrase: string}|null} loaded
+ * @param {{enabled: boolean, passphrase: string}} current
+ * @returns {boolean}
+ */
+export function remoteAccessWarningNeeded(restartDue, loaded, current) {
+  if (!loaded) return false;
+  return restartDue === true || loaded.enabled !== current.enabled || loaded.passphrase !== current.passphrase;
+}

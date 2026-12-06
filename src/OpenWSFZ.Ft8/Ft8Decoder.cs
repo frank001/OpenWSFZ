@@ -860,7 +860,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         {
             try
             {
-                var primaryToken = ExtractPrimaryCallsignToken(msg);
+                var primaryToken = ExtractPrimaryCallsignToken(msg, _grammarStore);
                 if (primaryToken is not null) region = _regionStore.TryGetRegion(primaryToken);
             }
             catch (Exception ex)
@@ -875,7 +875,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         {
             try
             {
-                var primaryToken = ExtractPrimaryCallsignToken(msg);
+                var primaryToken = ExtractPrimaryCallsignToken(msg, _grammarStore);
                 if (primaryToken is not null) workedBefore = _workedBeforeIndex.Resolve(primaryToken, currentBand);
             }
             catch (Exception ex)
@@ -1406,7 +1406,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <see cref="CqModifierLetterMax"/> letters A–Z, or exactly
     /// <see cref="CqModifierDigitCount"/> digits (#227).
     /// </summary>
-    public static bool IsCqModifier(string token)
+    internal static bool IsCqModifier(string token)
     {
         if (token.Length == CqModifierDigitCount)
         {
@@ -1425,7 +1425,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <c>true</c> when <paramref name="token"/> matches <c>[A-R]{2}[0-9]{2}</c> — a
     /// Maidenhead 4-character grid (#228).
     /// </summary>
-    public static bool IsAcknowledgedGrid(string token) =>
+    internal static bool IsAcknowledgedGrid(string token) =>
         token.Length == 4 &&
         token[0] >= 'A' && token[0] <= 'R' &&
         token[1] >= 'A' && token[1] <= 'R' &&
@@ -1543,23 +1543,37 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         token.StartsWith('<') || IsParsedCallsign(token, grammarStore);
 
     /// <summary>
-    /// <c>true</c> when <paramref name="token"/> is shape-valid AND its base callsign actually
-    /// parses with <see cref="TryParseCallsignShape"/> — stricter than "not invalid", which
-    /// also exempts hash references, tokens of 3 characters or fewer, and <c>RR73</c>
-    /// (#227/#228, spec amendment 2). The base is the part before the first '/', or — for a
-    /// single-slash token — the right half (#226).
+    /// <c>true</c> when <paramref name="token"/> is shape-valid AND its base callsign
+    /// (<see cref="BaseCallsign"/>) actually parses with <see cref="TryParseCallsignShape"/> —
+    /// stricter than "not invalid", which also exempts hash references, tokens of 3 characters or
+    /// fewer, and <c>RR73</c> (#227/#228, spec amendment 2).
     /// </summary>
-    public static bool IsParsedCallsign(string token, ICallsignGrammarStore? grammarStore = null)
+    internal static bool IsParsedCallsign(string token, ICallsignGrammarStore? grammarStore = null)
     {
         if (token.StartsWith('<') || IsCallsignShapeInvalid(token, grammarStore)) return false;
 
         var config = grammarStore?.Current ?? CallsignGrammarConfig.BuiltInDefault;
-        int slashPos = token.IndexOf('/');
-        if (slashPos < 0) return TryParseCallsignShape(token, config, out _);
+        return TryParseCallsignShape(BaseCallsign(token, grammarStore), config, out _);
+    }
 
-        if (TryParseCallsignShape(token[..slashPos], config, out _)) return true;
-        return token.IndexOf('/', slashPos + 1) < 0 &&
-               TryParseCallsignShape(token[(slashPos + 1)..], config, out _);
+    /// <summary>
+    /// The one base-callsign rule (FR-142). No '/': the token. One '/': the left half if it parses as
+    /// a callsign, otherwise the right half if it parses (a prefix before the call, #226), otherwise
+    /// the left half. Two or more: the left half.
+    /// </summary>
+    internal static string BaseCallsign(string token, ICallsignGrammarStore? grammarStore = null)
+    {
+        int slashPos = token.IndexOf('/');
+        if (slashPos < 0) return token;
+
+        var left = token[..slashPos];
+        if (token.IndexOf('/', slashPos + 1) >= 0) return left;
+
+        var config = grammarStore?.Current ?? CallsignGrammarConfig.BuiltInDefault;
+        if (TryParseCallsignShape(left, config, out _)) return left;
+
+        var right = token[(slashPos + 1)..];
+        return TryParseCallsignShape(right, config, out _) ? right : left;
     }
 
     private static bool IsExcluded(CallsignGrammarConfig config, string prefix)
@@ -1717,29 +1731,28 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     ///   </item>
     /// </list>
     /// </remarks>
-    internal static string? ExtractPrimaryCallsignToken(string text)
+    internal static string? ExtractPrimaryCallsignToken(string text, ICallsignGrammarStore? grammarStore = null)
     {
         var tokens = text.Split(' ');
         if (tokens.Length == 0) return null;
 
         if (tokens[0].Equals("CQ", StringComparison.Ordinal))
         {
-            string? candidate = tokens.Length switch
-            {
-                2 or 3         => tokens[1],
-                >= 4           => tokens[2],
-                _              => null,
-            };
-            return candidate is not null && IsCandidateCallsignToken(candidate)
-                ? CallsignTokenHelpers.StripPortableSuffix(candidate)
-                : null;
+            if (tokens.Length < 2) return null;
+
+            // FR-142: the rule TryParseCq uses. A modifier (DX, POTA, 123) is skipped only when what
+            // follows it parses as a callsign.
+            string candidate = tokens.Length >= 3 && IsCqModifier(tokens[1]) && IsParsedCallsign(tokens[2], grammarStore)
+                ? tokens[2]
+                : tokens[1];
+            return IsCandidateCallsignToken(candidate) ? BaseCallsign(candidate, grammarStore) : null;
         }
 
         if (tokens.Length >= 2 && IsCandidateCallsignToken(tokens[1]))
-            return CallsignTokenHelpers.StripPortableSuffix(tokens[1]);
+            return BaseCallsign(tokens[1], grammarStore);
 
         if (tokens.Length >= 1 && IsCandidateCallsignToken(tokens[0]))
-            return CallsignTokenHelpers.StripPortableSuffix(tokens[0]);
+            return BaseCallsign(tokens[0], grammarStore);
 
         return null;
     }

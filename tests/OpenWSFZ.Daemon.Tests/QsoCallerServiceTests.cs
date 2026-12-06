@@ -2659,6 +2659,12 @@ public sealed class QsoCallerServiceTests
 
     // ── fix-external-reporting-clear-and-reply-filter (task 4.5): TryEngageExternalResponder ──
 
+    // #337: these tests run the service on the fixed clock of BuildIsolatedSut (14:30:00), so the batches
+    // must be stamped with slots of that clock. Send() stamps the wall clock; when that was exactly :00 or
+    // :30, IsAPhase put the response in the other phase and the reply waited for a slot that never came.
+    private static readonly DateTimeOffset CqSlot       = new(2026, 6, 25, 14, 29, 30, TimeSpan.Zero);
+    private static readonly DateTimeOffset ResponseSlot = new(2026, 6, 25, 14, 29, 45, TimeSpan.Zero);
+
     [Fact(DisplayName = "fix-external-reporting-clear-and-reply-filter: default config — external reply to a filtered-out responder still engages")]
     public async Task TryEngageExternalResponder_FilteredOutResponder_DefaultEngagesAnyway()
     {
@@ -2680,14 +2686,14 @@ public sealed class QsoCallerServiceTests
             });
         await sut.StartAsync(stopCts.Token);
 
-        Send(channel, Make("CQ Q2NOISE JO00"));
+        SendAt(channel, CqSlot, Make("CQ Q2NOISE JO00"));
         await Poll.WaitForEqualAsync(() => sut.State, QsoState.WaitReport, timeout: TimeSpan.FromSeconds(5));
 
         // Exclude ThisBand so the responder decode is genuinely filtered out.
         filterStore.Set(new DecodeFilterState(
             ContactStates: new HashSet<WorkedBeforeState> { WorkedBeforeState.Never, WorkedBeforeState.DifferentBand }));
 
-        Send(channel, MakeResponse(PartnerCall, PartnerGrid, WorkedBeforeState.ThisBand));
+        SendAt(channel, ResponseSlot, MakeResponse(PartnerCall, PartnerGrid, WorkedBeforeState.ThisBand));
         await WaitForBatchDrainedAsync(channel);
 
         var engaged = await sut.TryEngageExternalResponder(PartnerCall);
@@ -2723,13 +2729,13 @@ public sealed class QsoCallerServiceTests
             });
         await sut.StartAsync(stopCts.Token);
 
-        Send(channel, Make("CQ Q2NOISE JO00"));
+        SendAt(channel, CqSlot, Make("CQ Q2NOISE JO00"));
         await Poll.WaitForEqualAsync(() => sut.State, QsoState.WaitReport, timeout: TimeSpan.FromSeconds(5));
 
         filterStore.Set(new DecodeFilterState(
             ContactStates: new HashSet<WorkedBeforeState> { WorkedBeforeState.Never, WorkedBeforeState.DifferentBand }));
 
-        Send(channel, MakeResponse(PartnerCall, PartnerGrid, WorkedBeforeState.ThisBand));
+        SendAt(channel, ResponseSlot, MakeResponse(PartnerCall, PartnerGrid, WorkedBeforeState.ThisBand));
         await WaitForBatchDrainedAsync(channel);
 
         var engaged = await sut.TryEngageExternalResponder(PartnerCall);

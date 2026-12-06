@@ -296,6 +296,62 @@ public sealed class ConfigSaveOverlayTests
         if (!keep) after["audioOutputDeviceId"].Should().BeNull();
     }
 
+    // ── FR-143 (#195), T8: the leader address ────────────────────────────────
+
+    [Theory(DisplayName = "FR-143: T8: a follower's leaderUrl must be an absolute http(s) address")]
+    [InlineData("192.0.2.10:8080", HttpStatusCode.BadRequest)]
+    [InlineData("-nd", HttpStatusCode.BadRequest)]
+    [InlineData("ftp://192.0.2.10", HttpStatusCode.BadRequest)]
+    [InlineData("localhost:8080", HttpStatusCode.BadRequest)]
+    [InlineData("http://192.0.2.10:8080", HttpStatusCode.OK)]
+    [InlineData("https://192.0.2.10:8443", HttpStatusCode.OK)]
+    public async Task LeaderUrl_Validated(string leaderUrl, HttpStatusCode expected)
+    {
+        using var factory = new WebTestFactory();
+        var client = factory.CreateClient();
+        await SeedAsync(factory, new AppConfig());
+
+        var response = await PostAsync(client,
+            $$"""{ "externalReporting": { "role": "follower", "leaderUrl": "{{leaderUrl}}" } }""");
+
+        response.StatusCode.Should().Be(expected);
+        if (expected == HttpStatusCode.BadRequest)
+            (await response.Content.ReadAsStringAsync()).Should()
+                .Contain("leaderUrl must be an absolute http(s) address, for example http://192.0.2.10:8080");
+    }
+
+    [Fact(DisplayName = "FR-143: a bad leaderUrl already in the file does not block a save that sends neither role nor leaderUrl")]
+    public async Task StoredBadLeaderUrl_DoesNotBlockOtherSaves()
+    {
+        using var factory = new WebTestFactory();
+        var client = factory.CreateClient();
+        await SeedAsync(factory, new AppConfig
+        {
+            ExternalReporting = new ExternalReportingConfig(role: "follower", leaderUrl: "-nd"),
+        });
+
+        (await PostAsync(client, """{ "logLevel": "Debug", "externalReporting": { "enabled": false } }""")).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+    }
+
+    // ── FR-141 (#340), K1: when a restart is due ─────────────────────────────
+
+    [Theory(DisplayName = "FR-141: T1: remoteAccessRestartDue is true when the saved enabled flag or passphrase differs from startup")]
+    [InlineData(false, null, false)]
+    [InlineData(true, "Q-passphrase", true)]
+    [InlineData(false, "Q-passphrase", true)]   // only the passphrase changed
+    public async Task Status_RemoteAccessRestartDue(bool enabled, string? passphrase, bool expected)
+    {
+        using var factory = new WebTestFactory();   // started with remote access off and no passphrase
+        var client = factory.CreateClient();
+        await SeedAsync(factory, new AppConfig { RemoteAccess = new RemoteAccessConfig(enabled: enabled, passphrase: passphrase) });
+
+        var status = await client.GetStringAsync("/api/v1/status");
+
+        JsonNode.Parse(status)!["remoteAccessRestartDue"]!.GetValue<bool>().Should().Be(expected);
+        if (passphrase is not null) status.Should().NotContain(passphrase, "the passphrase never goes out in the status");
+    }
+
     // ── T4 ──────────────────────────────────────────────────────────────────
 
     [Fact(DisplayName = "FR-074: T4: POST {} against a config whose every leaf is non-default changes nothing (reflection-enumerated)")]
