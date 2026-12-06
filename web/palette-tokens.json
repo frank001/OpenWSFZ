@@ -33,6 +33,7 @@
     {"token": "--color-abort-text", "group": "Transmit", "label": "Abort button text", "default": "#ffffff"},
     {"token": "--color-radio-keyed-bg", "group": "Transmit", "label": "Radio: keyed", "default": "#b3261e"},
     {"token": "--color-radio-keyed-text", "group": "Transmit", "label": "Radio: keyed text", "default": "#fff"},
+    {"token": "--color-tx-idle-text", "group": "Transmit", "label": "Idle message lines", "default": "color-mix(in srgb, var(--color-text) 40%, transparent)", "derived": {"from": "--color-text", "alpha": 0.4}},
     {"token": "--color-row-cq-bg", "group": "Decode rows", "label": "CQ row", "default": "#103115"},
     {"token": "--color-row-cq-hover-bg", "group": "Decode rows", "label": "CQ row, hover", "default": "#1b5324"},
     {"token": "--color-row-partner-bg", "group": "Decode rows", "label": "Partner row", "default": "rgba(180, 40, 40, 0.18)"},

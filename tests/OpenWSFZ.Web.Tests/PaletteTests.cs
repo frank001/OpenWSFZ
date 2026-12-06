@@ -439,7 +439,8 @@ public sealed class PaletteTests : IAsyncLifetime
         Ship("Navy blue", NavyShipped);
         // The editor sends every value it shows: the shipped ones, Default's for the rest, and the change.
         var every = new JsonObject();
-        foreach (var t in (await List())["tokens"]!.AsArray()) every[t!["token"]!.GetValue<string>()] = t["default"]!.GetValue<string>();
+        foreach (var t in (await List())["tokens"]!.AsArray().Where(t => t!["derived"] is null))
+            every[t!["token"]!.GetValue<string>()] = t["default"]!.GetValue<string>();
         every["--color-bg"]     = "#001133";   // the shipped value: not a difference
         every["--color-accent"] = "#123456";   // the one edit
         string[] stops = ["#000011", "#001133", "#224488", "#88aaff", "#ffffff"];   // Navy blue's shipped waterfall
@@ -468,7 +469,7 @@ public sealed class PaletteTests : IAsyncLifetime
         (await Copy("Navy blue", "My navy")).StatusCode.Should().Be(HttpStatusCode.OK);
 
         var entries = JsonNode.Parse(await _client.GetStringAsync("/api/v1/palettes/My%20navy"))!["entries"]!.AsObject();
-        entries.Count.Should().Be((await List())["tokens"]!.AsArray().Count);
+        entries.Count.Should().Be((await List())["tokens"]!.AsArray().Count(t => t!["derived"] is null));
         entries["--color-bg"]!.GetValue<string>().Should().Be("#001133");
         (await Info("My navy"))["builtIn"]!.GetValue<bool>().Should().BeFalse();
     }
@@ -557,6 +558,28 @@ public sealed class PaletteTests : IAsyncLifetime
         FilesInFolder().Should().NotContain("Default.json");
     }
 
+    [Fact(DisplayName = "FR-145: the idle TX text is derived: listed as derived, never written by Copy, Save of nothing, or a derived value")]
+    public async Task IdleText_IsDerivedAndNeverWrittenByItself()
+    {
+        var token = (await List())["tokens"]!.AsArray().Single(t => t!["token"]!.GetValue<string>() == "--color-tx-idle-text")!;
+        token["derived"]!["from"]!.GetValue<string>().Should().Be("--color-text");
+        token["default"]!.GetValue<string>().Should().StartWith("color-mix(");
+
+        await Copy("Default", "Mine");
+        File.ReadAllText(Path.Combine(Folder, "Mine.json")).Should().NotContain("tx-idle");
+
+        // Saving a built-in with the derived colour left out stores nothing for it, and a changed value is stored.
+        (await Put("Default", """{ "--color-text": "#111111" }""")).StatusCode.Should().Be(HttpStatusCode.OK);
+        File.ReadAllText(Path.Combine(Folder, "Default.json")).Should().NotContain("tx-idle");
+        (await Put("Default", """{ "--color-tx-idle-text": "rgba(1, 2, 3, 0.4)" }""")).StatusCode.Should().Be(HttpStatusCode.OK);
+        File.ReadAllText(Path.Combine(Folder, "Default.json")).Should().Contain("--color-tx-idle-text");
+        (await Css()).Should().Contain("--color-tx-idle-text: rgba(1, 2, 3, 0.4);");
+
+        // The derived default itself is not an accepted value.
+        (await Put("Default", """{ "--color-tx-idle-text": "color-mix(in srgb, var(--color-text) 40%, transparent)" }"""))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     [Fact(DisplayName = "FR-144: T10: a copy of Default holds every effective value")]
     public async Task CopyOfDefault_HasEveryValue()
     {
@@ -565,7 +588,9 @@ public sealed class PaletteTests : IAsyncLifetime
 
         var entries = JsonNode.Parse(await _client.GetStringAsync("/api/v1/palettes/Mine"))!["entries"]!.AsObject();
 
-        entries.Count.Should().Be((await List())["tokens"]!.AsArray().Count);
+        var tokens = (await List())["tokens"]!.AsArray();
+        entries.Count.Should().Be(tokens.Count(t => t!["derived"] is null), "a derived colour nobody set is not copied");
+        entries.ContainsKey("--color-tx-idle-text").Should().BeFalse("color-mix() is not an accepted palette value");
         entries["--color-bg"]!.GetValue<string>().Should().Be("#010101");
         entries["--wf-stop-1"]!.GetValue<string>().Should().Be("#00461e");
     }
@@ -654,6 +679,6 @@ public sealed class PaletteTests : IAsyncLifetime
         var store = new PaletteStore(Folder, Path.Combine(AppContext.BaseDirectory, "web", "palette-tokens.json"), _log);
 
         store.Tokens.Should().NotBeEmpty();
-        store.Tokens.Should().OnlyContain(t => PaletteStore.IsColour(t.Default));
+        store.Tokens.Where(t => t.Derived is null).Should().OnlyContain(t => PaletteStore.IsColour(t.Default));
     }
 }

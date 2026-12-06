@@ -6,7 +6,7 @@
  * @module paletteModel
  */
 
-import { alphaOf, effectiveValues, entriesToSave } from './paletteEditorLogic.js';
+import { alphaOf, derivedColour, effectiveValues, entriesToSave, untouchedDerived } from './paletteEditorLogic.js';
 import { parseColour } from './paletteTokens.js';
 
 export const DEFAULT_NAME = 'Default';
@@ -77,6 +77,8 @@ export function createPaletteModel({ api, ask, onChange = () => {} }) {
     boxes: new Map(),
     /** "token.channel" → reason */
     errors: new Map(),
+    /** Derived colours (the idle TX text) the operator has not changed: shown computed, never saved or previewed. */
+    derived: new Set(),
     /** What the selected palette's file held when this tab last read or wrote it (snapshotOf). */
     baseline: null,
     /** The file as it is now, while `conflict` is set. */
@@ -97,10 +99,11 @@ export function createPaletteModel({ api, ask, onChange = () => {} }) {
   /** An A box only where the colour has alpha. */
   const hasAlpha = (token) => {
     const t = state.tokens.find((x) => x.token === token);
-    return alphaOf(t.default) < 1 || alphaOf(state.saved[token]) < 1;
+    return !!t.derived || alphaOf(t.default) < 1 || alphaOf(state.saved[token]) < 1;
   };
 
   function showValues(values) {
+    state.derived = untouchedDerived(state.tokens, state.loadedEntries);
     state.current = { ...values };
     state.errors.clear();
     state.boxes = new Map(state.tokens.map((t) => [t.token, toBoxes(values[t.token], hasAlpha(t.token))]));
@@ -120,7 +123,9 @@ export function createPaletteModel({ api, ask, onChange = () => {} }) {
     onChange();
   }
 
-  const changed = () => state.tokens.map((t) => t.token).filter((k) => !sameColour(state.current[k], state.saved[k]));
+  // A derived colour nobody changed follows its source and is never "changed" itself.
+  const changed = () => state.tokens.map((t) => t.token)
+    .filter((k) => !state.derived.has(k) && !sameColour(state.current[k], state.saved[k]));
   const dirty = () => state.errors.size > 0 || changed().length > 0;
   const canSave = () => state.errors.size === 0 && changed().length > 0;
 
@@ -137,8 +142,25 @@ export function createPaletteModel({ api, ask, onChange = () => {} }) {
       const colour = composeColour(boxes.r, boxes.g, boxes.b, boxes.a ?? 1);
       // Typed back to what was saved: keep the saved writing, so nothing looks changed.
       state.current[token] = sameColour(colour, state.saved[token]) ? state.saved[token] : colour;
+      followDerived(token);
     }
     onChange();
+  }
+
+  /**
+   * A changed colour: a derived token it is the source of follows it while untouched; a derived token itself
+   * counts as the operator's once it is not the computed colour any more.
+   */
+  function followDerived(token) {
+    const own = state.tokens.find((t) => t.token === token);
+    if (own?.derived) {
+      if (sameColour(state.current[token], derivedColour(own, state.current))) state.derived.add(token);
+      else state.derived.delete(token);
+    }
+    for (const t of state.tokens.filter((x) => x.derived && x.derived.from === token && state.derived.has(x.token))) {
+      state.current[t.token] = derivedColour(t, state.current);
+      state.boxes.set(t.token, toBoxes(state.current[t.token], true));
+    }
   }
 
   function setBox(token, channel, text) {
@@ -199,7 +221,7 @@ export function createPaletteModel({ api, ask, onChange = () => {} }) {
   /** Writes the selected palette; it does not change which palette is in use. */
   async function save() {
     if (!canSave()) return false;
-    await api.put(state.selected, entriesToSave(state.tokens, state.current, state.loadedEntries));
+    await api.put(state.selected, entriesToSave(state.tokens, state.current, state.loadedEntries, state.derived));
     await load(state.selected);
     return true;
   }

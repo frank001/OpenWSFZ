@@ -81,6 +81,9 @@ open page (each page asks the daemon again every 10 seconds, and when you come b
 - A colour left out is the built-in one. In `waterfall`, `null` means the same for that step.
 - A colour is written as `#rgb`, `#rrggbb`, `#rrggbbaa` or `rgba(r, g, b, a)`. Anything else is ignored, and
   the daemon logs a warning naming the file and the setting.
+- `--color-tx-idle-text` (the greyed message lines in the transmit panel, when transmitting is off) is, unless a
+  palette sets it, the text colour at 40 % opacity, so it follows each palette's text colour. Settings shows
+  that computed colour in its R G B A boxes; it is stored only when you change it.
 - A file that is not valid JSON is listed as invalid and not used. The daemon never rewrites it.
 - A name is 1 to 40 letters, digits, spaces, `_` or `-`. `active`, `Default` and the Windows device names
   (`CON`, `NUL`, `COM1` and so on) cannot be used.

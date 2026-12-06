@@ -50,10 +50,16 @@ internal static class PaletteEndpoints
             // (JsonNode?) everywhere something goes into a JsonArray: without it the generic Add<T> is
             // chosen, which needs reflection and breaks the AOT publish (IL2026, IL3050).
             foreach (var t in store.Tokens)
-                tokens.Add((JsonNode?)new JsonObject
+            {
+                var item = new JsonObject
                 {
                     ["token"] = t.Token, ["group"] = t.Group, ["label"] = t.Label, ["default"] = t.Default,
-                });
+                };
+                // A derived default (the idle TX text) tells the editor what to show, and that it is not stored.
+                if (t.Derived is { } derived)
+                    item["derived"] = new JsonObject { ["from"] = derived.From, ["alpha"] = derived.Alpha };
+                tokens.Add((JsonNode?)item);
+            }
             // `names` stays for the pages that only need the names; `palettes` says which are built in and changed (A13.4).
             var palettes = new JsonArray();
             foreach (var p in listing.Palettes)

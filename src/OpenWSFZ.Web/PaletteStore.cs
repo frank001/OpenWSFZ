@@ -6,8 +6,15 @@ using Microsoft.Extensions.Logging;
 
 namespace OpenWSFZ.Web;
 
+/// <summary>
+/// A token whose built-in default is derived from another colour (<c>color-mix()</c> in the style sheet), so it
+/// is not an accepted palette value and is only stored when the operator changes it: <paramref name="Alpha"/> of
+/// the colour <paramref name="From"/>.
+/// </summary>
+internal sealed record PaletteDerived(string From, double Alpha);
+
 /// <summary>One colour token of the web pages, from <c>web/palette-tokens.json</c> (FR-146).</summary>
-internal sealed record PaletteToken(string Token, string Group, string Label, string Default);
+internal sealed record PaletteToken(string Token, string Group, string Label, string Default, PaletteDerived? Derived = null);
 
 /// <summary>A palette's own entries: token name to colour. Waterfall stops are the <c>--wf-stop-N</c> tokens.</summary>
 internal sealed record Palette(string Name, IReadOnlyDictionary<string, string> Entries);
@@ -105,7 +112,10 @@ internal sealed partial class PaletteStore
             foreach (var node in JsonNode.Parse(File.ReadAllText(_tokensFile))!["tokens"]!.AsArray())
                 list.Add(new PaletteToken(
                     node!["token"]!.GetValue<string>(), node["group"]!.GetValue<string>(),
-                    node["label"]!.GetValue<string>(), node["default"]!.GetValue<string>()));
+                    node["label"]!.GetValue<string>(), node["default"]!.GetValue<string>(),
+                    node["derived"] is JsonObject derived
+                        ? new PaletteDerived(derived["from"]!.GetValue<string>(), derived["alpha"]!.GetValue<double>())
+                        : null));
             return _tokens = list;
         }
     }
@@ -327,7 +337,9 @@ internal sealed partial class PaletteStore
 
             var entries = source.Entries;
             if (BuiltInName(name) is not null)
-                entries = Tokens.ToDictionary(
+                // A derived colour nobody set is not written: `color-mix()` is not an accepted value (and it
+                // follows the copy's text colour as long as it stays derived).
+                entries = Tokens.Where(t => t.Derived is null || source.Entries.ContainsKey(t.Token)).ToDictionary(
                     t => t.Token, t => source.Entries.GetValueOrDefault(t.Token, t.Default), StringComparer.Ordinal);
 
             Write(PathFor(valid), valid, entries);

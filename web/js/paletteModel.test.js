@@ -375,3 +375,77 @@ test('FR-144: the list shows (built-in) and (changed), and Reset is enabled by t
   assert.match(editor, /buttons\.reset\.disabled\s*=\s*!model\.canReset\(\)/);
   assert.match(editor, /paletteUrl\(name, 'reset'\)/);
 });
+
+// ── The idle TX text: a colour with a derived default (dev-task idle-tx-colour-and-neon) ───────────────
+
+const IDLE = '--color-tx-idle-text';
+
+test('FR-145: the idle TX token is derived from the text colour and is not an accepted palette value on its own', () => {
+  const t = tokens.find((x) => x.token === IDLE);
+  assert.equal(t.group, 'Transmit');
+  assert.deepEqual(t.derived, { from: '--color-text', alpha: 0.4 });
+  assert.match(t.default, /^color-mix\(in srgb, var\(--color-text\) 40%, transparent\)$/);
+});
+
+test('FR-145: the editor shows the computed idle colour in its boxes, without an error and without a change', async () => {
+  const { model } = await make();
+
+  assert.deepEqual(model.state.boxes.get(IDLE), { r: '230', g: '237', b: '243', a: '0.4' }, 'the text colour at 40 %');
+  assert.equal(model.state.errors.size, 0);
+  assert.equal(model.dirty(), false);
+  assert.equal(model.canSave(), false);
+});
+
+test('FR-145: Save with the idle token untouched does not write it, whatever else was changed', async () => {
+  const { model, files } = await make();
+  await model.select('Night');
+  model.setBox('--color-accent', 'r', '9');
+
+  assert.equal(await model.save(), true);
+
+  assert.ok(!(IDLE in files.get('Night')), 'the derived colour is not stored');
+  assert.ok('--color-accent' in files.get('Night'));
+});
+
+test('FR-145: an untouched idle colour follows a change of the text colour, and is still not changed or saved', async () => {
+  const { model, files } = await make();
+  await model.select('Night');
+
+  model.setBox('--color-text', 'r', '10'); model.setBox('--color-text', 'g', '20'); model.setBox('--color-text', 'b', '30');
+
+  assert.deepEqual(model.state.boxes.get(IDLE), { r: '10', g: '20', b: '30', a: '0.4' });
+  assert.equal(model.state.errors.size, 0);
+  assert.equal(await model.save(), true);
+  assert.ok('--color-text' in files.get('Night'));
+  assert.ok(!(IDLE in files.get('Night')));
+});
+
+test('FR-145: the idle colour is stored only when the operator changes it; typing the computed value back un-changes it', async () => {
+  const { model, files } = await make();
+  await model.select('Night');
+
+  model.setBox(IDLE, 'r', '1');
+  assert.equal(model.dirty(), true);
+  model.setBox('--color-text', 'r', '99');        // no longer follows: it is the operator's now
+  assert.equal(model.state.boxes.get(IDLE).r, '1');
+  assert.equal(await model.save(), true);
+  assert.match(files.get('Night')[IDLE], /^rgba\(1, 237, 243, 0\.4\)$/);
+
+  // typing the computed colour into an untouched one leaves nothing to save
+  const again = await make();
+  await again.model.select('Night');
+  again.model.setBox(IDLE, 'r', '230');
+  assert.equal(again.model.dirty(), false);
+});
+
+test('FR-145: the preview leaves an untouched derived colour to the style sheet', () => {
+  const editor = readFileSync(new URL('./paletteEditor.js', import.meta.url), 'utf8');
+  assert.match(editor, /state\.derived\.has\(token\)\) style\.removeProperty\(token\)/);
+});
+
+test('FR-145: the idle TX lines follow the palette: a token, no fixed opacity, the active one keeps its accent', () => {
+  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.tx-msg-muted \.tx-msg-text \{\s*color: var\(--color-tx-idle-text\);/);
+  assert.doesNotMatch(css, /\.tx-msg-muted \.tx-msg-text \{[^}]*opacity/);
+  assert.match(css, /\.tx-msg-muted\.tx-msg-active \.tx-msg-text \{\s*color: color-mix\(in srgb, var\(--color-accent\) 40%, transparent\)/);
+});

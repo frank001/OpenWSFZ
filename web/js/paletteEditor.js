@@ -112,7 +112,11 @@ export function createPaletteEditor({ onChange }) {
     for (const win of previewWindows()) {
       if (visible && state.tokens.length) {
         const style = win.document.documentElement.style;
-        for (const { token } of state.tokens) style.setProperty(token, state.current[token]);
+        // A derived colour nobody changed is left to the style sheet, which derives it from the previewed source.
+        for (const { token } of state.tokens) {
+          if (state.derived.has(token)) style.removeProperty(token);
+          else style.setProperty(token, state.current[token]);
+        }
       } else {
         clearPreviewProperties(win);
       }

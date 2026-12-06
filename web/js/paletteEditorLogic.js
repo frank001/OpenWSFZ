@@ -59,9 +59,28 @@ export function contrastWarnings(values) {
     .filter((w) => w.ratio !== null && w.ratio < MIN_CONTRAST);
 }
 
-/** Every token's value: the palette's entry, else the built-in default. */
+/**
+ * A token whose built-in default is derived from another colour (`derived: {from, alpha}` in the token list,
+ * and the `color-mix()` default in app.css) has no colour of its own to store: `color-mix()` is not an
+ * accepted palette value. This is the colour it comes to, for the R G B A boxes: `alpha` of the `from` colour.
+ */
+export function derivedColour(token, values) {
+  const from = parseColour(values[token.derived.from]);
+  const [r, g, b] = from ?? [0, 0, 0];
+  const alpha = Math.round(alphaOf(values[token.derived.from]) * token.derived.alpha * 100) / 100;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/** Every token's value: the palette's entry, else the built-in default (a derived one follows its source colour). */
 export function effectiveValues(tokens, entries) {
-  return Object.fromEntries(tokens.map((t) => [t.token, entries?.[t.token] ?? t.default]));
+  const values = Object.fromEntries(tokens.filter((t) => !t.derived).map((t) => [t.token, entries?.[t.token] ?? t.default]));
+  for (const t of tokens.filter((x) => x.derived)) values[t.token] = entries?.[t.token] ?? derivedColour(t, values);
+  return Object.fromEntries(tokens.map((t) => [t.token, values[t.token]]));
+}
+
+/** The tokens whose value is only derived: built in and not set by the palette. They are never stored. */
+export function untouchedDerived(tokens, entries) {
+  return new Set(tokens.filter((t) => t.derived && !(t.token in (entries ?? {}))).map((t) => t.token));
 }
 
 /** The #rrggbb a colour picker can show for a colour (its alpha is not shown). */
@@ -70,9 +89,17 @@ export function pickerValue(text) {
   return '#' + rgb.map((c) => c.toString(16).padStart(2, '0')).join('');
 }
 
-/** The entries to save: what differs from built-in, and what the palette already set itself. */
-export function entriesToSave(tokens, values, loadedEntries) {
+/**
+ * The entries to save: what differs from built-in, and what the palette already set itself. A derived colour
+ * the operator has not changed is never saved (`untouched`).
+ */
+export function entriesToSave(tokens, values, loadedEntries, untouched = null) {
+  // Without the editor's own list: a derived colour that is still the computed one is untouched.
+  const isUntouched = (t) => untouched
+    ? untouched.has(t.token)
+    : !!t.derived && values[t.token] === derivedColour(t, values);
   return Object.fromEntries(tokens
+    .filter((t) => !isUntouched(t) || t.token in (loadedEntries ?? {}))
     .filter((t) => t.token in (loadedEntries ?? {}) || values[t.token].toLowerCase() !== t.default.toLowerCase())
     .map((t) => [t.token, values[t.token]]));
 }
