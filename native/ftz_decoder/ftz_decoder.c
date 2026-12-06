@@ -796,6 +796,19 @@ int ftz_residual_b_accept(int f1b_passed, int published_freq_hz, int ungated_on,
     return 1;
 }
 
+/* T1-ROUND0 (FR-151): the take rule of one CRC-valid, new tier-B row, for any round. A residual round (round > 0) is ftz_residual_b_accept under FTZ_FLAG_RESIDUAL_UNGATED; round 0 is the same
+ * rule under FTZ_FLAG_PRIMARY_UNGATED, so with that flag off round 0 takes exactly the F1b-passed rows (the rule before this change). */
+int ftz_b_take_rule(int round, int f1b_passed, int residual_ungated_on, int primary_ungated_on, int* ungated_out)
+{
+    return ftz_residual_b_accept(f1b_passed, 0, round == 0 ? primary_ungated_on : residual_ungated_on, 0, ungated_out);
+}
+
+/* 1 if a GATED_OUT tier-B row counts as decoded in the fail list (the evidence the next round's fit-skip rule reads): only when the row is published, i.e. the ungating that applies to its round is on. */
+int ftz_gated_out_decoded(int round, int residual_ungated_on, int primary_ungated_on)
+{
+    return round == 0 ? (primary_ungated_on != 0) : (residual_ungated_on != 0);
+}
+
 /* The buffer tier B, the analytic signal and the residual read: the capture as 15 s of samples, zero-padded when it is shorter. NULL: no memory. */
 static const float* ftz_full_buffer(const float* pcm, int n, float** pad)
 {
@@ -1037,6 +1050,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
     const int want_qso     = (params->flags & FTZ_FLAG_QSO_AP) != 0;
     const int loop_on      = (params->flags & FTZ_FLAG_ROUNDS) != 0;
     const int ungated_on   = (params->flags & FTZ_FLAG_RESIDUAL_UNGATED) != 0;
+    const int primary_ungated_on = (params->flags & FTZ_FLAG_PRIMARY_UNGATED) != 0;   /* T1-ROUND0 (FR-151) */
     const int rescand_on   = (params->flags & FTZ_FLAG_RESIDUAL_CANDS) != 0;
     const int no_tier_b    = (params->flags & FTZ_FLAG_NO_TIER_B) != 0;
     const int skip_fits    = (params->flags & FTZ_FLAG_SKIP_FITS) != 0;
@@ -1635,8 +1649,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
             int b_take = 0, b_ungated_row = 0;
             if (b_st[i] == FTZ_B_NEW_GATED || b_st[i] == FTZ_B_GATED_OUT)
             {
-                if (round == 0) b_take = (b_st[i] == FTZ_B_NEW_GATED);
-                else b_take = ftz_residual_b_accept(b_st[i] == FTZ_B_NEW_GATED, (int)nearbyintf(b_fr[i]), ungated_on, rescand_on, &b_ungated_row);
+                b_take = ftz_b_take_rule(round, b_st[i] == FTZ_B_NEW_GATED, ungated_on, primary_ungated_on, &b_ungated_row);
             }
             if (ok_a[i])                     { h = &hits[nhits++]; h->tier = FTZ_TIER_A;  h->freq_hz = pos_f[i]; h->dt = pos_t[i]; memcpy(h->payload, msgs[i].payload,  FTZ_PAYLOAD_BYTES); }
             else if (b_take)                 { h = &hits[nhits++]; h->tier = FTZ_TIER_B;  h->freq_hz = b_fr[i];  h->dt = b_dt[i];  memcpy(h->payload, b_pl[i],           FTZ_PAYLOAD_BYTES); h->ungated = b_ungated_row; }
@@ -1652,7 +1665,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
         for (int i = 0; i < ncands; ++i)
         {
             const int decoded = ok_a[i] || q_ok[i] || c_ok[i] || b_st[i] == FTZ_B_KNOWN || b_st[i] == FTZ_B_NEW_GATED
-                             || (b_st[i] == FTZ_B_GATED_OUT && round > 0 && ungated_on);
+                             || (b_st[i] == FTZ_B_GATED_OUT && ftz_gated_out_decoded(round, ungated_on, primary_ungated_on));
             if (!decoded && n_fail < alloc_c) fail_hz[n_fail++] = pos_f[i];
         }
 

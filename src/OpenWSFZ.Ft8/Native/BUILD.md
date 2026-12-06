@@ -362,7 +362,7 @@ Anything in doubt stayed.
 
 | Group | Exports (managed `DllImport` in brackets where the name differs) |
 |---|---|
-| **lean-reachable** | `ftz_decode_cycle`, `ftz_xc_round`, `ftz_shutdown`, `ftz_fit_needed`, `ftz_patch_keep`, `ftz_payload_same_qso`, `ftz_dedup_select`, `ftz_text_replace_wins`, `ftz_residual_b_accept`, `ftz_test_thin`, `ftz_test_waterfall`, `ftz_qso_ap_build_force`, `ftz_qso_guard_ok`; the subfeas exports lean calls (`ft8_subfeas_compute_analytic`, `_fit_signal`, `_pool_configure`, `_pool_shutdown`, `_pool_get_stats`) |
+| **lean-reachable** | `ftz_decode_cycle`, `ftz_xc_round`, `ftz_shutdown`, `ftz_fit_needed`, `ftz_patch_keep`, `ftz_payload_same_qso`, `ftz_dedup_select`, `ftz_text_replace_wins`, `ftz_residual_b_accept`, `ftz_b_take_rule`, `ftz_gated_out_decoded`, `ftz_test_thin`, `ftz_test_waterfall`, `ftz_qso_ap_build_force`, `ftz_qso_guard_ok`; the subfeas exports lean calls (`ft8_subfeas_compute_analytic`, `_fit_signal`, `_pool_configure`, `_pool_shutdown`, `_pool_get_stats`) |
 | **encoder** | `ft8_encode_message` |
 | **shared state** | `ft8_hash_state_size` / `_save` / `_restore`, `ft8_get_hash_table_reject_count`, `ft8_get_h12_*_count`, `ft8_get_h12_by_code`, `ft8_get_h12_unresolved_by_code`, `ft8_set_decode_params`, `ft8_set_osd_sign_fix`, `ft8_get_osd_sign_fix`, `ft8_get_last_osd_diag`, `ft8_osd_diag_accept` / `_reject` and `ft8_cq_ap_osd_entered` (tier A in `patched/ft8/decode.c` calls them), `ft8_set_diagnostics_enabled`, `ft8_lib_version_check` |
 | **probe / test exports (kept, in doubt)** | `ft8_cq_ap_pattern`, `ft8_cq_ap_probe_llrs`, `ft8_qso_ap_pattern`, `ft8_qso_ap_probe_llrs`, `ft8_extract_llrs_at`, `ft8_ldpc_decode_llrs`, `ft8_refine_candidate`, `ft8_coherent_llr_at` |

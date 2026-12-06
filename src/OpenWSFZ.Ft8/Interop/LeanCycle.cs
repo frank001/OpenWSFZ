@@ -18,6 +18,7 @@ namespace OpenWSFZ.Ft8.Interop;
 /// (default <see cref="LeanProbe.MaxRows"/>, the worst case; tests lower it to exercise the overflow). The daemon never sets either.
 /// FINE-GRID: <paramref name="Thin"/> drops a candidate when an already kept, higher-scoring one lies within 6.25 Hz and 0.16 s (before the cap), and <paramref name="TimeOsr"/> /
 /// <paramref name="FreqOsr"/> set the search grid's oversampling (0 = today's 2; only 2 or 4 are valid, anything else is a native error). Lean only, all off by default; the classic decoder never reads them.
+/// T1-ROUND0 (FR-151): <paramref name="PrimaryUngated"/> carries <c>decoder.coherentFallbackPrimaryUngated</c>: round 0 also publishes a tier-B row whose F1b is above T1 (off by default; independent of the fallback audio mode).
 /// QSO-AP: <paramref name="QsoApMycall"/> and <paramref name="QsoApHiscall"/> are Pack28's four bytes of MyCall and HisCall (both set, or the QSO a-priori attempt is off); the daemon fills them from the QSO services' AP constraints, once per cycle.
 /// </summary>
 internal readonly record struct LeanCycleParams(
@@ -26,7 +27,7 @@ internal readonly record struct LeanCycleParams(
     bool NoTierB = false, bool WantResidual = false, bool SkipFits = false, int InjectErrorRound = 0,
     bool Probe = false, int ProbeCapacity = LeanProbe.MaxRows,
     bool Thin = false, int TimeOsr = 0, int FreqOsr = 0,
-    byte[]? QsoApMycall = null, byte[]? QsoApHiscall = null)
+    byte[]? QsoApMycall = null, byte[]? QsoApHiscall = null, bool PrimaryUngated = false)
 {
     /// <summary>True when both callsigns are given (four bytes each): the native QSO-AP attempt runs.</summary>
     public bool QsoAp => QsoApMycall is { Length: 4 } && QsoApHiscall is { Length: 4 };
@@ -109,6 +110,9 @@ internal struct FtzParamsWire
 
     /// <summary><c>FTZ_FLAG_RESIDUAL_UNGATED</c>.</summary>
     public const int FlagResidualUngated = 8;
+
+    /// <summary><c>FTZ_FLAG_PRIMARY_UNGATED</c> (T1-ROUND0, FR-151).</summary>
+    public const int FlagPrimaryUngated = 512;
 
     /// <summary><c>FTZ_FLAG_RESIDUAL_CANDS</c>.</summary>
     public const int FlagResidualCandidates = 16;

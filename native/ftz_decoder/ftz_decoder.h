@@ -44,6 +44,7 @@ extern "C" {
 #define FTZ_FLAG_NO_TIER_B        32   /* step 2d, decoder.effort = fast: tier B is not run in any round (CQ-AP still is, if asked)                   */
 #define FTZ_FLAG_SKIP_FITS        64   /* step 2e (D3): a round-r result is fitted only if a candidate of round r that did NOT decode lies in its patch window (ftz_fit_needed) */
 
+#define FTZ_FLAG_PRIMARY_UNGATED  512  /* T1-ROUND0 (FR-151): round 0 also publishes a tier-B row whose F1b is above T1, as FTZ_FLAG_RESIDUAL_UNGATED does for a residual round (decoder.coherentFallbackPrimaryUngated) */
 #define FTZ_FLAG_QSO_AP           256  /* QSO-AP (params version 8): one extra BP-only attempt per eligible candidate with MyCall (payload bits 0-27) and HisCall (29-56) forced, before CQ-AP; params.ap_mycall / ap_hiscall */
 #define FTZ_FLAG_PROBE            128  /* SUB-PROBE (params version 6): test-only diagnostic; fill the caller's ftz_probe_t. OFF: nothing is allocated or computed. ON: the published decodes are byte-identical */
 
@@ -313,6 +314,8 @@ int ftz_qso_guard_ok(const uint8_t* payload, const uint8_t* force174);
 /* 1 if a CRC-valid, new tier-B row of a residual round is published. f1b_passed: F1b <= T1. Since step 2e: an F1b-passed row, or (ungated on) any row, at any
  * frequency; rescand_on (decoder.coherentFallbackResidualCandidates) is accepted and has NO effect in the lean engine (the faithful union of classic's residual run
  * and its residual-candidates run). *ungated_out (may be NULL) is set to 1 when the row is published ONLY because of the ungating. */
+int ftz_b_take_rule(int round, int f1b_passed, int residual_ungated_on, int primary_ungated_on, int* ungated_out);
+int ftz_gated_out_decoded(int round, int residual_ungated_on, int primary_ungated_on);
 int ftz_residual_b_accept(int f1b_passed, int published_freq_hz, int ungated_on, int rescand_on, int* ungated_out);
 
 /* Step 2e (D3): 1 if a result published at result_hz is worth fitting and subtracting: some candidate of the same round that did NOT decode (failed_hz, base

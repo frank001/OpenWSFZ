@@ -1,4 +1,10 @@
-=== CURRENT: #225, DXpedition (type 0.1) and ARRL RTTY Roundup (type 3) messages are decoded; the 10-bit hash gets the multiplicity rule (FT8_SHIM_VERSION 20260089) ===
+=== CURRENT: T1-ROUND0, round 0 can publish the tier-B decodes the T1 gate drops (FT8_SHIM_VERSION 20260090) ===
+
+Built 2026-12-06 on feat/t1-round0 (from qa/sprint-t1-round0 bbbce923, main 4be08ccb), local, not pushed. Win-x64 DLL (MSVC, rebuild_shim.bat) and linux-x64 .so (WSL Debian, gcc 14.2.0, glibc 2.41, build_linux.sh; highest glibc needed GLIBC_2.35) rebuilt here; the osx-arm64 .dylib is rebuilt by CI only (expected).
+SHA-256: libft8.dll d309568db434bb75a7e64da75ee6239ea179ed350372fdaa91423f1ca3cd28db; libft8.so fd60123e0dafc9522be7f77da3ae137a28d848596ce8d37a07ce35c6a7bc8776.
+What changed (native). ftz_decoder.h: FTZ_FLAG_PRIMARY_UNGATED = 512 (ftz_params_t.flags; the params version is unchanged). ftz_decoder.c: the tier-B take rule is now ftz_b_take_rule (round 0: ftz_residual_b_accept under the new flag; a residual round: under FTZ_FLAG_RESIDUAL_UNGATED, as before) and the fail list reads ftz_gated_out_decoded; with the flag off round 0 takes exactly the F1b-passed rows, as before. A round-0 ungated row is counted by the existing n_ungated counters. Two new pure test exports, ftz_b_take_rule and ftz_gated_out_decoded (rebuild_shim.bat /EXPORT).
+
+=== PREVIOUS: #225, DXpedition (type 0.1) and ARRL RTTY Roundup (type 3) messages are decoded; the 10-bit hash gets the multiplicity rule (FT8_SHIM_VERSION 20260089) ===
 
 Built 2026-12-06 on feat/strong-miss-lean-a (from qa/sprint-strong-miss-lean dae67f65, main 370129c8), local, not pushed. Win-x64 DLL (MSVC, rebuild_shim.bat) and linux-x64 .so (WSL Debian, gcc 14.2.0, glibc 2.41, build_linux.sh; highest glibc needed GLIBC_2.35) rebuilt here; the osx-arm64 .dylib is rebuilt by CI only (expected).
 SHA-256: libft8.dll e5e1a0e20bcb84459c2242800ee97b1f1709b82dd0b9d5a9ddd4b749eea7fdf1; libft8.so e6612d5ceebb03f3f2cc47031e4410555a970a5764bb70f116724e54ce202583.
