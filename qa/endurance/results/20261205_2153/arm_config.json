@@ -1,0 +1,61 @@
+{
+ "recorded_utc": "2026-12-05T21:53:00Z",
+ "checks": {
+  "no_other_daemon_running": true,
+  "daemon_exe_exists": true,
+  "config_exists": true,
+  "build_provenance_present": true,
+  "build_tree_clean": true,
+  "became_ready": true,
+  "status_endpoint_ok": true,
+  "wsjtx_ini_dial_freq_matches_daemon": true,
+  "device_names_match": true,
+  "captureActive": true,
+  "decodingEnabled": true,
+  "dll_readable": true,
+  "all_pass": true
+ },
+ "build_provenance_path": "D:\\Projects\\claude\\_run-main\\src\\OpenWSFZ.Daemon\\bin\\Release\\net10.0\\win-x64\\publish\\build_provenance.json",
+ "build": {
+  "branch": "HEAD",
+  "commit": "b9ac3af11cd8dadf450e38eda1c7eeb60d9529da",
+  "dirty": false,
+  "dirty_files": [],
+  "build_dirty": false,
+  "build_dirty_files": [],
+  "captured_utc": "2026-12-05T21:49:52Z"
+ },
+ "daemon": {
+  "pid": 21096,
+  "exe": "D:\\Projects\\claude\\_run-main\\src\\OpenWSFZ.Daemon\\bin\\Release\\net10.0\\win-x64\\publish\\OpenWSFZ.Daemon.exe",
+  "config_path": "D:\\Projects\\claude\\OpenWSFZ\\worktrees\\qa\\qa\\endurance\\v110-night-config\\config.json",
+  "port": 8080,
+  "dll_path": "D:\\Projects\\claude\\_run-main\\src\\OpenWSFZ.Daemon\\bin\\Release\\net10.0\\win-x64\\publish\\libft8.dll",
+  "dll_sha256": "9c7df0bacb051cbccf5fe3dcb33f4c352e8ef3d105be7b69f15abc0bf14ac71f",
+  "build_branch": "HEAD",
+  "build_commit": "b9ac3af11cd8dadf450e38eda1c7eeb60d9529da",
+  "shim_version": 20260088,
+  "daemon_version": "1.10",
+  "audio_device": "Microphone (2- USB Audio CODEC )",
+  "captureActive": true,
+  "decodingEnabled": true,
+  "osd_nhard_max": null,
+  "suppression_triple": null,
+  "config_audio_device_friendly_name": "Microphone (2- USB Audio CODEC )",
+  "config_audio_device_id": "{0.0.1.00000000}.{8894825e-253e-474c-8abe-157b78fc763b}",
+  "config_decode_log_path": "D:/Projects/claude/OpenWSFZ/worktrees/qa/artefacts/20261205_2153_endurance_run/ALL.TXT",
+  "config_cycle_audio_dir": "D:/Projects/claude/OpenWSFZ/worktrees/qa/artefacts/20261205_2153_endurance_run/cycle-audio",
+  "config_log_dir": "D:/Projects/claude/OpenWSFZ/worktrees/qa/artefacts/20261205_2153_endurance_run/daemon-logs",
+  "dial_freq_mhz": 7.074
+ },
+ "wsjtx": {
+  "ini_path": "C:\\Users\\frans\\AppData\\Local\\WSJT-X - FT991A\\WSJT-X - FT991A.ini",
+  "NDepth": "3",
+  "ap_enabled": null,
+  "dial_freq_hz": "7074000",
+  "mode": "FT8",
+  "sound_in_name": "Microphone (2- USB Audio CODEC )",
+  "sound_in_chan": "ABSENT (WSJT-X default applies)"
+ },
+ "band": "40m"
+}
