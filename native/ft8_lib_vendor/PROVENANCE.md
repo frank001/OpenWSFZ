@@ -52,6 +52,18 @@ directory in particular carries no licence header of any kind).
 Every vendored file `cmp`'d against its source in the upstream clone at copy time: zero
 mismatches. Total committed size: 159 KB (22 files, 115,705 bytes).
 
+## State and province table (added 2026-12-07, issue #343)
+
+`rtty_multipliers` in `ft8/message.c` (type 3, `s13` 8001 to 8065) is not from the upstream fork. Its source:
+
+- `states_provinces.txt` in `ft4_ft8_public/` of the archive that is reference [14] of Franke, Somerville and Taylor,
+  *The FT4 and FT8 Communication Protocols*, QEX July/August 2020. Appendix A of the paper places the archive's contents
+  in the **public domain**.
+- `https://www.arrl.org/files/file/QEX%20Binaries/2020/ft4_ft8_protocols.tgz`
+- SHA-256 `19d680a2676490a829245b90d386b72c8f2ea857fcaff3c872a7bcd9ba784f84` (fetched and checked 2026-12-07)
+
+Only that one file was extracted and read. No WSJT-X source was read.
+
 ## GPL/AGPL scan (AC-4)
 
 `grep -rin "gnu general public|\bgpl\b|affero"` (case-insensitive) across this entire tree plus

@@ -901,6 +901,9 @@ extern "C" {
  *   20260090 - T1-ROUND0 (FR-151..FR-153): new flag FTZ_FLAG_PRIMARY_UNGATED = 512 in ftz_params_t.flags (the params version is unchanged): round 0 also publishes a tier-B row whose F1b is above T1 (GATED_OUT),
  *              marked ungated, exactly as a residual round does under FTZ_FLAG_RESIDUAL_UNGATED, and such a row counts as decoded in the fail list. Flag off: round 0 is byte-identical to 20260089. Counted by the
  *              existing n_ungated counters. Two new pure test exports, ftz_b_take_rule and ftz_gated_out_decoded (rebuild_shim.bat /EXPORT).
+ *   20260091 - #343 (FR-147): a type 3 (ARRL RTTY Roundup) payload with s13 8001 to 8065 is rendered with its state or province abbreviation (message.c rtty_multipliers, from the
+ *              public-domain states_provinces.txt of the published protocol description), so it is remembered, fitted and subtracted like any other. 8000 and 8066 and above stay
+ *              unrendered. No new export, no struct change.
  *   20260087 - FIT-COST follow-up: new test export ft8_subfeas_set_test_park (a fit that has leased a workspace waits, while it is on, until released or cancelled), so the lease and cancel
  *              tests no longer race a ~30 ms fit. Off by default; the fit is otherwise unchanged.
  *   20260086 - FIT-COST: the signal fit (subfeas_fit.c) is cheaper, and no longer bit-identical to the D2 fit. F1: the drift search (41 values) multiplies the decimated image of the product by a
@@ -918,7 +921,7 @@ extern "C" {
  *              probe outcomes FTZ_PO_QSO_OK 16 / FTZ_PO_QSO_FAIL 17; two test exports (ft8_qso_ap_pattern, ft8_qso_ap_probe_llrs). Flag off: every row, counter and probe row is as in 20260083.
  *              The classic decoder and every classic export are untouched.
 */
-#define FT8_SHIM_VERSION 20260090
+#define FT8_SHIM_VERSION 20260091
 
 /* One decoded FT8 message. sizeof(FT8Result) == 48. */
 typedef struct

@@ -35,6 +35,9 @@ test('FR-150: a DXpedition or RTTY Roundup text naming us is highlighted as part
     'TU; Q1OFZ Q2DDD R 579 0123',           // type 3 with TU; and R
     'Q1OFZ Q2DDD 529 0007',                 // type 3, four tokens, no TU;/R
     'Q1OFZ Q2DDD R 599 7999',
+    'Q1OFZ Q2DDD 579 MA',                   // type 3 with a state/province in place of the serial (#343)
+    'TU; Q1OFZ Q2DDD R 559 NWT',
+    'Q1OFZ Q2DDD R 599 PEI',
   ];
   for (const f of forms) {
     const cls = classifyDecodeRow(f, { ...CALLER_WAIT, txCallsign: 'Q1OFZ' });

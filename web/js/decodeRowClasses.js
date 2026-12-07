@@ -28,8 +28,10 @@ export function tokenMatchesCallsign(token, callsign) {
 
 /**
  * #225 (FR-150): true when the tokens have the shape of a DXpedition (type 0.1) or ARRL RTTY Roundup (type 3) message:
- * a token ending in ';' ("RR73;" or "TU;"), or four to six tokens ending in an RST (529 to 599) and a four-digit serial.
- * Such a message is display only; it is never offered as a responder to select.
+ * a token ending in ';' ("RR73;" or "TU;"), or four to six tokens ending in an RST (529 to 599) and either a
+ * four-digit serial or a state/province abbreviation (#343; any two or three letters here: the RST before it already
+ * marks the form, and the daemon holds the exact list). Such a message is display only; it is never offered as a
+ * responder to select.
  *
  * @param {string[]} tokens
  * @returns {boolean}
@@ -37,7 +39,7 @@ export function tokenMatchesCallsign(token, callsign) {
 export function isContestFormTokens(tokens) {
   if (tokens.some(t => t.endsWith(';'))) return true;
   const n = tokens.length;
-  return n >= 4 && n <= 6 && /^5[2-9]9$/.test(tokens[n - 2]) && /^[0-9]{4}$/.test(tokens[n - 1]);
+  return n >= 4 && n <= 6 && /^5[2-9]9$/.test(tokens[n - 2]) && /^([0-9]{4}|[A-Z]{2,3})$/.test(tokens[n - 1]);
 }
 
 /**

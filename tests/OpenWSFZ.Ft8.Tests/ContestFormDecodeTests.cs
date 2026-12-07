@@ -126,11 +126,49 @@ public sealed class ContestFormDecodeTests(ITestOutputHelper output) : IDisposab
         DecodeOne(pcm).Should().Be("TU; Q1ABC <Q0DX/TST> 579 0042");
     }
 
-    [Fact(DisplayName = "FR-147: a type 3 payload with a state or province multiplier (s13 of 8000 or more) is not rendered: no wrong text is ever published (its table is not in message.h)")]
-    public void ArrlRtty_MultiplierIsNotRendered()
+    /// <summary>
+    /// s13 8001 to 8065 in order, typed from <c>states_provinces.txt</c> of the QEX 2020 paper's public-domain archive (SHA-256
+    /// 19d680a2...84f84). Written here independently of the tables in message.c and Ft8Decoder.cs, so a drift in either one fails.
+    /// </summary>
+    private static readonly string[] StatesAndProvinces =
+        ("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD " +
+         "MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC " +
+         "SD TN TX UT VT VA WA WV WI WY NB NS QC ON MB SK AB BC NWT NF " +
+         "LB NU YT PEI DC").Split(' ');
+
+    [Fact(DisplayName = "FR-147: every state or province multiplier (s13 8001 to 8065) decodes through the native library to its abbreviation and passes the contest-form filter")]
+    public void ArrlRtty_EveryMultiplier_RoundTrip_AndIsAccepted()
+    {
+        StatesAndProvinces.Should().HaveCount(65, "fixture: the published table has 65 entries");
+        EmptyHashTable();
+        for (int i = 0; i < StatesAndProvinces.Length; i++)
+        {
+            int s13 = ContestPayload.MultiplierFirst + 1 + i;
+            string text = DecodeOne(PcmFromPayload(ContestPayload.ArrlRtty(false, "Q1ABC", "Q2XYZ", false, 7, s13)));
+            text.Should().Be($"Q1ABC Q2XYZ 579 {StatesAndProvinces[i]}", $"s13 {s13}");
+            Ft8Decoder.IsContestFormMessage(text).Should().BeTrue($"the filter must accept s13 {s13}");
+        }
+    }
+
+    [Theory(DisplayName = "FR-147: a type 3 multiplier with TU; and R, including the three-letter entries")]
+    [InlineData(8059, "TU; Q1ABC Q2XYZ R 579 NWT")]
+    [InlineData(8064, "TU; Q1ABC Q2XYZ R 579 PEI")]
+    public void ArrlRtty_Multiplier_WithTuAndR(int s13, string expected)
     {
         EmptyHashTable();
-        float[] pcm = PcmFromPayload(ContestPayload.ArrlRtty(false, "Q1ABC", "Q2XYZ", false, 7, ContestPayload.MultiplierFirst + 3));
+        string text = DecodeOne(PcmFromPayload(ContestPayload.ArrlRtty(true, "Q1ABC", "Q2XYZ", true, 7, s13)));
+        text.Should().Be(expected);
+        Ft8Decoder.IsContestFormMessage(text).Should().BeTrue();
+    }
+
+    [Theory(DisplayName = "FR-147: a type 3 s13 that names nothing (8000, 8066, 8191) is not rendered: no wrong text is ever published")]
+    [InlineData(8000)]
+    [InlineData(8066)]
+    [InlineData(8191)]
+    public void ArrlRtty_UnassignedMultiplierIsNotRendered(int s13)
+    {
+        EmptyHashTable();
+        float[] pcm = PcmFromPayload(ContestPayload.ArrlRtty(false, "Q1ABC", "Q2XYZ", false, 7, s13));
         Decode(pcm).Should().BeEmpty();
     }
 
@@ -218,6 +256,8 @@ public sealed class ContestFormDecodeTests(ITestOutputHelper output) : IDisposab
     [InlineData("Q1ABC Q2XYZ 529 7999")]
     [InlineData("TU; Q1ABC <...> 599 0000")]
     [InlineData("TU; <...> Q2XYZ R 539 0042")]
+    [InlineData("Q1ABC Q2XYZ 579 CA")]
+    [InlineData("TU; Q1ABC <...> R 599 PEI")]
     public void Forms_ArePlausible(string text) => Ft8Decoder.IsPlausibleMessage(text).Should().BeTrue();
 
     [Theory(DisplayName = "FR-149: T4 a 5-token text of any other shape, and a malformed field in either form, stays rejected")]
@@ -244,6 +284,10 @@ public sealed class ContestFormDecodeTests(ITestOutputHelper output) : IDisposab
     [InlineData("Q1ABC Q2XYZ Q3FOX 579 0123")]                 // three calls
     [InlineData("TU; Q1ABC 579 0123")]                         // one call
     [InlineData("TU; TU; Q1ABC Q2XYZ 579 0123")]
+    [InlineData("Q1ABC Q2XYZ 579 XX")]                         // not in the state/province table
+    [InlineData("Q1ABC Q2XYZ 579 NWTX")]
+    [InlineData("TU; Q1ABC Q2XYZ R 579 ca")]                   // the table is upper case
+    [InlineData("TU; Q1ABC Q2XYZ R 519 CA")]                   // RST out of range
     public void OtherShapesAndMalformedFields_AreRejected(string text) => Ft8Decoder.IsPlausibleMessage(text).Should().BeFalse();
 
     [Theory(DisplayName = "FR-149: T4 the existing rows for other 4-token and 5+-token texts are unchanged")]
@@ -326,7 +370,7 @@ public sealed class ContestFormDecodeTests(ITestOutputHelper output) : IDisposab
 /// with, and not derived from, <c>message.c</c>.
 /// <list type="bullet">
 /// <item>0.1 DXpedition: n28 n28 h10 r5 | n3 = 1 | i3 = 0 (28 + 28 + 10 + 5 + 3 + 3 = 77); r5 = (report + 30) / 2.</item>
-/// <item>3 ARRL RTTY Roundup: t1 n28 n28 R1 r3 s13 | i3 = 3 (1 + 28 + 28 + 1 + 3 + 13 + 3 = 77); r3 = RST middle digit - 2; s13 below 8000 is a serial number.</item>
+/// <item>3 ARRL RTTY Roundup: t1 n28 n28 R1 r3 s13 | i3 = 3 (1 + 28 + 28 + 1 + 3 + 13 + 3 = 77); r3 = RST middle digit - 2; s13 below 8000 is a serial number, 8001 to 8065 a state or province.</item>
 /// <item>n28 of a standard call: 2063592 + 2^22 + the mixed-radix call number; of a hashed call: 2063592 + its 22-bit hash.</item>
 /// </list>
 /// </summary>

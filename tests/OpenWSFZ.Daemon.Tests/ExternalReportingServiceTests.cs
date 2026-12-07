@@ -2046,6 +2046,8 @@ public sealed class ExternalReportingServiceTests
     [InlineData("TU; Q2XYZ Q1OFZ 579 0123")]
     [InlineData("Q1ABC Q2XYZ 529 0007")]
     [InlineData("Q1OFZ Q2XYZ R 599 7999")]
+    [InlineData("Q1ABC Q2XYZ 579 CA")]
+    [InlineData("Q1OFZ Q2XYZ R 599 PEI")]
     public async Task Reply_ContestForm_EngagesNobody(string row)
     {
         var port      = GetFreeUdpPort();
