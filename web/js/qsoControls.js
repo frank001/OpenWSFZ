@@ -44,11 +44,12 @@ export function stateLineText(state, partner) {
  * transmitting, a message exists, and either a Wait state or a completion within the linger), and
  * "armed for hh:mm:ssZ" until it fires.
  * @param {{autoAnswerEnabled: boolean, keying: boolean, state: string, lastTxMessage: string|null,
- *          lastCompletedAtMs: number|null, nowMs: number, armedForMs: number|null}} s
+ *          lastCompletedAtMs: number|null, nowMs: number, armedForMs: number|null, role?: string}} s
  * @returns {{enabled: boolean, label: string, title: string}}
  */
 export function resendButtonState(s) {
   const base = 'Resend last';
+  if (s.role === 'hound') return { enabled: false, label: base, title: 'Not used in Hound mode' };   // FR-158
   if (s.armedForMs !== null && s.nowMs <= s.armedForMs + 1000) {
     const t = new Date(s.armedForMs).toISOString().slice(11, 19);
     return { enabled: false, label: `${base}: armed for ${t}Z`, title: 'Armed for the start of your next own slot' };

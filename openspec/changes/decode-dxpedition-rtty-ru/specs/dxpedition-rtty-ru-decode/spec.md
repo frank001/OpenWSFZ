@@ -17,6 +17,16 @@ to the hash table as the existing types do. The 10-bit hash of type 0.1 SHALL be
 - **WHEN** no earlier message saved the hashed call
 - **THEN** the hash field renders `<...>`; after a message saved the call it renders the bracketed call
 
+#### Scenario: State or province multiplier (#343)
+
+- **WHEN** a type 3 payload carries `s13` from 8001 to 8065
+- **THEN** the exchange is entry `s13 - 8000` (counting from 1) of `states_provinces.txt`, without padding; the table comes from the public-domain archive of the published protocol description, and the plausibility form check and every consumer treat the text as they treat the serial form
+
+#### Scenario: Unassigned exchange value
+
+- **WHEN** a type 3 payload carries `s13` of 8000, or above 8065
+- **THEN** nothing is rendered and neither call is saved to the hash table
+
 ### Requirement: FR-148 A 10-bit hash never names a call when two candidates share it
 
 The shim's lookup for a 10-bit hash SHALL return not-found (rendering `<...>`) when two or more table entries on the probe chain match,

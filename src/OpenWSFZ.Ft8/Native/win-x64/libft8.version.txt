@@ -1,4 +1,10 @@
-=== CURRENT: T1-ROUND0, round 0 can publish the tier-B decodes the T1 gate drops (FT8_SHIM_VERSION 20260090) ===
+=== CURRENT: #343, the ARRL RTTY Roundup state/province multiplier is rendered (FT8_SHIM_VERSION 20260091) ===
+
+Built 2026-12-07 on feat/rtty-multiplier-343 (from qa/sprint-343-345 4f8770de, main 1fc5fefb), local, not pushed. Win-x64 DLL (MSVC, rebuild_shim.bat) and linux-x64 .so (WSL Debian, build_linux.sh; highest glibc needed GLIBC_2.35) rebuilt here; the osx-arm64 .dylib is rebuilt by CI only (expected).
+SHA-256: libft8.dll ca1c852e9d91733294a62832d8ca277e8897dcf44bc1808bff9f9e77f958f394; libft8.so beb04fba3927ecdd1944b6e151215d8d17593f3a746bb6e165c6804ea9ef2201.
+What changed (native). message.c: ftx_message_decode_arrl_rtty renders s13 8001 to 8065 with the abbreviation from rtty_multipliers (states_provinces.txt of the QEX 2020 paper's public-domain archive, SHA-256 19d680a2676490a829245b90d386b72c8f2ea857fcaff3c872a7bcd9ba784f84; see native/ft8_lib_vendor/PROVENANCE.md; no WSJT-X source read). 8000 and 8066 and above stay unrendered, checked before unpack28. No new export, no struct change.
+
+=== PREVIOUS: T1-ROUND0, round 0 can publish the tier-B decodes the T1 gate drops (FT8_SHIM_VERSION 20260090) ===
 
 Built 2026-12-06 on feat/t1-round0 (from qa/sprint-t1-round0 bbbce923, main 4be08ccb), local, not pushed. Win-x64 DLL (MSVC, rebuild_shim.bat) and linux-x64 .so (WSL Debian, gcc 14.2.0, glibc 2.41, build_linux.sh; highest glibc needed GLIBC_2.35) rebuilt here; the osx-arm64 .dylib is rebuilt by CI only (expected).
 SHA-256: libft8.dll d309568db434bb75a7e64da75ee6239ea179ed350372fdaa91423f1ca3cd28db; libft8.so fd60123e0dafc9522be7f77da3ae137a28d848596ce8d37a07ce35c6a7bc8776.

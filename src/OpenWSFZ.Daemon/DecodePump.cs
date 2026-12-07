@@ -34,6 +34,9 @@ internal sealed record DecodePumpDependencies(
     /// </summary>
     public ChannelWriter<DecodeBatch>? PskReporterChannel { get; init; }
 
+    /// <summary>Hound mode (FR-154): the Hound service's own queue, fed the same batches as the answerer's and caller's.</summary>
+    public ChannelWriter<DecodeBatch>? HoundChannel { get; init; }
+
     /// <summary>
     /// decodes-before-slot-end (FR-131): the partial pass, or <c>null</c> (the default; every existing caller): then there is no pass, no gate wait of
     /// consequence, no filter and no <c>partial:</c> line, and the pump is the pre-change pump, call for call.
@@ -268,6 +271,7 @@ internal sealed class DecodePump
         var batch = new DecodeBatch(new DateTimeOffset(cycleStart, TimeSpan.Zero), visibleResults, DecodeBatch.PartialBatch, KnownDial(dialFreq));
         _d.AnswererChannel.TryWrite(batch);
         _d.CallerChannel.TryWrite(batch);
+        _d.HoundChannel?.TryWrite(batch);
         _d.ExternalReportingChannel.TryWrite(batch);
         _d.PskReporterChannel?.TryWrite(batch);
     }
@@ -320,6 +324,7 @@ internal sealed class DecodePump
         var reported = ReferenceEquals(newVisible, visibleResults) ? batch : batch with { Results = newVisible };
         _d.AnswererChannel.TryWrite(batch);
         _d.CallerChannel.TryWrite(batch);
+        _d.HoundChannel?.TryWrite(batch);
         _d.ExternalReportingChannel.TryWrite(reported);
         _d.PskReporterChannel?.TryWrite(reported);
     }
@@ -350,6 +355,7 @@ internal sealed class DecodePump
         var reported = ReferenceEquals(newVisible, visibleResults) ? batch : batch with { Results = newVisible };
         _d.AnswererChannel.TryWrite(batch);
         _d.CallerChannel.TryWrite(batch);
+        _d.HoundChannel?.TryWrite(batch);
         _d.ExternalReportingChannel.TryWrite(reported);
         _d.PskReporterChannel?.TryWrite(reported);
     }

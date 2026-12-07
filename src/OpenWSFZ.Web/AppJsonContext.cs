@@ -49,6 +49,8 @@ namespace OpenWSFZ.Web;
 [JsonSerializable(typeof(DecodeNoiseSuppressionConfig))]
 [JsonSerializable(typeof(WsAuthFrame))]
 [JsonSerializable(typeof(SelectResponderRequest))]
+[JsonSerializable(typeof(HoundModeRequest))]
+[JsonSerializable(typeof(HoundRefusedResponse))]
 [JsonSerializable(typeof(EngageDecodeRequest))]
 [JsonSerializable(typeof(EngagementRejectedResponse))]
 [JsonSerializable(typeof(CallerPartnerSelectRequest))]
@@ -266,6 +268,15 @@ internal sealed record EngageDecodeRequest(
 /// Wire format: <c>{"reason":"...","requiresConfirmation":true}</c>.
 /// </summary>
 internal sealed record EngagementRejectedResponse(string Reason, bool RequiresConfirmation = true);
+
+/// <summary>Request body for <c>POST /api/v1/tx/hound-mode</c> (FR-154). Wire format: <c>{"enabled":true}</c>.</summary>
+internal sealed record HoundModeRequest(bool? Enabled);
+
+/// <summary>
+/// The 409 body of a Fox pick that cannot start (FR-155). <c>HoundRefusal</c> is a reason code, e.g.
+/// <c>offset-below-1000-hz</c>; see <see cref="HoundEngageResult"/>.
+/// </summary>
+internal sealed record HoundRefusedResponse(string HoundRefusal);
 
 /// <summary>
 /// Request body for <c>POST /api/v1/tx/select-responder</c> (qso-caller).

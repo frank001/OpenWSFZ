@@ -1155,6 +1155,11 @@ public static class WebApp
         // Capture IQsoController (may be null in tests or when the TX subsystem is not wired).
         var qsoController = app.Services.GetService<IQsoController>();
 
+        // "TX armed" as the status reports it: the saved auto-answer setting, or a session that is armed without saving it
+        // (a Hound engagement, FR-158).
+        bool TxArmed(IConfigStore store)
+            => (store.Current.Tx?.AutoAnswer ?? false) || qsoController?.SessionArmed == true;
+
         // Capture IPttController (cat-tx-ptt, task 17.3) — the currently-running singleton
         // resolved by Program.cs's Ptt.Method switch at DI-registration time. May be null in
         // test fixtures that don't wire the TX subsystem; POST /api/v1/ptt/test treats that
@@ -1184,6 +1189,9 @@ public static class WebApp
         // Capture IQsoRoleSwitcher for runtime role switching (Call CQ, task 11.5).
         // Null in tests that register a plain IQsoController stub rather than the full router.
         var qsoRoleSwitcher = app.Services.GetService<IQsoRoleSwitcher>();
+
+        // Hound mode (FR-154, FR-155). Null where the router is not wired: Hound mode then does not exist.
+        var houndMode = app.Services.GetService<IHoundModeController>();
 
         // Capture AudioOffsetEventBus (may be null in tests that don't register it).
         var audioOffsetEventBus = app.Services.GetService<AudioOffsetEventBus>();
@@ -1493,7 +1501,7 @@ public static class WebApp
         {
             var state                = qsoController?.State   ?? QsoState.Idle;
             var partner              = qsoController?.Partner;
-            var autoAnswerEnabled    = store.Current.Tx?.AutoAnswer ?? false;
+            var autoAnswerEnabled    = TxArmed(store);
             var role                 = qsoController?.Role.ToString().ToLowerInvariant() ?? "answerer";
             var callerPartnerSelect  = store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First";
             var keying               = qsoController?.Keying ?? false;
@@ -1526,7 +1534,7 @@ public static class WebApp
             var callerPartnerSelect = store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First";
             var keying              = qsoController?.Keying ?? false;
             var lastTxMessage       = qsoController?.LastTxMessage;
-            return TypedResults.Ok(new TxStatusResponse(state.ToString(), partner, AutoAnswerEnabled: false, Role: role, CallerPartnerSelect: callerPartnerSelect, Keying: keying, LastTxMessage: lastTxMessage));
+            return TypedResults.Ok(new TxStatusResponse(state.ToString(), partner, AutoAnswerEnabled: TxArmed(store), Role: role, CallerPartnerSelect: callerPartnerSelect, Keying: keying, LastTxMessage: lastTxMessage));
         });
 
         // ── POST /api/v1/tx/resend-last (#314, FR-125) ────────────────────────────
@@ -1584,7 +1592,7 @@ public static class WebApp
 
             var state               = qsoController.State;
             var partner             = qsoController.Partner;
-            var autoAnswerEnabled   = store.Current.Tx?.AutoAnswer ?? false;
+            var autoAnswerEnabled   = TxArmed(store);
             var role                = qsoController.Role.ToString().ToLowerInvariant();
             var callerPartnerSelect = store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First";
             var keying              = qsoController.Keying;
@@ -1603,8 +1611,8 @@ public static class WebApp
             if (qsoController is null)
                 return Results.Problem("TX controller not available.", statusCode: 503);
 
-            if (qsoController.State != QsoState.Idle)
-                return Results.Conflict();
+            if (qsoController.State != QsoState.Idle || houndMode?.IsHoundMode == true)
+                return Results.Conflict();   // FR-154: in Hound mode a Fox is picked through engage-decode
 
             AnswerCqRequest? req;
             try
@@ -1735,6 +1743,31 @@ public static class WebApp
                     out var cycleStart))
             {
                 return Results.BadRequest("cycleStartUtc is not a valid ISO 8601 date-time.");
+            }
+
+            // ── Hound mode (FR-155): the picked row names the Fox ──────────────────
+            if (houndMode?.IsHoundMode == true)
+            {
+                var pick = await houndMode.EngageFoxAsync(req.Message, cycleStart, req.Confirm, ct).ConfigureAwait(false);
+                if (pick.RequiresConfirmation)
+                    return Results.Json(
+                        new EngagementRejectedResponse(pick.Reason ?? "Rejected."),
+                        AppJsonContext.Default.EngagementRejectedResponse,
+                        statusCode: StatusCodes.Status409Conflict);
+                if (!pick.Accepted)
+                    return Results.Json(
+                        new HoundRefusedResponse(pick.Reason ?? "refused"),
+                        AppJsonContext.Default.HoundRefusedResponse,
+                        statusCode: StatusCodes.Status409Conflict);
+
+                return TypedResults.Ok(new TxStatusResponse(
+                    qsoController.State.ToString(),
+                    qsoController.Partner,
+                    AutoAnswerEnabled:   TxArmed(store),
+                    Role:                qsoController.Role.ToString().ToLowerInvariant(),
+                    CallerPartnerSelect: store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First",
+                    Keying:              qsoController.Keying,
+                    LastTxMessage:       qsoController.LastTxMessage));
             }
 
             // ── Abort-if-not-Idle helper ───────────────────────────────────────────
@@ -1929,7 +1962,7 @@ public static class WebApp
             var partner_out         = qsoController.Partner;
             var role                = qsoController.Role.ToString().ToLowerInvariant();
             var callerPartnerSelect = store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First";
-            var autoAnswer          = store.Current.Tx?.AutoAnswer ?? false;
+            var autoAnswer          = TxArmed(store);
             var keying               = qsoController.Keying;
             var lastTxMessage        = qsoController.LastTxMessage;
 
@@ -1951,8 +1984,8 @@ public static class WebApp
             if (qsoController is null)
                 return Results.Problem("TX controller not available.", statusCode: 503);
 
-            // 409 if any QSO is already in progress.
-            if (qsoController.State != QsoState.Idle)
+            // 409 if any QSO is already in progress, or in Hound mode (FR-154).
+            if (qsoController.State != QsoState.Idle || houndMode?.IsHoundMode == true)
                 return Results.Conflict();
 
             if (qsoRoleSwitcher is not null)
@@ -1977,6 +2010,42 @@ public static class WebApp
             return TypedResults.Ok(new TxStatusResponse(
                 newState.ToString(), newPartner, AutoAnswerEnabled: true, Role: "caller",
                 CallerPartnerSelect: callerPartnerSelect, Keying: keying, LastTxMessage: lastTxMessage));
+        });
+
+        // ── POST /api/v1/tx/hound-mode (FR-154) ───────────────────────────────
+
+        app.MapPost("/api/v1/tx/hound-mode", async (
+            HttpRequest       request,
+            IConfigStore      store,
+            CancellationToken ct) =>
+        {
+            if (houndMode is null || qsoController is null)
+                return Results.Problem("Hound mode is not available.", statusCode: 503);
+
+            HoundModeRequest? body;
+            try
+            {
+                body = await request.ReadFromJsonAsync(AppJsonContext.Default.HoundModeRequest, ct);
+            }
+            catch (JsonException)
+            {
+                return Results.BadRequest("Malformed JSON.");
+            }
+
+            if (body?.Enabled is not { } enabled)
+                return Results.BadRequest("enabled must be true or false.");
+
+            if (!await houndMode.SetHoundModeAsync(enabled, ct).ConfigureAwait(false))
+                return Results.Problem("The running transmission did not stop in time; please retry.", statusCode: 503);
+
+            return TypedResults.Ok(new TxStatusResponse(
+                qsoController.State.ToString(),
+                qsoController.Partner,
+                AutoAnswerEnabled:   TxArmed(store),
+                Role:                qsoController.Role.ToString().ToLowerInvariant(),
+                CallerPartnerSelect: store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First",
+                Keying:              qsoController.Keying,
+                LastTxMessage:       qsoController.LastTxMessage));
         });
 
         // ── POST /api/v1/tx/caller-partner-select (FR-PILEUP-001) ────────────
@@ -2015,7 +2084,7 @@ public static class WebApp
             var lastTxMessage = qsoController?.LastTxMessage;
             return TypedResults.Ok(new TxStatusResponse(
                 state.ToString(), partner,
-                AutoAnswerEnabled: store.Current.Tx?.AutoAnswer ?? false,
+                AutoAnswerEnabled: TxArmed(store),
                 Role: role,
                 CallerPartnerSelect: body.Mode,
                 Keying: keying,

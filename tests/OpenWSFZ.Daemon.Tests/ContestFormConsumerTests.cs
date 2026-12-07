@@ -32,6 +32,12 @@ public sealed class ContestFormConsumerTests
         $"TU; Q1ABC {MyCall} 579 0123",
         $"{MyCall} Q2XYZ 579 0123",
         "TU; <...> Q2XYZ R 579 0123",
+        // #343: a state/province in place of the serial, MyCall absent and present
+        "Q1ABC Q2XYZ 579 CA",
+        "TU; Q1ABC Q2XYZ R 579 NWT",
+        $"{MyCall} Q2XYZ 579 MA",
+        $"{MyCall} Q2XYZ R 599 PEI",
+        $"TU; Q1ABC {MyCall} 599 DC",
     };
 
     [Theory(DisplayName = "FR-150: T5 QsoAnswererService.TryParseCq and TryParseMessage (the 3 / 2-token form) take neither form, without throwing")]

@@ -1496,8 +1496,8 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             return ok ? ContestFormVerdict.Accept : ContestFormVerdict.Reject;
         }
 
-        // Type 3: "[TU; ]K1ABC W9XYZ [R ]579 0123"
-        if (t.Length is >= RttyMinTokens and <= RttyMaxTokens && IsRttyReport(t[^2]) && IsRttySerial(t[^1]))
+        // Type 3: "[TU; ]K1ABC W9XYZ [R ]579 0123" (or a state/province in place of the serial: "... 579 MA")
+        if (t.Length is >= RttyMinTokens and <= RttyMaxTokens && IsRttyReport(t[^2]) && (IsRttySerial(t[^1]) || RttyMultipliers.Contains(t[^1])))
         {
             int  first   = t[0].Equals(RttyTuToken, StringComparison.Ordinal) ? 1 : 0;
             int  between = t.Length - first - 4;          // 0, or 1 for the "R" before the report
@@ -1538,6 +1538,21 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <summary>Type 3's RST: 529 to 599 (r3 = 2..9 as the middle digit).</summary>
     private static bool IsRttyReport(string token) =>
         token.Length == 3 && token[0] == '5' && token[1] is >= '2' and <= '9' && token[2] == '9';
+
+    /// <summary>
+    /// #343 (FR-147): type 3's state/province multipliers (s13 8001-8065), the same set as <c>rtty_multipliers</c> in
+    /// <c>native/ft8_lib_vendor/ft8/message.c</c>, which records the source (public domain).
+    /// </summary>
+    private static readonly HashSet<string> RttyMultipliers = new(StringComparer.Ordinal)
+    {
+        "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA",
+        "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD",
+        "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ",
+        "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC",
+        "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY",
+        "NB", "NS", "QC", "ON", "MB", "SK", "AB", "BC", "NWT", "NF",
+        "LB", "NU", "YT", "PEI", "DC",
+    };
 
     /// <summary>Type 3's serial: four digits (s13 0-7999).</summary>
     private static bool IsRttySerial(string token)

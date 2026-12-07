@@ -100,10 +100,13 @@ export function waterfallSheetActions(hz, rxHz, txHz, holdTxFreq) {
  * The actions a decode row has on desktop today, for its sheet: Answer (the engage-decode of a
  * double-click) for a CQ row or a row addressed to the operator, Select (select-responder) for a
  * responder row. A row with none gets no sheet (an empty list).
+ * In Hound mode (FR-155) any decode may name the Fox, so every row offers the engage.
  * @param {{cq: boolean, partner: boolean, responder: boolean}} rowClass
+ * @param {boolean} [houndMode]
  * @returns {Array<{id: 'answer'|'select', label: string}>}
  */
-export function rowSheetActions(rowClass) {
+export function rowSheetActions(rowClass, houndMode = false) {
+  if (houndMode) return [{ id: 'answer', label: 'Call this Fox' }];
   const actions = [];
   if (rowClass.cq || rowClass.partner || rowClass.responder) actions.push({ id: 'answer', label: 'Answer' });
   if (rowClass.responder) actions.push({ id: 'select', label: 'Select' });

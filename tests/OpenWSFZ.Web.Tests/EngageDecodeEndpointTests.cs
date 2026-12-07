@@ -24,6 +24,7 @@ internal sealed class TrackingMockQsoController : IQsoController
     public QsoState State   { get; set; } = QsoState.Idle;
     public string?  Partner { get; set; }
     public QsoRole  Role    { get; set; } = QsoRole.Answerer;
+    public bool     SessionArmed { get; set; }
 
     /// <summary>
     /// Set to (Partner, FrequencyHz, Point, RawPayload, Snr) on each <see cref="EngageAtAsync"/>
