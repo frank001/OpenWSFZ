@@ -9,6 +9,18 @@ Reviewed-commit: a924f8dfe794a445378217f87600c8e0f7ed7549
 
 Verdict: CHANGES REQUIRED (one item, in Hound mode). #343 and #345 are accepted.
 
+## Addendum: R1 closed
+
+Reviewed-commit: 0ef07dac1ce68a1d15b4c59fed5d2f681bbd6166
+Reviewed-commit: 96140d692904cfd301a29ab9b3f83da799ae962c
+
+Verdict: APPROVED.
+
+The engagement no longer saves `tx.autoAnswer`; `SessionArmed` (default `false`, so the other roles are unchanged) feeds
+every TX status response, the Hound's events and the external-reporting `TxEnabled`. `Start` is now synchronous and takes
+the abort count from after the router's own abort, which also narrows the window in which an operator abort could be
+lost. The test asserts that no save carries `true`. Developer's suite: 2,983 passed, 0 failed, 3 skipped.
+
 ## Required
 
 **R1. A Hound engagement leaves `tx.autoAnswer = true` on disk while it runs.** `QsoHoundService.Start` saves it
