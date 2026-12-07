@@ -5,8 +5,9 @@ In the scenarios, our call is `Q1OFZ` and the Fox is `Q3FOX`.
 ### Requirement: FR-154 Hound mode is an explicit switch, off by default
 
 The application SHALL offer a Hound mode switch that is off at every daemon start. While it is on, no CQ SHALL be answered
-automatically, calling CQ SHALL be refused, and the interface SHALL show that Hound mode is active. Switching it off SHALL abort a
-running Hound engagement. While it is off, behaviour SHALL be unchanged, including FR-150's display-only rule.
+automatically, calling CQ SHALL be refused, and the interface SHALL show that Hound mode is active with the text
+"keep ALC at zero; transmit audio is low in the passband". Switching it off SHALL abort a running Hound engagement and return
+control to the configured role. While it is off, behaviour SHALL be unchanged, including FR-150's display-only rule.
 
 #### Scenario: Off
 
@@ -23,7 +24,8 @@ running Hound engagement. While it is off, behaviour SHALL be unchanged, includi
 The operator SHALL be able to start an engagement from a decode of the Fox: its CQ, a standard message it sends, or a 0.1 message
 whose third field names it. The Hound SHALL send `<Fox base call> <our call> <grid>` in the opposite period to the Fox, at the
 operator's transmit offset. The engagement SHALL be refused, with the reason shown, when that offset is below 1000 Hz or when our own
-call is not a standard call. Calling SHALL repeat each own period and SHALL stop after 8 transmissions without an answer.
+call is not a standard call. Calling SHALL repeat each own period and SHALL stop after 8 transmissions without an answer; the Fox's period after the eighth is
+still heard before the engagement ends.
 
 #### Scenario: Fox works others
 
@@ -44,9 +46,12 @@ call is not a standard call. Calling SHALL repeat each own period and SHALL stop
 
 A report to us SHALL be recognised both as `Q1OFZ Q3FOX -12` and as the second half of `Q9ABC RR73; Q1OFZ <Q3FOX> -12`. The third
 field of a 0.1 message SHALL match when it is the chosen Fox or `<...>`, and SHALL NOT match another call. The Hound SHALL answer
-`Q3FOX Q1OFZ R±NN` at the audio frequency of the message that carried the report, ignoring the hold-transmit-frequency setting, and
-SHALL NOT overwrite the operator's saved calling offset. A repeat SHALL move 300 Hz (up below 600 Hz, otherwise down). At most 3
-reports SHALL be sent; then the engagement ends without a log entry. A report SHALL NOT be answered when no engagement is running.
+`Q3FOX Q1OFZ R±NN`, where `±NN` is our measured SNR of the decode that carried the Fox's report, formatted and clamped by the existing
+report code. The first transmission SHALL be at the audio frequency of that decode, ignoring the hold-transmit-frequency setting, and
+SHALL NOT overwrite the operator's saved calling offset. After the first, the report SHALL be sent again in each own period until an
+`RR73` completes the QSO (FR-157) or 3 have been sent. A repeat SHALL move 300 Hz from the Fox's frequency (up below 600 Hz,
+otherwise down). A fresh report from the Fox SHALL NOT reset the count. The Fox's period after the third is still heard; without an
+`RR73` the engagement then ends with no log entry. A report SHALL NOT be answered when no engagement is running.
 
 #### Scenario: Report in the combined message
 
@@ -73,6 +78,16 @@ reports and the audio frequency of our report; the engagement ends and nothing i
 
 - **WHEN** the report has been sent and `Q1OFZ RR73; Q9ABC <...> -09` is decoded in the Fox's period
 - **THEN** one ADIF record is written and nothing is transmitted
+
+#### Scenario: A combined message that reports to us again
+
+- **WHEN** our report is pending and `Q9ABC RR73; Q1OFZ <Q3FOX> -12` is decoded
+- **THEN** it is a new report to us, not a completion: nothing is logged and the count of sent reports is not reset
+
+#### Scenario: Sign-off outside the Fox's period
+
+- **WHEN** `Q1OFZ RR73; Q9ABC <Q3FOX> -09` is decoded in our own period
+- **THEN** it is ignored
 
 #### Scenario: Sign-off before our report
 

@@ -18,8 +18,9 @@ the last call. We do not copy that. A report from the Fox is answered only while
 **D3. Operator presence.** Calling stops after 8 transmissions (2 minutes) without an answer; the operator clicks again. The guide
 (step 11) requires re-enabling at least every two minutes. `tx.RetryCount = 0` ("unlimited") does not apply in Hound mode.
 
-**D4. Limits after the report.** At most 3 `R+rpt` transmissions, matching the Fox's own "3 strikes" limit (guide, Fox step 19).
-Repeats move 300 Hz: up if the Fox called below 600 Hz, otherwise down.
+**D4. Limits after the report.** `R+rpt` is repeated in each own period until `RR73` arrives, at most 3 times in all (guide, Hound
+step 14: the Hound repeats Tx 3 when it fails to copy `RR73`; Fox step 19: "3 strikes"). A fresh Fox report does not reset the
+count. Repeats move 300 Hz: up if the Fox called below 600 Hz, otherwise down (guide, p. 1).
 
 **D5. No split operation.** The guide asks for CAT split so the transmit audio stays at 1500 to 2000 Hz. OpenWSFZ has no split, so
 `R+rpt` goes out at 300 to 900 Hz audio, whose harmonics fall inside the transmit filter. The guide's FAQ 5 allows working without
@@ -39,9 +40,14 @@ call in its hash field (guide, p. 2). The engagement keeps both. ADIF records th
   It resolves itself once the Fox's CQ is heard.
 - No on-air test is possible without a DXpedition and the Product Owner at the radio. Verification is by unit tests with a scripted Fox.
 
-## Questions for the Architect
+## Architect's ruling (2026-12-07, `f623a960`, `qa/rr-study/2026-12-07-1542-architect-to-qa-ruling-hound-mode-review.md`)
 
-1. D1: rule-based acceptance (proposed) or the shim's preferred call?
-2. D3, D4, D6: any objection?
-3. Should the Hound logic sit in the answerer service (2,306 lines already) or in its own service behind the router?
-   QA leans to its own service: the states, limits and parsing differ, and Hound-off then stays untouched by construction.
+Accepted with five edits, now made. D1 as drafted, no shim change. **D8:** a separate `QsoHoundService`, a third role in
+`QsoControllerRouter`, with three conditions:
+
+1. One transmit path: the same `IPttController`, `PttWatchdog`, transmit interlocks, `ITxEventBus` and `IAdifLogWriter` as the other
+   roles, never a copy. FR-158 depends on it.
+2. Splitting a 0.1 message and matching its third field live in `QsoMessageParsing`, reusing `IsUnresolvedHashMarker` and
+   `DestMatchesOwnCallsign`.
+3. The router owns the switch: while Hound mode is on, events go to the Hound service only, `SwitchToCallerAsync` and automatic
+   answers are refused, and switching off aborts the engagement and returns control to the configured role.

@@ -21,9 +21,11 @@ today (FR-150), and the answerer would abort on the Fox's first call to someone 
 
 ## Impact
 
-Managed code and web UI only: the QSO answerer, its router, the TX settings and the decode panel. No native change, no shim version
+Managed code and web UI only: a new Hound QSO service, the QSO router, shared message parsing, the TX controls and the decode panel. No native change, no shim version
 change. With Hound mode off, behaviour is unchanged.
 
 ## Out of scope
 
 Running as the Fox; SuperFox; a compound own callsign (`DE` form); rig split operation; automatic choice of a Fox.
+
+A Hound does not see a Fox that uses SuperFox, a different waveform (WSJT-X 2.7 and later). The user documentation SHALL say so.
