@@ -99,6 +99,11 @@ reports and the frequency the other QSO roles record (the dial frequency); the e
 Abort, switching Hound mode off, the transmit watchdog and the existing transmit interlocks SHALL end a Hound engagement exactly as
 they end any other QSO. After completion or abort, "Resend last" SHALL NOT transmit a Hound message.
 
+#### Scenario: Daemon stops during an engagement
+
+- **WHEN** the daemon stops while an engagement is running and starts again
+- **THEN** nothing is answered or transmitted until the operator acts: the engagement never saved the auto-answer setting
+
 #### Scenario: Abort
 
 - **WHEN** the operator aborts while the report is pending
