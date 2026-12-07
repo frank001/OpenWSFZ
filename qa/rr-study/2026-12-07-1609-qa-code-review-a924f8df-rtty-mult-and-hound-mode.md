@@ -21,6 +21,17 @@ every TX status response, the Hound's events and the external-reporting `TxEnabl
 the abort count from after the router's own abort, which also narrows the window in which an operator abort could be
 lost. The test asserts that no save carries `true`. Developer's suite: 2,983 passed, 0 failed, 3 skipped.
 
+## Gate and browser look (2026-12-07)
+
+- `pre_merge_check` on a clean checkout of `945f002f`: **PASS WITH WARNINGS**, no gate failed. Windows and WSL Debian suites
+  passed. The two warnings are this machine's known gaps: the macOS library cannot be rebuilt here, and no AOT toolchain.
+- Isolated test daemon (own config, port 8199, no audio device, no CAT), desktop and phone layouts: the switch, the ALC
+  text, Call CQ disabled, and a refused pick with its reason (offset 700 Hz) behave as specified. Decode rows were fed to
+  the page by the test script. **No engagement was started, so the calling and reporting display was not seen.**
+- Nit, no change asked: the phone layout's text says "Double-click"; there the gesture is tap, then "Call this Fox".
+- Seen in passing, older than this sprint: `GET /api/v1/status` reports the default audio offsets (1500 Hz), not the
+  saved ones. The page takes them from the WebSocket, which is correct.
+
 ## Required
 
 **R1. A Hound engagement leaves `tx.autoAnswer = true` on disk while it runs.** `QsoHoundService.Start` saves it
