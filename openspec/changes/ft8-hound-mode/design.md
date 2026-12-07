@@ -15,7 +15,7 @@ This replaces the phase 2 idea of verifying the hash itself (amendment 1, 2026-1
 **D2. Never transmit without a live engagement.** The guide (step 12) says WSJT-X sends `R+rpt` even with Enable Tx off, long after
 the last call. We do not copy that. A report from the Fox is answered only while the engagement is running.
 
-**D3. Operator presence.** Calling stops after 8 transmissions (2 minutes) without an answer; the operator clicks again. The guide
+**D3. Operator presence.** Calling stops after 4 transmissions (one every 30 s, so 2 minutes) without an answer; the operator clicks again. The guide
 (step 11) requires re-enabling at least every two minutes. `tx.RetryCount = 0` ("unlimited") does not apply in Hound mode.
 
 **D4. Limits after the report.** `R+rpt` is repeated in each own period until `RR73` arrives, at most 3 times in all (guide, Hound
