@@ -358,10 +358,12 @@ export async function postTxEngageDecode(message, frequencyHz, cycleStartUtc, co
   /** @type {any} */ (err).status = res.status;
   if (res.status === 409) {
     // engagement-target-validation: body is { reason, requiresConfirmation }.
+    // Hound mode (FR-155): body is { houndRefusal } and cannot be overridden.
     try {
       const body = await res.json();
       /** @type {any} */ (err).reason               = body?.reason ?? null;
-      /** @type {any} */ (err).requiresConfirmation  = body?.requiresConfirmation ?? true;
+      /** @type {any} */ (err).houndRefusal          = body?.houndRefusal ?? null;
+      /** @type {any} */ (err).requiresConfirmation  = body?.houndRefusal ? false : (body?.requiresConfirmation ?? true);
     } catch { /* malformed/empty body — leave reason unset */ }
   }
   if (!res.ok) throw err;
@@ -431,6 +433,31 @@ export async function postTxSelectResponder(callsign, frequencyHz, responseCycle
     /** @type {any} */ (err).status = res.status;
     throw err;
   }
+  return res.json();
+}
+
+/**
+ * POST /api/v1/tx/hound-mode (FR-154)
+ * Switches Hound mode and returns the updated TX status (role "hound" while on).
+ *
+ * @param {boolean} enabled
+ * @returns {Promise<{state: string, partner: string|null, autoAnswerEnabled: boolean, role: string, keying: boolean, lastTxMessage?: string|null}>}
+ */
+export async function postTxHoundMode(enabled) {
+  const key = getApiKey();
+  const res = await fetch('/api/v1/tx/hound-mode', {
+    method:  'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(key ? { 'X-Api-Key': key } : {}),
+    },
+    body: JSON.stringify({ enabled }),
+  });
+  if (res.status === 401) {
+    redirectToLogin();
+    return new Promise(() => {});
+  }
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText} — /api/v1/tx/hound-mode`);
   return res.json();
 }
 

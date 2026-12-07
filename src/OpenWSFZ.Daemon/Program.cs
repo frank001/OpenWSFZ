@@ -349,6 +349,7 @@ var allTxtWriter = new AllTxtWriter(configStore, loggerFactory.CreateLogger<AllT
 // (see LateBatch.CreateQsoQueue). DropOldest and the single writer are unchanged.
 var qsoAnswererChannel = LateBatch.CreateQsoQueue(() => true);
 var qsoCallerChannel   = LateBatch.CreateQsoQueue(() => true);
+var qsoHoundChannel    = LateBatch.CreateQsoQueue(() => true);
 
 // Channel 3d (psk-reporter-upload, #262): decode pump → PskReporterService. ALL the batches of a cycle must reach it, so it gets the
 // sizing rule of the QSO queues (16 with the coherent fallback on, 8 off, DropOldest) and NOT the capacity-2 channel above, which
@@ -843,6 +844,22 @@ var app = WebApp.Create(
             return svc;
         });
 
+        // Hound mode (FR-154 to FR-158): a third role behind the router, on the same PTT controller, event bus and ADIF writer.
+        // It does nothing until the operator switches Hound mode on and picks a Fox.
+        services.AddSingleton<QsoHoundService>(sp => {
+            var svc = new QsoHoundService(
+                qsoHoundChannel.Reader,
+                sp.GetRequiredService<IConfigStore>(),
+                sp.GetRequiredService<IPttController>(),
+                sp.GetRequiredService<ITxEventBus>(),
+                sp.GetRequiredService<IAdifLogWriter>(),
+                sp.GetRequiredService<ILogger<QsoHoundService>>(),
+                sp.GetService<ICatState>(),
+                sp.GetService<IEngagementTargetValidator>());
+            svc.Register = sp.GetRequiredService<RecentQsoRegister>();
+            return svc;
+        });
+
         // Router is registered as:
         //   QsoControllerRouter — resolved by its own DI factory (the root singleton)
         //   IQsoController      — all existing consumers (WebApp status/enable/abort/etc.)
@@ -850,6 +867,8 @@ var app = WebApp.Create(
         services.AddSingleton<QsoControllerRouter>();
         services.AddSingleton<IQsoController>(sp => sp.GetRequiredService<QsoControllerRouter>());
         services.AddSingleton<IQsoRoleSwitcher>(sp => sp.GetRequiredService<QsoControllerRouter>());
+        //   IHoundModeController — the Hound switch and the Fox pick in WebApp
+        services.AddSingleton<IHoundModeController>(sp => sp.GetRequiredService<QsoControllerRouter>());
         // IExternalReplyTarget (gridtracker-udp-reporting): the inbound Reply handler in
         // ExternalReportingService resolves this to route by whichever role is active.
         services.AddSingleton<IExternalReplyTarget>(sp => sp.GetRequiredService<QsoControllerRouter>());
@@ -863,6 +882,7 @@ var app = WebApp.Create(
         // Both services run as HostedServices; the inactive one discards batches cheaply.
         services.AddHostedService(sp => sp.GetRequiredService<QsoAnswererService>());
         services.AddHostedService(sp => sp.GetRequiredService<QsoCallerService>());
+        services.AddHostedService(sp => sp.GetRequiredService<QsoHoundService>());
     });
 
 // ── Lifecycle hooks ──────────────────────────────────────────────────────────
@@ -950,6 +970,7 @@ app.Lifetime.ApplicationStarted.Register(() =>
         Logger:                   startupLogger)
     {
         PskReporterChannel = pskReporterChannel.Writer,
+        HoundChannel       = qsoHoundChannel.Writer,
         // FR-131: the partial pass shares the pump's sinks and its decode gate.
         Partial = new PartialPassDependencies(
             Decode:     (pcm, captured, cycleStart, band, budgetMs, ct) => ft8Decoder.DecodePartialAsync(pcm, captured, cycleStart, band, budgetMs, ct),

@@ -5,8 +5,8 @@ using OpenWSFZ.Web;
 namespace OpenWSFZ.Daemon;
 
 /// <summary>
-/// Runtime role switcher that wraps both <see cref="QsoAnswererService"/> and
-/// <see cref="QsoCallerService"/> and delegates <see cref="IQsoController"/> calls
+/// Runtime role switcher that wraps <see cref="QsoAnswererService"/>,
+/// <see cref="QsoCallerService"/> and <see cref="QsoHoundService"/> and delegates <see cref="IQsoController"/> calls
 /// to whichever service is currently active.
 ///
 /// <para>
@@ -23,12 +23,18 @@ namespace OpenWSFZ.Daemon;
 /// </para>
 ///
 /// <para>
+/// Owns the Hound mode switch (FR-154): off at every start, never persisted. While it is on, every
+/// <see cref="IQsoController"/> call goes to the Hound, and calling CQ, answering, resending and external
+/// replies are refused. Switching it off ends the engagement and returns to the configured role.
+/// </para>
+///
+/// <para>
 /// Registered in DI as both <see cref="IQsoController"/> and <see cref="QsoControllerRouter"/>
 /// so that WebApp route handlers can resolve the concrete type when they need
 /// <see cref="SwitchToCallerAsync"/>.
 /// </para>
 /// </summary>
-public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExternalReplyTarget
+public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExternalReplyTarget, IHoundModeController
 {
     private readonly QsoAnswererService           _answerer;
     private readonly QsoCallerService             _caller;
@@ -37,6 +43,12 @@ public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExt
     private readonly IConfigStore                 _configStore;
     private readonly ITxEventBus                  _txEventBus;
     private readonly ILogger<QsoControllerRouter> _logger;
+    private readonly QsoHoundService?             _hound;
+    private volatile bool                         _houndMode;
+    private readonly SemaphoreSlim                _houndGate = new(1, 1);
+
+    /// <summary>How long the switch waits for a transmission to stop after an abort.</summary>
+    private static readonly TimeSpan StopDeadline = TimeSpan.FromSeconds(2);
 
     /// <summary>
     /// Initialises the router, determines the configured role from <paramref name="configStore"/>,
@@ -48,8 +60,10 @@ public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExt
         QsoCallerService             caller,
         IConfigStore                 configStore,
         ITxEventBus                  txEventBus,
-        ILogger<QsoControllerRouter> logger)
+        ILogger<QsoControllerRouter> logger,
+        QsoHoundService?             hound = null)
     {
+        _hound       = hound;
         _answerer    = answerer;
         _caller      = caller;
         _configStore = configStore;
@@ -76,7 +90,12 @@ public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExt
     // ── IQsoController delegation ─────────────────────────────────────────────
 
     private IQsoController ActiveController =>
-        _activeRole == QsoRole.Caller ? _caller : _answerer;
+        _activeRole switch
+        {
+            QsoRole.Hound  => _hound!,
+            QsoRole.Caller => _caller,
+            _              => _answerer,
+        };
 
     /// <inheritdoc/>
     /// <remarks>
@@ -107,10 +126,13 @@ public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExt
     /// Resend last (#314): to the active service while a QSO is in a Wait* state; after a completion (the
     /// active service Idle) to the answerer, which owns the register's completions.
     /// </summary>
+    /// <remarks>Refused in Hound mode: a Hound message is never sent again by hand (FR-158).</remarks>
     public Task<QsoResendResult> ResendLastAsync(CancellationToken ct = default)
-        => ActiveController.State == QsoState.Idle
-            ? _answerer.ResendLastAsync(ct)
-            : ActiveController.ResendLastAsync(ct);
+        => _houndMode
+            ? Task.FromResult(new QsoResendResult(false, "nothing-to-resend"))
+            : ActiveController.State == QsoState.Idle
+                ? _answerer.ResendLastAsync(ct)
+                : ActiveController.ResendLastAsync(ct);
 
     public DateTimeOffset? ResendArmedUtc => _answerer.ResendArmedUtc ?? _caller.ResendArmedUtc;
 
@@ -145,6 +167,9 @@ public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExt
         int snr,
         CancellationToken ct)
     {
+        if (_houndMode)
+            return Task.CompletedTask;
+
         // Switch to answerer if currently active as caller.
         if (_activeRole != QsoRole.Answerer)
         {
@@ -168,9 +193,115 @@ public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExt
     /// <see cref="QsoCallerService.TryEngageExternalResponder"/>.
     /// </remarks>
     public Task<bool> TryEngageAsync(string callsign, CancellationToken ct = default)
-        => _activeRole == QsoRole.Caller
+    {
+        // FR-154: in Hound mode only the operator picks a station.
+        if (_houndMode)
+        {
+            _logger.LogInformation("QsoControllerRouter: ignoring an external reply while Hound mode is on.");
+            return Task.FromResult(false);
+        }
+
+        return _activeRole == QsoRole.Caller
             ? _caller.TryEngageExternalResponder(callsign, ct)
             : _answerer.TryEngageExternal(callsign, ct);
+    }
+
+    // ── IHoundModeController (FR-154, FR-155) ─────────────────────────────────
+
+    /// <inheritdoc/>
+    public bool IsHoundMode => _houndMode;
+
+    /// <inheritdoc/>
+    public async Task<bool> SetHoundModeAsync(bool enabled, CancellationToken ct = default)
+    {
+        if (_hound is null) return false;
+
+        await _houndGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (enabled == _houndMode) return true;
+
+            if (enabled)
+            {
+                // Set first: from here on nothing new is started through the router, and the other roles stay inactive.
+                _houndMode         = true;
+                _answerer.IsActive = false;
+                _caller.IsActive   = false;
+                await _answerer.AbortAsync(ct).ConfigureAwait(false);
+                await _caller.AbortAsync(ct).ConfigureAwait(false);
+                if (!await WaitForIdleAsync(() => _answerer.State == QsoState.Idle && _caller.State == QsoState.Idle, ct)
+                        .ConfigureAwait(false))
+                {
+                    _houndMode         = false;
+                    _answerer.IsActive = _activeRole == QsoRole.Answerer;
+                    _caller.IsActive   = _activeRole == QsoRole.Caller;
+                    return false;
+                }
+                _activeRole = QsoRole.Hound;
+            }
+            else
+            {
+                await _hound.AbortAsync(ct).ConfigureAwait(false);
+                if (!await WaitForIdleAsync(() => _hound.State == QsoState.Idle, ct).ConfigureAwait(false))
+                    return false;
+                _activeRole        = _configuredRole;
+                _houndMode         = false;
+                _answerer.IsActive = _configuredRole == QsoRole.Answerer;
+                _caller.IsActive   = _configuredRole == QsoRole.Caller;
+            }
+
+            // Either way the switch leaves TX disarmed: nothing starts until the operator acts.
+            var tx = _configStore.Current.Tx ?? new TxConfig();
+            await _configStore.SaveAsync(_configStore.Current with { Tx = tx with { AutoAnswer = false } }, ct)
+                .ConfigureAwait(false);
+
+            _logger.LogInformation("QsoControllerRouter: Hound mode {State}.", enabled ? "on" : "off");
+            PublishIdle(autoAnswerEnabled: false);
+            return true;
+        }
+        finally
+        {
+            _houndGate.Release();
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task<HoundEngageResult> EngageFoxAsync(
+        string message, DateTimeOffset cycleStart, bool confirmed, CancellationToken ct = default)
+    {
+        await _houndGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_hound is null || !_houndMode)
+                return new HoundEngageResult(false, "hound-mode-off");
+
+            // Checked before any abort: a refused pick leaves a running engagement alone.
+            var result = _hound.Prepare(message, cycleStart, confirmed, out var engagement);
+            if (!result.Accepted) return result;
+
+            await _hound.AbortAsync(ct).ConfigureAwait(false);
+            if (!await WaitForIdleAsync(() => _hound.State == QsoState.Idle, ct).ConfigureAwait(false)
+                || !await _hound.Start(engagement!, ct).ConfigureAwait(false))
+                return new HoundEngageResult(false, "busy");
+
+            return result;
+        }
+        finally
+        {
+            _houndGate.Release();
+        }
+    }
+
+    private static async Task<bool> WaitForIdleAsync(Func<bool> idle, CancellationToken ct)
+    {
+        var deadline = DateTimeOffset.UtcNow + StopDeadline;
+        while (!idle())
+        {
+            if (DateTimeOffset.UtcNow >= deadline) return false;
+            await Task.Delay(10, ct).ConfigureAwait(false);
+        }
+        return true;
+    }
 
     // ── Router-specific ───────────────────────────────────────────────────────
 
@@ -184,9 +315,16 @@ public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExt
     ///         <c>HandleIdleAsync</c> fires on the next FT8 cycle.</item>
     /// </list>
     /// If the active role is already Caller, only step 3 is performed (idempotent).
+    /// Refused (nothing happens) while Hound mode is on (FR-154).
     /// </summary>
     public async Task SwitchToCallerAsync(CancellationToken ct = default)
     {
+        if (_houndMode)
+        {
+            _logger.LogInformation("QsoControllerRouter: Call CQ refused while Hound mode is on.");
+            return;
+        }
+
         if (_activeRole == QsoRole.Answerer)
         {
             // Abort the answerer if a QSO is in progress.
@@ -221,7 +359,8 @@ public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExt
     /// </summary>
     private void RevertToConfiguredRole()
     {
-        if (_configuredRole == _activeRole)
+        // A caller aborted by the Hound switch must not take the role back from the Hound.
+        if (_houndMode || _configuredRole == _activeRole)
             return; // already at configured role — nothing to do
 
         _logger.LogInformation(
@@ -239,13 +378,15 @@ public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExt
 
         // Broadcast a synthetic txState so the frontend knows the role reverted.
         // autoAnswerEnabled: SafeAbortToIdleAsync already saved false; read current state.
-        var autoAnswerEnabled = _configStore.Current.Tx?.AutoAnswer ?? false;
-        _txEventBus.Publish(
+        PublishIdle(_configStore.Current.Tx?.AutoAnswer ?? false);
+    }
+
+    private void PublishIdle(bool autoAnswerEnabled)
+        => _txEventBus.Publish(
             state:             "Idle",
             role:              _activeRole.ToString().ToLowerInvariant(),
             partner:           null,
             autoAnswerEnabled: autoAnswerEnabled,
             abortReason:       null,
-            keying:            false); // the caller session just ended — never mid-keying here
-    }
+            keying:            false); // no session is running here — never mid-keying
 }

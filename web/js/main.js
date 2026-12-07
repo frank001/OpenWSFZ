@@ -9,7 +9,7 @@
 import { connect }                                                          from './ws.js';
 import { getConfig, getFrequencies, postTune, postAudioOffset,
          getTxStatus, postTxEnable, postTxDisable, postTxAbort,
-         postTxSelectResponder, postTxCallCq, postTxStopCq,
+         postTxSelectResponder, postTxCallCq, postTxStopCq, postTxHoundMode,
          postTxCallerPartnerSelect, getApiKey, redirectToLogin,
          getPropModes, postLogQso, postLogQsoRaw, postTxResendLast,
          postTxEngageDecode,
@@ -24,6 +24,7 @@ import { PORTRAIT_QUERY, LANDSCAPE_QUERY, phoneLayout, isTouchPointer, isTap, ta
          waterfallToggleAnchor }                                            from './phoneLayout.js';
 import { stateLineText, resendButtonState, shouldAppendPartnerChange,
          resentTranscriptText, duplicateDialogText }                         from './qsoControls.js';
+import { houndRefusalText, houndRowTexts }                                   from './houndMode.js';
 import { WaterfallRenderer }                                                 from './spectrum.js';
 import { readStoredLinesPerRow, writeStoredLinesPerRow, historySpanText }     from './waterfallScale.js';
 import { normaliseLinesPerRow }                                            from './waterfallHistory.js';
@@ -236,7 +237,10 @@ function renderMessageRows(partner, state, autoAnswerEnabled, role, prevState = 
   /** @type {string[]} */
   let activeStates;
 
-  if (effectiveRole === 'caller') {
+  if (effectiveRole === 'hound') {
+    texts = houndRowTexts(p, txCallsign, txGrid);
+    activeStates = ['TxAnswer', 'TxReport', 'Tx73'];   // Tx73 is never entered
+  } else if (effectiveRole === 'caller') {
     texts = [
       `CQ ${txCallsign} ${txGrid}`,    // Tx 1 — CQ      (TxCq)
       `${p} ${txCallsign} +00`,         // Tx 2 — Report  (TxReport)
@@ -382,7 +386,8 @@ function renderTxPanel(state, partner, autoAnswerEnabled, role, keying, lastTxMe
   if (txCallCqBtnEl) {
     const isCallerEngaged = currentTxRole === 'caller' && state !== 'Idle';
 
-    txCallCqBtnEl.disabled    = (currentTxRole !== 'caller') && (state !== 'Idle');
+    // FR-154: calling CQ is refused in Hound mode.
+    txCallCqBtnEl.disabled    = currentTxRole === 'hound' || ((currentTxRole !== 'caller') && (state !== 'Idle'));
     txCallCqBtnEl.textContent = isCallerEngaged ? 'Stop CQ' : 'Call CQ';
 
     if (currentTxRole === 'caller' && autoAnswerEnabled) {
@@ -404,6 +409,13 @@ function renderTxPanel(state, partner, autoAnswerEnabled, role, keying, lastTxMe
   }
 
   updateResendButton();
+
+  // ── Hound mode (FR-154) ──────────────────────────────────────────────
+  const houndActive = currentTxRole === 'hound';
+  if (houndModeEl)   houndModeEl.checked  = houndActive;
+  if (houndNoticeEl) houndNoticeEl.hidden = !houndActive;
+  // Not on every render: a pick refused during an engagement must stay readable.
+  if (!houndActive || (partner != null && partner !== prevPartner)) showHoundRefusal(null);
 
   // ── Pileup-mode toggle (FR-PILEUP-001) ───────────────────────────────
   // currentTxRole has already been updated above (if role was supplied).
@@ -860,7 +872,7 @@ decodesBody.addEventListener('click', (ev) => {
   const tr = /** @type {HTMLElement} */ (ev.target)?.closest?.('tr');
   const r  = /** @type {any} */ (tr)?.__decode;
   if (!tr || !r) return;
-  const actions = rowSheetActions(classifyDecodeRow(r.message, decodeRowContext()));
+  const actions = rowSheetActions(classifyDecodeRow(r.message, decodeRowContext()), currentTxRole === 'hound');
   if (actions.length === 0) return;   // a row with no action gets no sheet
   openTouchSheet({
     title: 'Decode', detail: r.message,
@@ -1040,6 +1052,38 @@ for (const q of [PORTRAIT_QUERY, LANDSCAPE_QUERY]) {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applyPhoneLayout);
 else applyPhoneLayout();
 
+// ── Hound mode (FR-154, FR-155) ──────────────────────────────────────────
+
+const houndModeEl    = /** @type {HTMLInputElement|null} */ (document.getElementById('hound-mode'));
+const houndNoticeEl  = document.getElementById('hound-notice');
+const houndRefusalEl = document.getElementById('hound-refusal');
+
+/** @param {string|null} reason  the daemon's refusal code, or null to clear the line */
+function showHoundRefusal(reason) {
+  if (!houndRefusalEl) return;
+  houndRefusalEl.textContent = reason ? houndRefusalText(reason) : '';
+  houndRefusalEl.hidden      = !reason;
+}
+
+houndModeEl?.addEventListener('change', async () => {
+  houndModeEl.disabled = true;
+  try {
+    const status = await postTxHoundMode(houndModeEl.checked);
+    renderTxPanel(
+      status.state             ?? 'Idle',
+      status.partner           ?? null,
+      status.autoAnswerEnabled ?? false,
+      status.role              ?? currentTxRole,
+      status.keying            ?? false,
+      status.lastTxMessage     ?? null);
+  } catch (err) {
+    console.error('POST /api/v1/tx/hound-mode failed:', err);
+    houndModeEl.checked = currentTxRole === 'hound';
+  } finally {
+    houndModeEl.disabled = false;
+  }
+});
+
 // ── Resend last (issue #314, FR-125) ─────────────────────────────────────
 
 const txResendBtnEl = /** @type {HTMLButtonElement|null} */ (document.getElementById('tx-resend-btn'));
@@ -1055,6 +1099,7 @@ function updateResendButton() {
   const s = resendButtonState({
     autoAnswerEnabled: currentAutoAnswerEnabled, keying: currentKeying, state: currentTxState,
     lastTxMessage: currentLastTxMessage, lastCompletedAtMs, nowMs: Date.now(), armedForMs: resendArmedForMs,
+    role: currentTxRole,
   });
   txResendBtnEl.disabled    = !s.enabled;
   txResendBtnEl.textContent = s.label;
@@ -1256,6 +1301,7 @@ function handleDecodes(results) {
           }
         }
 
+        showHoundRefusal(null);
         renderTxPanel(
           status.state             ?? 'Idle',
           status.partner           ?? null,
@@ -1267,7 +1313,10 @@ function handleDecodes(results) {
       } catch (err) {
         const code = /** @type {any} */ (err)?.status;
 
-        if (code === 422) {
+        if (code === 409 && /** @type {any} */ (err)?.houndRefusal) {
+          showHoundRefusal(/** @type {any} */ (err).houndRefusal);   // FR-155: the reason is shown
+
+        } else if (code === 422) {
           // Message not actionable (73, or not addressed to us) — abort already
           // happened.  Refresh state from the server so the UI reflects Idle.
           console.info('D-CALLER-012: engage-decode not actionable for:', r.message);

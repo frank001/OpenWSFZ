@@ -20,7 +20,7 @@ first, is in [`docs/multi-mode/PLAN.md`](docs/multi-mode/PLAN.md).
 ## Status
 
 > **Pre-release — source only.** No binaries are distributed yet.
-> The current release is **v1.13**. v1.0 marks the project's first milestone:
+> The current release is **v1.14**. v1.0 marks the project's first milestone:
 > the software completes confirmed two-way contacts end-to-end over RF
 > (RX + CAT rig control + TX on-air), and has done so routinely on the
 > author's station since mid-2026. v1.0 scope: FT8 receive and transmit,
@@ -130,6 +130,16 @@ the correction in issue [#215](https://github.com/frank001/OpenWSFZ/issues/215).
   calls via `QsoCallerService`, completing both FT8 TX roles. TX is enabled,
   disabled, and monitored directly from the main page, with button visual
   states distinguishing "armed but idle" from "transmitting now".
+- **Hound mode (working a DXpedition Fox)** — switch it on in the TX panel (it is
+  off after every daemon start), set the TX offset to 1000 Hz or higher, and
+  double-click a decode of the Fox. The station calls the Fox up to 4 times in the
+  opposite period; when the Fox reports, it answers on the Fox's audio frequency
+  (at most 3 times, repeats moved 300 Hz), and logs the QSO when the Fox's `RR73`
+  arrives. No `73` is sent. **Abort TX** or switching Hound mode off stops it.
+  There is no rig split, so the report goes out low in the audio passband: keep
+  ALC at zero. A Fox that uses **SuperFox** (WSJT-X 2.7 and later, a different
+  waveform) is **not** decoded, so a Hound does not see it at all. Running as the
+  Fox is not supported, and your own callsign must be a standard one.
 - **ADIF logging with pre-log dialog** — at the final transmission a WSJT-X-style
   confirmation dialog opens, allowing the operator to enrich the entry (name,
   TX power, comments) or discard an unintended QSO before the record is written.

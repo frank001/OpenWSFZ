@@ -137,6 +137,19 @@
             </label>
           </div>
 
+          <!-- Hound mode (FR-154): work a DXpedition Fox. Off at every daemon start. -->
+          <div id="hound-mode-row" class="tx-pileup-row">
+            <label class="checkbox-label waterfall-hold-label">
+              <input type="checkbox" id="hound-mode">
+              Hound mode (work a DXpedition Fox)
+            </label>
+          </div>
+          <p id="hound-notice" class="tx-notice" hidden>
+            Hound mode is on: keep ALC at zero; transmit audio is low in the passband.
+            Double-click a decode of the Fox to call it.
+          </p>
+          <p id="hound-refusal" class="tx-notice" role="alert" hidden></p>
+
           <!-- Current QSO state / partner display -->
           <div class="tx-state-row">
             <span class="tx-state-label">State</span>

@@ -66,4 +66,60 @@ internal static class QsoMessageParsing
 
         return stripped.Equals(ours, StringComparison.OrdinalIgnoreCase);
     }
+
+    // ── Hound mode (FR-155 to FR-157, #225 phase 3) ──────────────────────────
+
+    /// <summary>The token that marks a DXpedition (type 0.1) message.</summary>
+    private const string DxpeditionRr73Token = "RR73;";
+
+    /// <summary>The two halves of a DXpedition message: <c>A RR73; B &lt;FOX&gt; -12</c>.</summary>
+    /// <param name="Rr73To">The station whose QSO the first half completes.</param>
+    /// <param name="ReportTo">The station the second half reports to.</param>
+    /// <param name="FoxField">The Fox's hash field as shown: <c>&lt;CALL&gt;</c> or <c>&lt;...&gt;</c>.</param>
+    /// <param name="Report">The report to <paramref name="ReportTo"/>, e.g. <c>-12</c>.</param>
+    internal readonly record struct DxpeditionHalves(string Rr73To, string ReportTo, string FoxField, string Report);
+
+    /// <summary>Splits a DXpedition (type 0.1) message into its two halves; <c>false</c> for any other text.</summary>
+    internal static bool TrySplitDxpedition(string message, out DxpeditionHalves halves)
+    {
+        var t = message.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (t.Length != 5 || !t[1].Equals(DxpeditionRr73Token, StringComparison.Ordinal)
+            || t[3].Length < 3 || t[3][0] != '<' || t[3][^1] != '>')
+        {
+            halves = default;
+            return false;
+        }
+
+        halves = new DxpeditionHalves(t[0], t[2], t[3], t[4]);
+        return true;
+    }
+
+    /// <summary>
+    /// True when a DXpedition message's third field can be the chosen Fox: <c>&lt;...&gt;</c> (unresolved) or the Fox's own call
+    /// (design D1). When only the Fox's base call was known at the pick, a compound call with that base is the same station
+    /// (design D7). Any other call is <c>false</c>.
+    /// </summary>
+    internal static bool FoxFieldMatches(string foxField, string foxCall)
+    {
+        if (foxField.Length < 3 || foxField[0] != '<' || foxField[^1] != '>')
+            return false;
+
+        var inner = StripBrackets(foxField);
+        return IsUnresolvedHashMarker(inner) || IsSameFox(inner, foxCall);
+    }
+
+    /// <summary>True when <paramref name="token"/> (optionally bracket-wrapped) names the Fox <paramref name="foxCall"/>, by its full or base call.</summary>
+    internal static bool IsFoxCall(string token, string foxCall)
+    {
+        var inner = StripBrackets(token);
+        return !IsUnresolvedHashMarker(inner)
+            && (IsSameFox(inner, foxCall) || inner.Equals(BaseCall(foxCall), StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The call without prefix or suffix (<c>KH1/Q3FOX</c> gives <c>Q3FOX</c>).</summary>
+    internal static string BaseCall(string call) => PskReporter.PskSenderExtractor.BaseCall(call);
+
+    private static bool IsSameFox(string call, string foxCall)
+        => call.Equals(foxCall, StringComparison.OrdinalIgnoreCase)
+           || (!foxCall.Contains('/') && BaseCall(call).Equals(foxCall, StringComparison.OrdinalIgnoreCase));
 }

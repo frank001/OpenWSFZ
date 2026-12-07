@@ -1,3 +1,5 @@
+**User-facing:** yes
+
 ## Why
 
 OpenWSFZ decodes and shows FT8 DXpedition (type 0.1) messages (#225 phase 2, PR #344) but cannot complete a QSO with a Fox.
