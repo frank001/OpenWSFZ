@@ -232,9 +232,8 @@ public sealed class RigControlTests
     [Fact(DisplayName = "FR-114: T8: 60 W with cap 50 is refused with no command at all sent to the rig")]
     public async Task SetPower_OverCap_RefusedBeforeAnyCommand()
     {
-        await using var h = await RigHarness.StartAsync(cat: Cat(50));
-        await h.WaitForReadingAsync();
-        await WaitForQuietAsync(h);
+        await using var h = await RigHarness.StartAsync(cat: Cat(50), manualPolls: true);
+        await h.WaitFirstPollAsync();   // and no further poll runs, so only the call under test can send a command
         var before = h.Rig.CommandCount;
 
         var r = await h.Service.SetPowerWattsAsync(60);
@@ -300,8 +299,11 @@ public sealed class RigControlTests
     [Fact(DisplayName = "FR-115: T10: one UTC line per set and per observed change; meter jitter writes nothing; no call sign")]
     public async Task ChangeLog_OneLinePerSetAndPerObservedChange()
     {
-        await using var h = await RigHarness.StartAsync(cat: Cat(null));
-        await h.WaitForReadingAsync(where: r => r.PowerWatts is not null);
+        // #345: a poll publishes its reading BEFORE it writes the change line, so a test that waits on the reading can look
+        // at the log too early. Manual polls: StepAsync returns only when the whole poll has finished.
+        await using var h = await RigHarness.StartAsync(cat: Cat(null), manualPolls: true);
+        await h.WaitFirstPollAsync();
+        h.RigState.Reading!.PowerWatts.Should().NotBeNull();
 
         await h.Service.SetPowerWattsAsync(30);
         var setLines = Lines(h, "rig set");
@@ -310,18 +312,18 @@ public sealed class RigControlTests
         Lines(h, "rig change observed").Should().BeEmpty("the set already moved the baseline");
 
         // A front-panel change (0.3 -> 0.9) seen by the poll.
-        var t0 = h.RigState.Reading!.AtUtc;
         h.Rig.PowerText = "0.9";
-        await h.WaitForReadingAsync(after: t0, where: r => r.PowerFraction == 0.9);
+        await h.StepAsync();
+        h.RigState.Reading!.PowerFraction.Should().Be(0.9);
         var observed = Lines(h, "rig change observed");
         observed.Should().ContainSingle();
         observed[0].Should().Contain("power").And.NotContain("mode", "only the field that changed is logged");
         observed[0].Should().MatchRegex(@"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z");
 
         // Jitter of 0.005 writes nothing.
-        var t1 = h.RigState.Reading!.AtUtc;
         h.Rig.PowerText = "0.905";
-        await h.WaitForReadingAsync(after: t1, where: r => r.PowerFraction == 0.905);
+        await h.StepAsync();
+        h.RigState.Reading!.PowerFraction.Should().Be(0.905);
         Lines(h, "rig change observed").Should().HaveCount(1);
 
         h.Log.Entries.Select(e => e.Message).Should().NotContain(m => m.Contains("Q1OFZ"));
@@ -368,8 +370,8 @@ public sealed class RigControlTests
     [Fact(DisplayName = "FR-114: T15: while keyed a mode set is Conflict 'transmitting' with no command; a power set under the cap works; above it is refused")]
     public async Task SetsWhileKeyed_ModeRefusedPowerAllowedUpToCap()
     {
-        await using var h = await RigHarness.StartAsync(cat: Cat(50));
-        await h.WaitForReadingAsync();
+        await using var h = await RigHarness.StartAsync(cat: Cat(50), manualPolls: true);
+        await h.WaitFirstPollAsync();
         h.Tracker.Set(true);
 
         var mode = await h.Service.SetModeAsync("USB");
@@ -381,7 +383,6 @@ public sealed class RigControlTests
         ok.Outcome.Should().Be(RigSetOutcome.Ok);
         ok.ReadBackWatts.Should().BeApproximately(25.0, 1e-3);
 
-        await WaitForQuietAsync(h);
         var before = h.Rig.CommandCount;
         var over = await h.Service.SetPowerWattsAsync(60);
         over.Outcome.Should().Be(RigSetOutcome.Unprocessable);
@@ -398,15 +399,4 @@ public sealed class RigControlTests
     private static List<string> Lines(RigHarness h, string needle)
         => h.Log.Entries.Where(e => e.Level == LogLevel.Information && e.Message.Contains(needle))
                         .Select(e => e.Message).ToList();
-
-    /// <summary>
-    /// Waits until a poll has fully finished (the next reading is stored), so the command count
-    /// that follows is not racing a poll in flight. The poll interval is 1 s, so a quiet window
-    /// of one reading is enough to assert "no command was sent by the call under test".
-    /// </summary>
-    private static async Task WaitForQuietAsync(RigHarness h)
-    {
-        var t = h.RigState.Reading!.AtUtc;
-        await h.WaitForReadingAsync(after: t);
-    }
 }
