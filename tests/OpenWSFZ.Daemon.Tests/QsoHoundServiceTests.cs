@@ -73,7 +73,7 @@ internal sealed class HoundRig : QsoRigBase
         if (!result.Accepted) return result;
 
         var before = Tx.Count;
-        (await Sut.Start(engagement!, CancellationToken.None)).Should().BeTrue();
+        Sut.Start(engagement!).Should().BeTrue();
         await Poll.UntilAsync(() => Tx.Count == before + 1 && Sut.State == QsoState.WaitReport,
             timeoutMessage: () => "the first call was never sent");
         return result;
@@ -159,7 +159,7 @@ public sealed class QsoHoundServiceTests
         rig.TxMessages.Should().Equal($"{Fox} {Ours} JO33");
         rig.TxFrequencies.Should().Equal(1850);
         rig.Tx[0].At.Should().Be(Cy.At(1).AddSeconds(1), "cycle 1 is the period opposite the Fox's");
-        rig.Cfg.Current.Tx!.AutoAnswer.Should().BeTrue("the engagement arms TX");
+        rig.Sut.SessionArmed.Should().BeTrue("the engagement arms TX");
     }
 
     [Fact(DisplayName = "FR-155: picked during the Fox's period, the first call waits for the start of our slot")]
@@ -169,7 +169,7 @@ public sealed class QsoHoundServiceTests
         rig.Clock.Now = Cy.At(2).AddSeconds(5);
         rig.Sut.Prepare($"CQ {Fox} JO11", Cy.At(0), confirmed: false, out var engagement).Accepted.Should().BeTrue();
 
-        await rig.Sut.Start(engagement!, CancellationToken.None);
+        rig.Sut.Start(engagement!);
         await rig.FeedAsync(Cy.At(2).AddSeconds(6), new DecodeBatch(Cy.At(1), []));
         rig.Tx.Should().BeEmpty("the Fox is transmitting now");
 
@@ -534,7 +534,7 @@ public sealed class QsoHoundServiceTests
         });
         rig.Clock.Now = Cy.Batch1Time(0);
         rig.Sut.Prepare($"CQ {Fox} JO11", Cy.At(0), confirmed: false, out var engagement);
-        await rig.Sut.Start(engagement!, CancellationToken.None);
+        rig.Sut.Start(engagement!);
         await keyed.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         await rig.Sut.AbortAsync();
@@ -547,23 +547,43 @@ public sealed class QsoHoundServiceTests
     [Fact(DisplayName = "FR-158: an abort that arrives while the engagement is being started wins: nothing is transmitted")]
     public async Task Abort_DuringStart_Wins()
     {
-        var save   = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var config = Substitute.For<IConfigStore>();
-        config.Current.Returns(new AppConfig() with { Tx = new TxConfig { Callsign = Ours, Grid = QsoRigBase.Grid, TxAudioOffsetHz = 1500 } });
-        config.SaveAsync(Arg.Any<AppConfig>(), Arg.Any<CancellationToken>()).Returns(save.Task);
-        var ptt = Substitute.For<IPttController>();
-        var sut = new QsoHoundService(ObservedDecodeChannel.Create().Reader, config, ptt, Substitute.For<ITxEventBus>(),
-            Substitute.For<IAdifLogWriter>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<QsoHoundService>.Instance);
-        sut.Prepare($"CQ {Fox} JO11", Cy.At(0), confirmed: false, out var engagement);
+        await using var rig = await HoundRig.CreateAsync();
+        rig.Clock.Now = Cy.Batch1Time(0);
+        rig.Sut.Prepare($"CQ {Fox} JO11", Cy.At(0), confirmed: false, out var engagement);
+        var abortsBefore = rig.Sut.AbortCount;
 
-        var start = sut.Start(engagement!, CancellationToken.None);   // parked on the config save
-        await sut.AbortAsync();
-        save.SetResult();
+        await rig.Sut.AbortAsync();   // finds nothing to abort yet
 
-        (await start).Should().BeFalse();
-        sut.State.Should().Be(QsoState.Idle);
-        sut.Partner.Should().BeNull();
-        ptt.DidNotReceive().LoadAudio(Arg.Any<float[]>());
+        rig.Sut.Start(engagement!, abortsBefore).Should().BeFalse();
+        rig.Sut.State.Should().Be(QsoState.Idle);
+        rig.Sut.Partner.Should().BeNull();
+        rig.Tx.Should().BeEmpty();
+    }
+
+    [Fact(DisplayName = "FR-158: scenario Daemon stops during an engagement - the engagement never saves auto-answer, yet is armed while it runs")]
+    public async Task Engagement_NeverSavesAutoAnswer()
+    {
+        await using var rig = await HoundRig.CreateAsync();
+        var saved = new List<bool>();
+        rig.Cfg.OnSaved += c => saved.Add(c.Tx!.AutoAnswer);
+        rig.Sut.SessionArmed.Should().BeFalse();
+
+        await rig.PickAsync();
+        await rig.FoxReportsAsync();
+        await rig.Batch1Async(3);
+
+        rig.Sut.SessionArmed.Should().BeTrue();
+        rig.Cfg.Current.Tx!.AutoAnswer.Should().BeFalse("what a restarted daemon would read");
+        saved.Should().NotContain(true);
+        rig.Bus.Received().Publish(
+            Arg.Is("WaitRr73"), Arg.Is("hound"), Arg.Is<string?>(Fox), Arg.Is(true), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<string?>());
+        rig.Bus.DidNotReceive().Publish(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Is(false), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<string?>());
+
+        await rig.Sut.AbortAsync();
+        await rig.WaitIdleAsync();
+        rig.Sut.SessionArmed.Should().BeFalse();
+        saved.Should().NotContain(true);
     }
 
     [Fact(DisplayName = "FR-158: the session watchdog ends a Hound engagement")]
@@ -573,7 +593,7 @@ public sealed class QsoHoundServiceTests
         rig.Clock.Now = Cy.Batch1Time(0);
         rig.Sut.Prepare($"CQ {Fox} JO11", Cy.At(0), confirmed: false, out var engagement);
 
-        await rig.Sut.Start(engagement!, CancellationToken.None);
+        rig.Sut.Start(engagement!);
 
         await Poll.UntilAsync(() => rig.EndReasons.Count == 1 && rig.Sut.State == QsoState.Idle);
         rig.EndReasons.Should().Equal("Watchdog timeout");
@@ -587,7 +607,7 @@ public sealed class QsoHoundServiceTests
         rig.Clock.Now = Cy.Batch1Time(0);
         rig.Sut.Prepare($"CQ {Fox} JO11", Cy.At(0), confirmed: false, out var engagement);
 
-        await rig.Sut.Start(engagement!, CancellationToken.None);
+        rig.Sut.Start(engagement!);
 
         await Poll.UntilAsync(() => rig.EndReasons.Count == 1 && rig.Sut.State == QsoState.Idle);
         rig.EndReasons.Should().Equal("Transmit refused: transmit-off");
@@ -692,8 +712,11 @@ public sealed class QsoHoundRouterTests
         await rig.Router.SetHoundModeAsync(true);
         (await rig.Router.EngageFoxAsync("CQ Q3FOX JO11", Cy.At(0), confirmed: false)).Accepted.Should().BeTrue();
         rig.Router.Partner.Should().Be("Q3FOX");
+        ((IQsoController)rig.Router).SessionArmed.Should().BeTrue("the status must say armed");
+        rig.Cfg.Current.Tx!.AutoAnswer.Should().BeFalse();
 
         (await rig.Router.SetHoundModeAsync(false)).Should().BeTrue();
+        ((IQsoController)rig.Router).SessionArmed.Should().BeFalse();
 
         rig.Hound.State.Should().Be(QsoState.Idle);
         rig.Hound.Partner.Should().BeNull();

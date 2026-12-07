@@ -105,7 +105,10 @@ public sealed class QsoHoundService : BackgroundService, IQsoController
     private volatile bool       _operatorAbortRequested;
     private volatile string?    _lastTxMessage;
     private DateTimeOffset      _lastBatch1Cycle = DateTimeOffset.MinValue;
-    private volatile int        _abortCount;   // an abort given while a start is under way must still win
+    private volatile int        _abortCount;
+
+    /// <summary>Aborts requested so far; lets a start in progress see one that found nothing to abort yet.</summary>
+    internal int AbortCount => _abortCount;
 
     // One per engagement: cancelled by an operator abort or by the session watchdog (CancelAfter). Never disposed, as in the
     // other roles, because AbortAsync may hold the reference.
@@ -172,6 +175,9 @@ public sealed class QsoHoundService : BackgroundService, IQsoController
 
     /// <inheritdoc/>
     public bool Keying => _keying;
+
+    /// <inheritdoc/>
+    public bool SessionArmed => _engagement is not null;
 
     // Hound mode takes the operator's pick through Prepare/Start only; the other roles' entry points do nothing here.
 
@@ -291,28 +297,16 @@ public sealed class QsoHoundService : BackgroundService, IQsoController
 
     /// <summary>
     /// Starts a prepared engagement: the first call goes out at once when the current slot is ours, otherwise at the start of
-    /// the next one. <c>false</c> when an engagement is already running, or an abort arrived while this one was being started.
+    /// the next one. <c>false</c> when an engagement is already running, or an abort arrived after <paramref name="abortsBefore"/>.
+    /// <c>tx.autoAnswer</c> is deliberately NOT saved: a daemon that stops mid-engagement must not come back armed
+    /// (see <see cref="IQsoController.SessionArmed"/>).
     /// </summary>
-    internal async Task<bool> Start(Engagement engagement, CancellationToken ct)
+    internal bool Start(Engagement engagement, int? abortsBefore = null)
     {
-        if (_engagement is not null) return false;
-        var abortsBefore = _abortCount;
-
-        try
-        {
-            var current = _configStore.Current;
-            await _configStore.SaveAsync(
-                current with { Tx = (current.Tx ?? new TxConfig()) with { AutoAnswer = true } }, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "QsoHoundService: failed to save autoAnswer=true — ignoring.");
-        }
-
         var tx = _configStore.Current.Tx ?? new TxConfig();
         lock (_stateLock)
         {
-            if (_engagement is not null || _abortCount != abortsBefore) return false;
+            if (_engagement is not null || (abortsBefore is { } before && _abortCount != before)) return false;
             engagement.StartUtc     = _timeProvider.GetUtcNow().UtcDateTime;
             _operatorAbortRequested = false;
             _lastTxMessage          = null;

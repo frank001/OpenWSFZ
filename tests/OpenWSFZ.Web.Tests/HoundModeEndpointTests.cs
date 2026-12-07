@@ -105,6 +105,24 @@ public sealed class HoundModeEndpointTests : IAsyncLifetime
         _config.Current.Tx!.AutoAnswer.Should().BeFalse();
     }
 
+    [Fact(DisplayName = "FR-158: while an engagement runs, the TX status says armed although tx.autoAnswer is not saved; Disable TX does not change that")]
+    public async Task SessionArmed_IsReported()
+    {
+        _hound.IsHoundMode = true;
+        _qso.SessionArmed  = true;
+
+        async Task<bool> Armed(HttpResponseMessage r)
+            => (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("autoAnswerEnabled").GetBoolean();
+
+        (await Armed(await _client.GetAsync("/api/v1/tx/status"))).Should().BeTrue();
+        (await Armed(await PickAsync("CQ Q3FOX JO11"))).Should().BeTrue();
+        (await Armed(await _client.PostAsync("/api/v1/tx/disable", null))).Should().BeTrue();
+        _config.Current.Tx!.AutoAnswer.Should().BeFalse();
+
+        _qso.SessionArmed = false;
+        (await Armed(await _client.GetAsync("/api/v1/tx/status"))).Should().BeFalse();
+    }
+
     [Fact(DisplayName = "FR-155: in Hound mode a picked decode goes to the Hound, never to the answerer's engage")]
     public async Task On_PickGoesToTheHound()
     {

@@ -70,6 +70,13 @@ public interface IQsoController
     bool Keying => false;
 
     /// <summary>
+    /// <c>true</c> while a session is armed to transmit without the saved <c>tx.autoAnswer</c> setting: a Hound engagement,
+    /// which never saves it, so a daemon that stops mid-engagement does not come back armed (FR-158). The TX status reports
+    /// armed when either is true. Defaults to <see langword="false"/>.
+    /// </summary>
+    bool SessionArmed => false;
+
+    /// <summary>
     /// Requests an immediate abort of any in-progress QSO.
     /// Calls <c>IPttController.KeyUpAsync</c> to stop any active TX and resets to
     /// <see cref="QsoState.Idle"/>.  If the service is already in Idle, this is a no-op.

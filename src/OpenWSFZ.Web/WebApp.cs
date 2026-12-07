@@ -1155,6 +1155,11 @@ public static class WebApp
         // Capture IQsoController (may be null in tests or when the TX subsystem is not wired).
         var qsoController = app.Services.GetService<IQsoController>();
 
+        // "TX armed" as the status reports it: the saved auto-answer setting, or a session that is armed without saving it
+        // (a Hound engagement, FR-158).
+        bool TxArmed(IConfigStore store)
+            => (store.Current.Tx?.AutoAnswer ?? false) || qsoController?.SessionArmed == true;
+
         // Capture IPttController (cat-tx-ptt, task 17.3) — the currently-running singleton
         // resolved by Program.cs's Ptt.Method switch at DI-registration time. May be null in
         // test fixtures that don't wire the TX subsystem; POST /api/v1/ptt/test treats that
@@ -1496,7 +1501,7 @@ public static class WebApp
         {
             var state                = qsoController?.State   ?? QsoState.Idle;
             var partner              = qsoController?.Partner;
-            var autoAnswerEnabled    = store.Current.Tx?.AutoAnswer ?? false;
+            var autoAnswerEnabled    = TxArmed(store);
             var role                 = qsoController?.Role.ToString().ToLowerInvariant() ?? "answerer";
             var callerPartnerSelect  = store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First";
             var keying               = qsoController?.Keying ?? false;
@@ -1529,7 +1534,7 @@ public static class WebApp
             var callerPartnerSelect = store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First";
             var keying              = qsoController?.Keying ?? false;
             var lastTxMessage       = qsoController?.LastTxMessage;
-            return TypedResults.Ok(new TxStatusResponse(state.ToString(), partner, AutoAnswerEnabled: false, Role: role, CallerPartnerSelect: callerPartnerSelect, Keying: keying, LastTxMessage: lastTxMessage));
+            return TypedResults.Ok(new TxStatusResponse(state.ToString(), partner, AutoAnswerEnabled: TxArmed(store), Role: role, CallerPartnerSelect: callerPartnerSelect, Keying: keying, LastTxMessage: lastTxMessage));
         });
 
         // ── POST /api/v1/tx/resend-last (#314, FR-125) ────────────────────────────
@@ -1587,7 +1592,7 @@ public static class WebApp
 
             var state               = qsoController.State;
             var partner             = qsoController.Partner;
-            var autoAnswerEnabled   = store.Current.Tx?.AutoAnswer ?? false;
+            var autoAnswerEnabled   = TxArmed(store);
             var role                = qsoController.Role.ToString().ToLowerInvariant();
             var callerPartnerSelect = store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First";
             var keying              = qsoController.Keying;
@@ -1758,7 +1763,7 @@ public static class WebApp
                 return TypedResults.Ok(new TxStatusResponse(
                     qsoController.State.ToString(),
                     qsoController.Partner,
-                    AutoAnswerEnabled:   store.Current.Tx?.AutoAnswer ?? false,
+                    AutoAnswerEnabled:   TxArmed(store),
                     Role:                qsoController.Role.ToString().ToLowerInvariant(),
                     CallerPartnerSelect: store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First",
                     Keying:              qsoController.Keying,
@@ -1957,7 +1962,7 @@ public static class WebApp
             var partner_out         = qsoController.Partner;
             var role                = qsoController.Role.ToString().ToLowerInvariant();
             var callerPartnerSelect = store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First";
-            var autoAnswer          = store.Current.Tx?.AutoAnswer ?? false;
+            var autoAnswer          = TxArmed(store);
             var keying               = qsoController.Keying;
             var lastTxMessage        = qsoController.LastTxMessage;
 
@@ -2036,7 +2041,7 @@ public static class WebApp
             return TypedResults.Ok(new TxStatusResponse(
                 qsoController.State.ToString(),
                 qsoController.Partner,
-                AutoAnswerEnabled:   store.Current.Tx?.AutoAnswer ?? false,
+                AutoAnswerEnabled:   TxArmed(store),
                 Role:                qsoController.Role.ToString().ToLowerInvariant(),
                 CallerPartnerSelect: store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First",
                 Keying:              qsoController.Keying,
@@ -2079,7 +2084,7 @@ public static class WebApp
             var lastTxMessage = qsoController?.LastTxMessage;
             return TypedResults.Ok(new TxStatusResponse(
                 state.ToString(), partner,
-                AutoAnswerEnabled: store.Current.Tx?.AutoAnswer ?? false,
+                AutoAnswerEnabled: TxArmed(store),
                 Role: role,
                 CallerPartnerSelect: body.Mode,
                 Keying: keying,

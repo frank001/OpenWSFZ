@@ -119,6 +119,9 @@ public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExt
     public bool Keying => ActiveController.Keying;
 
     /// <inheritdoc/>
+    public bool SessionArmed => ActiveController.SessionArmed;
+
+    /// <inheritdoc/>
     public Task AbortAsync(CancellationToken ct = default)
         => ActiveController.AbortAsync(ct);
 
@@ -280,8 +283,9 @@ public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExt
             if (!result.Accepted) return result;
 
             await _hound.AbortAsync(ct).ConfigureAwait(false);
+            var abortsBefore = _hound.AbortCount;   // an operator abort from here on must win over this start
             if (!await WaitForIdleAsync(() => _hound.State == QsoState.Idle, ct).ConfigureAwait(false)
-                || !await _hound.Start(engagement!, ct).ConfigureAwait(false))
+                || !_hound.Start(engagement!, abortsBefore))
                 return new HoundEngageResult(false, "busy");
 
             return result;
