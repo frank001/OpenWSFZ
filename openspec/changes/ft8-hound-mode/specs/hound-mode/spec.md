@@ -24,7 +24,7 @@ control to the configured role. While it is off, behaviour SHALL be unchanged, i
 The operator SHALL be able to start an engagement from a decode of the Fox: its CQ, a standard message it sends, or a 0.1 message
 whose third field names it. The Hound SHALL send `<Fox base call> <our call> <grid>` in the opposite period to the Fox, at the
 operator's transmit offset. The engagement SHALL be refused, with the reason shown, when that offset is below 1000 Hz or when our own
-call is not a standard call. Calling SHALL repeat each own period and SHALL stop after 8 transmissions without an answer; the Fox's period after the eighth is
+call is not a standard call. Calling SHALL repeat each own period and SHALL stop after 4 transmissions without an answer; the Fox's period after the fourth is
 still heard before the engagement ends.
 
 #### Scenario: Fox works others
@@ -39,7 +39,7 @@ still heard before the engagement ends.
 
 #### Scenario: No answer
 
-- **WHEN** 8 calls bring no report
+- **WHEN** 4 calls bring no report
 - **THEN** the engagement ends and nothing further is transmitted
 
 ### Requirement: FR-156 The Fox's report is answered on the Fox's frequency
@@ -72,7 +72,7 @@ otherwise down). A fresh report from the Fox SHALL NOT reset the count. The Fox'
 
 An `RR73` to us SHALL complete the QSO once the Hound has sent its report. It is either `Q1OFZ Q3FOX RR73` or the first half of
 `Q1OFZ RR73; Q9ABC <Q3FOX> -09` (third field as in FR-156). On completion it is logged once, through the existing confirmation setting, with the Fox's full call, both
-reports and the audio frequency of our report; the engagement ends and nothing is transmitted. No QSO SHALL be logged without it.
+reports and the frequency the other QSO roles record (the dial frequency); the engagement ends and nothing is transmitted. No QSO SHALL be logged without it.
 
 #### Scenario: Combined sign-off
 
