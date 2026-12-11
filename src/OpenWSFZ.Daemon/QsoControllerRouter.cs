@@ -45,7 +45,11 @@ public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExt
     private readonly ILogger<QsoControllerRouter> _logger;
     private readonly QsoHoundService?             _hound;
     private volatile bool                         _houndMode;
+    private volatile bool                         _houndClickStarted;
     private readonly SemaphoreSlim                _houndGate = new(1, 1);
+
+    // The engagement a re-pick is replacing (D2.5): its end is not "the engagement ended". Set and read under _houndGate.
+    private QsoHoundService.Engagement?           _replacedEngagement;
 
     /// <summary>How long the switch waits for a transmission to stop after an abort.</summary>
     private static readonly TimeSpan StopDeadline = TimeSpan.FromSeconds(2);
@@ -85,6 +89,9 @@ public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExt
         // Wire the revert callback so that after any caller QSO ends, the active role
         // is automatically switched back to the configured role.
         _caller.OnBecameIdle = RevertToConfiguredRole;
+
+        // FR-161: the Hound service says when an engagement has ended and whether the QSO was completed.
+        if (_hound is not null) _hound.EngagementEnded += OnEngagementEnded;
     }
 
     // ── IQsoController delegation ─────────────────────────────────────────────
@@ -215,6 +222,9 @@ public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExt
     public bool IsHoundMode => _houndMode;
 
     /// <inheritdoc/>
+    public bool IsClickStarted => _houndMode && _houndClickStarted;
+
+    /// <inheritdoc/>
     public async Task<bool> SetHoundModeAsync(bool enabled, CancellationToken ct = default)
     {
         if (_hound is null) return false;
@@ -222,45 +232,18 @@ public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExt
         await _houndGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (enabled == _houndMode) return true;
-
-            if (enabled)
+            if (enabled == _houndMode)
             {
-                // Set first: from here on nothing new is started through the router, and the other roles stay inactive.
-                _houndMode         = true;
-                _answerer.IsActive = false;
-                _caller.IsActive   = false;
-                await _answerer.AbortAsync(ct).ConfigureAwait(false);
-                await _caller.AbortAsync(ct).ConfigureAwait(false);
-                if (!await WaitForIdleAsync(() => _answerer.State == QsoState.Idle && _caller.State == QsoState.Idle, ct)
-                        .ConfigureAwait(false))
+                // Ticking the switch while the mode is click-started makes it a manual one (FR-161).
+                if (enabled && _houndClickStarted)
                 {
-                    _houndMode         = false;
-                    _answerer.IsActive = _activeRole == QsoRole.Answerer;
-                    _caller.IsActive   = _activeRole == QsoRole.Caller;
-                    return false;
+                    _houndClickStarted = false;
+                    _txEventBus.PublishStateChanged();
                 }
-                _activeRole = QsoRole.Hound;
-            }
-            else
-            {
-                await _hound.AbortAsync(ct).ConfigureAwait(false);
-                if (!await WaitForIdleAsync(() => _hound.State == QsoState.Idle, ct).ConfigureAwait(false))
-                    return false;
-                _activeRole        = _configuredRole;
-                _houndMode         = false;
-                _answerer.IsActive = _configuredRole == QsoRole.Answerer;
-                _caller.IsActive   = _configuredRole == QsoRole.Caller;
+                return true;
             }
 
-            // Either way the switch leaves TX disarmed: nothing starts until the operator acts.
-            var tx = _configStore.Current.Tx ?? new TxConfig();
-            await _configStore.SaveAsync(_configStore.Current with { Tx = tx with { AutoAnswer = false } }, ct)
-                .ConfigureAwait(false);
-
-            _logger.LogInformation("QsoControllerRouter: Hound mode {State}.", enabled ? "on" : "off");
-            PublishIdle(autoAnswerEnabled: false);
-            return true;
+            return await ApplyHoundModeLockedAsync(enabled, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -268,33 +251,186 @@ public sealed class QsoControllerRouter : IQsoController, IQsoRoleSwitcher, IExt
         }
     }
 
+    /// <summary>
+    /// Switches Hound mode on or off (the body of <see cref="SetHoundModeAsync"/>). Caller holds <c>_houndGate</c> and has checked
+    /// that the mode is not already in the requested state. Off clears the click-started mark.
+    /// </summary>
+    private async Task<bool> ApplyHoundModeLockedAsync(bool enabled, CancellationToken ct)
+    {
+        if (enabled)
+        {
+            // Set first: from here on nothing new is started through the router, and the other roles stay inactive.
+            _houndMode         = true;
+            _answerer.IsActive = false;
+            _caller.IsActive   = false;
+            await _answerer.AbortAsync(ct).ConfigureAwait(false);
+            await _caller.AbortAsync(ct).ConfigureAwait(false);
+            if (!await WaitForIdleAsync(() => _answerer.State == QsoState.Idle && _caller.State == QsoState.Idle, ct)
+                    .ConfigureAwait(false))
+            {
+                _houndMode         = false;
+                _answerer.IsActive = _activeRole == QsoRole.Answerer;
+                _caller.IsActive   = _activeRole == QsoRole.Caller;
+                return false;
+            }
+            _activeRole = QsoRole.Hound;
+        }
+        else
+        {
+            await _hound!.AbortAsync(ct).ConfigureAwait(false);
+            if (!await WaitForIdleAsync(() => _hound.State == QsoState.Idle, ct).ConfigureAwait(false))
+                return false;
+            _activeRole        = _configuredRole;
+            _houndMode         = false;
+            _houndClickStarted = false;
+            _answerer.IsActive = _configuredRole == QsoRole.Answerer;
+            _caller.IsActive   = _configuredRole == QsoRole.Caller;
+        }
+
+        // Either way the switch leaves TX disarmed: nothing starts until the operator acts.
+        var tx = _configStore.Current.Tx ?? new TxConfig();
+        await _configStore.SaveAsync(_configStore.Current with { Tx = tx with { AutoAnswer = false } }, ct)
+            .ConfigureAwait(false);
+
+        _logger.LogInformation("QsoControllerRouter: Hound mode {State}.", enabled ? "on" : "off");
+        PublishIdle(autoAnswerEnabled: false);
+        return true;
+    }
+
     /// <inheritdoc/>
-    public async Task<HoundEngageResult> EngageFoxAsync(
+    public Task<HoundEngageResult> EngageFoxAsync(
         string message, DateTimeOffset cycleStart, bool confirmed, CancellationToken ct = default)
+        => PickAsync(message, cycleStart, confirmed, houndPick: false, ct);
+
+    /// <inheritdoc/>
+    public async Task<HoundEngageResult> PickAsync(
+        string message, DateTimeOffset cycleStart, bool confirmed, bool houndPick, CancellationToken ct = default)
     {
         await _houndGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (_hound is null || !_houndMode)
+            if (_hound is null)
                 return new HoundEngageResult(false, "hound-mode-off");
 
-            // Checked before any abort: a refused pick leaves a running engagement alone.
+            // ── FR-161: Hound mode off and a Fox row clicked: check the pick first, then switch on and start in one step ──
+            if (!_houndMode)
+            {
+                if (!houndPick) return new HoundEngageResult(false, "hound-mode-off");
+
+                // Prepare reads only the config and the message, so a refused or questioned pick leaves the mode off and the role alone.
+                var first = _hound.Prepare(message, cycleStart, confirmed, out var clickEngagement);
+                if (!first.Accepted) return first;
+
+                if (!await ApplyHoundModeLockedAsync(true, ct).ConfigureAwait(false))
+                    return new HoundEngageResult(false, "busy");
+                _houndClickStarted = true;
+
+                if (!_hound.Start(clickEngagement!, _hound.AbortCount))
+                {
+                    await ApplyHoundModeLockedAsync(false, ct).ConfigureAwait(false);   // leave things as they were
+                    return new HoundEngageResult(false, "busy");
+                }
+                _txEventBus.PublishStateChanged();
+                return first;
+            }
+
+            var running      = _hound.CurrentEngagement;
+            var reportPhase  = running is { InReportPhase: true };
+
+            // ── FR-164 rule M2 (provisional): an ordinary row during a click-started call ends Hound mode ────────────────
+            if (_houndClickStarted && !houndPick && !QsoMessageParsing.TrySplitDxpedition(message, out _))
+            {
+                if (reportPhase && !confirmed)
+                    return LeaveQuestion(running!);
+
+                _logger.LogInformation("QsoControllerRouter: an ordinary row ends the click-started Hound mode.");
+                if (!await ApplyHoundModeLockedAsync(false, ct).ConfigureAwait(false))
+                    return new HoundEngageResult(false, "busy");
+                _txEventBus.PublishStateChanged();
+                return new HoundEngageResult(false, FallThrough: true);
+            }
+
+            // ── FR-155: a Hound pick. Checked before any abort: a refused pick leaves a running engagement alone. ─────────
             var result = _hound.Prepare(message, cycleStart, confirmed, out var engagement);
+            if (engagement is null) return result;   // a refusal the operator cannot override
+
+            // ── FR-164 rule M1: after the Fox's report, the same Fox changes nothing and another one is asked about ──────
+            if (reportPhase)
+            {
+                if (engagement.FoxBase.Equals(running!.FoxBase, StringComparison.OrdinalIgnoreCase))
+                    return new HoundEngageResult(true);
+                if (!confirmed)
+                    return result.RequiresConfirmation
+                        ? new HoundEngageResult(false, LeaveQuestion(running).Reason + "\n" + result.Reason, RequiresConfirmation: true)
+                        : LeaveQuestion(running);
+            }
             if (!result.Accepted) return result;
 
+            // The abort below ends the running engagement, but that is a replacement, not an end (D2.5).
+            _replacedEngagement = running;
             await _hound.AbortAsync(ct).ConfigureAwait(false);
             var abortsBefore = _hound.AbortCount;   // an operator abort from here on must win over this start
             if (!await WaitForIdleAsync(() => _hound.State == QsoState.Idle, ct).ConfigureAwait(false)
-                || !_hound.Start(engagement!, abortsBefore))
+                || !_hound.Start(engagement, abortsBefore))
                 return new HoundEngageResult(false, "busy");
 
-            return result;
+            return new HoundEngageResult(true);
         }
         finally
         {
             _houndGate.Release();
         }
     }
+
+    /// <summary>FR-164 rule M1: the question asked before an engagement that has the Fox's report is left.</summary>
+    private static HoundEngageResult LeaveQuestion(QsoHoundService.Engagement running)
+        => new(false,
+            $"{running.Fox} has sent you its report and its RR73 may still come. Leave this QSO? It will not be in your log.",
+            RequiresConfirmation: true);
+
+    /// <summary>
+    /// FR-161: an engagement has ended. A completed QSO switches ANY Hound mode off; every other end switches a click-started mode
+    /// off and leaves a manual one on. A replaced engagement (a re-pick, D2.5) and an end that a newer engagement has already
+    /// followed are not "the engagement ended". The decision is taken under <c>_houndGate</c>.
+    /// </summary>
+    private void OnEngagementEnded(QsoHoundService.Engagement ended, bool completed)
+        => _ = Task.Run(async () =>
+        {
+            await _houndGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                var how = completed ? "QSO complete" : "not completed";
+                if (!_houndMode || _hound is null) return;
+                if (ReferenceEquals(ended, _replacedEngagement))
+                {
+                    _replacedEngagement = null;
+                    _logger.LogInformation("QsoControllerRouter: the engagement with {Fox} ended ({How}): replaced by a new pick, Hound mode stays on.", ended.Fox, how);
+                    return;
+                }
+                if (_hound.CurrentEngagement is not null)
+                {
+                    _logger.LogInformation("QsoControllerRouter: the engagement with {Fox} ended ({How}): a newer engagement is running, Hound mode stays on.", ended.Fox, how);
+                    return;
+                }
+                if (!completed && !_houndClickStarted)
+                {
+                    _logger.LogInformation("QsoControllerRouter: the engagement with {Fox} ended ({How}): Hound mode was switched on by hand and stays on.", ended.Fox, how);
+                    return;
+                }
+
+                _logger.LogInformation("QsoControllerRouter: the engagement with {Fox} ended ({How}): Hound mode switches off.", ended.Fox, how);
+                if (await ApplyHoundModeLockedAsync(false, CancellationToken.None).ConfigureAwait(false))
+                    _txEventBus.PublishStateChanged();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "QsoControllerRouter: switching Hound mode off after an engagement failed.");
+            }
+            finally
+            {
+                _houndGate.Release();
+            }
+        });
 
     private static async Task<bool> WaitForIdleAsync(Func<bool> idle, CancellationToken ct)
     {

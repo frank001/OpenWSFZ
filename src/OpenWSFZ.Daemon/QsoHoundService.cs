@@ -90,6 +90,7 @@ public sealed class QsoHoundService : BackgroundService, IQsoController
     private readonly ILogger<QsoHoundService>    _logger;
     private readonly ICatState?                  _catState;
     private readonly IEngagementTargetValidator? _engagementValidator;
+    private readonly IWorkedBeforeIndex?         _workedBefore;
     private readonly TimeProvider                _timeProvider;
     private readonly TimeSpan?                   _watchdogDurationOverride;
     private readonly Ft8AudioSynthesiser         _synthesiser = new();
@@ -110,6 +111,16 @@ public sealed class QsoHoundService : BackgroundService, IQsoController
     /// <summary>Aborts requested so far; lets a start in progress see one that found nothing to abort yet.</summary>
     internal int AbortCount => _abortCount;
 
+    /// <summary>The running engagement, or <c>null</c>. For the router's pick decisions (FR-164) and its end-reason switch-off (FR-161).</summary>
+    internal Engagement? CurrentEngagement => _engagement;
+
+    /// <summary>
+    /// Raised once when an engagement has ended and the service is Idle again: the ended engagement, and whether it ended as a
+    /// completed QSO (FR-157, the Fox's <c>RR73</c>, including "already logged") rather than by no answer, exhausted reports,
+    /// abort, watchdog or an error. The router decides from this whether Hound mode switches itself off (FR-161).
+    /// </summary>
+    internal event Action<Engagement, bool>? EngagementEnded;
+
     // One per engagement: cancelled by an operator abort or by the session watchdog (CancelAfter). Never disposed, as in the
     // other roles, because AbortAsync may hold the reference.
     private volatile CancellationTokenSource _txCts = new();
@@ -126,9 +137,10 @@ public sealed class QsoHoundService : BackgroundService, IQsoController
         IAdifLogWriter              adifLog,
         ILogger<QsoHoundService>    logger,
         ICatState?                  catState = null,
-        IEngagementTargetValidator? engagementValidator = null)
+        IEngagementTargetValidator? engagementValidator = null,
+        IWorkedBeforeIndex?         workedBefore = null)
         : this(decodeChannel, configStore, pttController, txEventBus, adifLog, logger,
-               TimeProvider.System, watchdogDurationOverride: null, catState, engagementValidator)
+               TimeProvider.System, watchdogDurationOverride: null, catState, engagementValidator, workedBefore)
     {
     }
 
@@ -143,7 +155,8 @@ public sealed class QsoHoundService : BackgroundService, IQsoController
         TimeProvider                timeProvider,
         TimeSpan?                   watchdogDurationOverride,
         ICatState?                  catState = null,
-        IEngagementTargetValidator? engagementValidator = null)
+        IEngagementTargetValidator? engagementValidator = null,
+        IWorkedBeforeIndex?         workedBefore = null)
     {
         _decodeChannel            = decodeChannel;
         _configStore              = configStore;
@@ -155,6 +168,7 @@ public sealed class QsoHoundService : BackgroundService, IQsoController
         _watchdogDurationOverride = watchdogDurationOverride;
         _catState                 = catState;
         _engagementValidator      = engagementValidator;
+        _workedBefore             = workedBefore;
         _firstCallTimer           = new QueuedReplyTimer(timeProvider);
         Register                  = new RecentQsoRegister(BandTable.DeriveBand, timeProvider);
     }
@@ -242,14 +256,7 @@ public sealed class QsoHoundService : BackgroundService, IQsoController
         if (!TryIdentifyFox(message, tx.Callsign, out var fox, out var grid))
             return new HoundEngageResult(false, "fox-not-identified");
 
-        var foxBase    = QsoMessageParsing.BaseCall(fox);
-        var validation = _engagementValidator?.Validate(foxBase) ?? EngagementValidationResult.Allowed;
-        if (!validation.IsAllowed && !confirmed)
-        {
-            _logger.LogInformation(
-                "QsoHoundService: pick of '{Callsign}' needs confirmation — {Reason}", foxBase, validation.RejectionReason);
-            return new HoundEngageResult(false, validation.RejectionReason ?? "Rejected.", RequiresConfirmation: true);
-        }
+        var foxBase = QsoMessageParsing.BaseCall(fox);
 
         engagement = new Engagement
         {
@@ -262,7 +269,37 @@ public sealed class QsoHoundService : BackgroundService, IQsoController
             OwnGrid      = tx.Grid.Length > GridLength ? tx.Grid[..GridLength] : tx.Grid,
             CallOffsetHz = tx.TxAudioOffsetHz,
         };
+
+        // Questions the operator can override: the engagement validator (FR-155) and "already in your log on this band" (FR-163).
+        // One dialog shows all of them, and a confirmed pick covers all of them. The engagement is returned even when a question is
+        // open, so the router can tell the Fox it is already calling (FR-164) before it asks anything.
+        var reasons    = new List<string>();
+        var validation = _engagementValidator?.Validate(foxBase) ?? EngagementValidationResult.Allowed;
+        if (!validation.IsAllowed)
+            reasons.Add(validation.RejectionReason ?? "Rejected.");
+        if (IsWorkedOnThisBand(foxBase))
+            reasons.Add($"{foxBase} is already in your log on this band. A Fox counts one QSO per band. Call it again?");
+
+        if (reasons.Count > 0 && !confirmed)
+        {
+            _logger.LogInformation(
+                "QsoHoundService: pick of '{Callsign}' needs confirmation — {Reason}", foxBase, string.Join(" / ", reasons));
+            return new HoundEngageResult(false, string.Join("\n", reasons), RequiresConfirmation: true);
+        }
+
         return new HoundEngageResult(true);
+    }
+
+    /// <summary>
+    /// FR-163: the Fox is already in the log on the current band. The band comes from the same function the index registers
+    /// logged QSOs under (<see cref="AdifLogWriter.DeriveBand"/>) and the same dial frequency the decoder uses, so a decode's
+    /// "worked" tag and this question agree. Fails open: no index, no band or no match asks nothing.
+    /// </summary>
+    private bool IsWorkedOnThisBand(string foxBase)
+    {
+        if (_workedBefore is null) return false;
+        var band = AdifLogWriter.DeriveBand(WebApp.ResolveEffectiveFrequency(_catState, _configStore.Current));
+        return band is not null && _workedBefore.Resolve(foxBase, band).Contact == WorkedBeforeState.ThisBand;
     }
 
     /// <summary>
@@ -807,6 +844,10 @@ public sealed class QsoHoundService : BackgroundService, IQsoController
             _engagement = null;
             _state      = QsoState.Idle;
         }
+
+        // FR-161: tell the router, now that the engagement is gone, why it ended (null reason = a completed QSO).
+        try { EngagementEnded?.Invoke(e, abortReason is null); }
+        catch (Exception ex) { _logger.LogWarning(ex, "QsoHoundService: an engagement-ended handler threw — ignoring."); }
     }
 
     // ── Watchdog and phases ──────────────────────────────────────────────────

@@ -200,7 +200,11 @@ public sealed record TxStatusResponse(
     string  CallerPartnerSelect = "First",
     bool    Keying              = false,
     string? LastTxMessage       = null,
-    string? ResendArmedForUtc   = null);
+    string? ResendArmedForUtc   = null,
+    // FR-161: Hound mode is on and was started by a click on a Fox row. Set (true or false) by the endpoints that can
+    // answer it; omitted by the others, so a page that reads it keeps what it has.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    bool?   HoundClickStarted   = null);
 
 /// <summary>
 /// Payload for <c>audioOffset</c> WebSocket push events.
@@ -258,7 +262,8 @@ internal sealed record EngageDecodeRequest(
     double FrequencyHz,
     string CycleStartUtc,
     bool   Confirm = false,
-    int    Snr     = 0);
+    int    Snr     = 0,
+    bool   HoundPick = false);   // FR-161: the page sends true for a Fox row picked while Hound mode is off
 
 /// <summary>
 /// Error response body for <c>POST /api/v1/tx/engage-decode</c> (HTTP 409) when the target

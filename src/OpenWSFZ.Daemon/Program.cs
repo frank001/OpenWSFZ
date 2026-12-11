@@ -855,7 +855,8 @@ var app = WebApp.Create(
                 sp.GetRequiredService<IAdifLogWriter>(),
                 sp.GetRequiredService<ILogger<QsoHoundService>>(),
                 sp.GetService<ICatState>(),
-                sp.GetService<IEngagementTargetValidator>());
+                sp.GetService<IEngagementTargetValidator>(),
+                sp.GetService<IWorkedBeforeIndex>());   // FR-163: "already in your log on this band" is asked in Prepare
             svc.Register = sp.GetRequiredService<RecentQsoRegister>();
             return svc;
         });
