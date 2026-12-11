@@ -338,9 +338,11 @@ export function postTxAbort() {
  *                               used only when the jump-in resolves to a SendReport response, so
  *                               the transmitted report reflects the real signal quality instead of
  *                               a fixed placeholder.
- * @returns {Promise<{state:string, partner:string|null, autoAnswerEnabled:boolean, role:string, lastTxMessage?:string|null}>}
+ * @param {boolean} [houndPick]  FR-161: a callable Fox row picked while Hound mode is off; the daemon checks the pick,
+ *                               then switches Hound mode on and starts the engagement in one step.
+ * @returns {Promise<{state:string, partner:string|null, autoAnswerEnabled:boolean, role:string, lastTxMessage?:string|null, houndClickStarted?:boolean}>}
  */
-export async function postTxEngageDecode(message, frequencyHz, cycleStartUtc, confirm = false, snr = 0) {
+export async function postTxEngageDecode(message, frequencyHz, cycleStartUtc, confirm = false, snr = 0, houndPick = false) {
   const key = getApiKey();
   const res = await fetch('/api/v1/tx/engage-decode', {
     method:  'POST',
@@ -348,7 +350,8 @@ export async function postTxEngageDecode(message, frequencyHz, cycleStartUtc, co
       'Content-Type': 'application/json',
       ...(key ? { 'X-Api-Key': key } : {}),
     },
-    body: JSON.stringify({ message, frequencyHz, cycleStartUtc, confirm, snr }),
+    // houndPick (FR-161) is sent only when true, so every other pick is byte for byte what it was.
+    body: JSON.stringify({ message, frequencyHz, cycleStartUtc, confirm, snr, ...(houndPick ? { houndPick: true } : {}) }),
   });
   if (res.status === 401) {
     redirectToLogin();

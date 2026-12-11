@@ -97,19 +97,34 @@ export function waterfallSheetActions(hz, rxHz, txHz, holdTxFreq) {
 }
 
 /**
- * The actions a decode row has on desktop today, for its sheet: Answer (the engage-decode of a
- * double-click) for a CQ row or a row addressed to the operator, Select (select-responder) for a
+ * The actions of a row's sheet on a touch screen (design D1 and D3). "Answer" is the double-click engage; "Select" is the click on a
  * responder row. A row with none gets no sheet (an empty list).
- * In Hound mode (FR-155) any decode may name the Fox, so every row offers the engage.
- * @param {{cq: boolean, partner: boolean, responder: boolean}} rowClass
- * @param {boolean} [houndMode]
+ *
+ * A Fox row (FR-160) is decided first, because a type 0.1 text that names us has no answerer meaning:
+ *
+ * | Row                          | Hound off      | ticked by hand | click-started                      |
+ * |------------------------------|----------------|----------------|------------------------------------|
+ * | Fox row, callable            | Call this Fox  | Call this Fox  | Call this Fox                      |
+ * | Fox row, unresolved `<...>`  | (none)         | Call this Fox  | (none)                             |
+ * | Fox row, first call ours     | (none)         | Call this Fox  | (none)                             |
+ * | any other row                | as before      | Call this Fox  | the Hound-off actions (rule M2)    |
+ *
+ * In a Hound mode ticked by hand any decode may name the Fox (FR-155), so every row offers the engage.
+ *
+ * @param {{cq: boolean, partner: boolean, responder: boolean, fox?: boolean, foxCallable?: boolean}} rowClass
+ * @param {boolean|'off'|'manual'|'clickStarted'} [houndMode]  `true` is the older spelling of 'manual'
  * @returns {Array<{id: 'answer'|'select', label: string}>}
  */
-export function rowSheetActions(rowClass, houndMode = false) {
-  if (houndMode) return [{ id: 'answer', label: 'Call this Fox' }];
+export function rowSheetActions(rowClass, houndMode = 'off') {
+  const mode = houndMode === true ? 'manual' : houndMode === false ? 'off' : houndMode;
+  const callThisFox = [{ id: /** @type {'answer'} */ ('answer'), label: 'Call this Fox' }];
+
+  if (mode === 'manual') return callThisFox;
+  if (rowClass.fox) return rowClass.foxCallable ? callThisFox : [];
+
   const actions = [];
-  if (rowClass.cq || rowClass.partner || rowClass.responder) actions.push({ id: 'answer', label: 'Answer' });
-  if (rowClass.responder) actions.push({ id: 'select', label: 'Select' });
+  if (rowClass.cq || rowClass.partner || rowClass.responder) actions.push({ id: /** @type {'answer'|'select'} */ ('answer'), label: 'Answer' });
+  if (rowClass.responder) actions.push({ id: /** @type {'answer'|'select'} */ ('select'), label: 'Select' });
   return actions;
 }
 

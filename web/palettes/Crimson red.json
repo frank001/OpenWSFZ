@@ -39,6 +39,8 @@
     "--color-row-partner-bg": "rgba(180, 40, 40, 0.18)",
     "--color-row-responder-bg": "rgba(160, 40, 64, 0.18)",
     "--color-row-responder-hover-bg": "rgba(160, 40, 64, 0.32)",
+    "--color-row-fox-bg": "rgba(214, 140, 40, 0.20)",
+    "--color-row-fox-hover-bg": "rgba(214, 140, 40, 0.34)",
     "--color-waterfall-panel-bg": "#000",
     "--color-wf-axis-tick": "rgba(255, 255, 255, 0.35)",
     "--color-wf-axis-label": "rgba(255, 255, 255, 0.55)",

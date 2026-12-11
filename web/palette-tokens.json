@@ -39,6 +39,8 @@
     {"token": "--color-row-partner-bg", "group": "Decode rows", "label": "Partner row", "default": "rgba(180, 40, 40, 0.18)"},
     {"token": "--color-row-responder-bg", "group": "Decode rows", "label": "Responder row", "default": "rgba(40, 160, 130, 0.18)"},
     {"token": "--color-row-responder-hover-bg", "group": "Decode rows", "label": "Responder row, hover", "default": "rgba(40, 160, 130, 0.32)"},
+    {"token": "--color-row-fox-bg", "group": "Decode rows", "label": "Fox row", "default": "rgba(210, 150, 30, 0.20)"},
+    {"token": "--color-row-fox-hover-bg", "group": "Decode rows", "label": "Fox row, hover", "default": "rgba(210, 150, 30, 0.34)"},
     {"token": "--color-waterfall-panel-bg", "group": "Waterfall and spectrum", "label": "Waterfall background", "default": "#000"},
     {"token": "--color-wf-axis-tick", "group": "Waterfall and spectrum", "label": "Frequency ticks", "default": "rgba(255, 255, 255, 0.35)"},
     {"token": "--color-wf-axis-label", "group": "Waterfall and spectrum", "label": "Frequency labels", "default": "rgba(255, 255, 255, 0.55)"},
