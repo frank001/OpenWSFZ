@@ -1105,6 +1105,10 @@ app.Lifetime.ApplicationStopping.Register(() =>
     }
 });
 
+// FR-159 (#354): every daemon starts disarmed. Done here, after the store and the logger exist and before app.StartAsync()/RunAsync()
+// starts the hosted QSO services, so no service can scan a decode batch while a stale tx.autoAnswer=true is still stored.
+await StartDisarm.ApplyAsync(app.Services.GetRequiredService<IConfigStore>(), startupLogger);
+
 // Load (or create) frequencies.json before starting the web host (FR-042, task 3.3).
 await frequencyStore.LoadAsync();
 
