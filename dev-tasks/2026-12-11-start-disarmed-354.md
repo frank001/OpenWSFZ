@@ -1,6 +1,6 @@
-# Developer task: every daemon start is disarmed (#354)
+# Developer task: every daemon start is disarmed (#354) and the rig set/poll race (#353)
 
-**From:** QA, 2026-12-11. **Authorised by:** the Captain ("option A", 2026-12-11 20:1x).
+**From:** QA, 2026-12-11. **Authorised by:** the Captain (#354 "option A", then #353 "option A", 2026-12-11).
 
 ## Branch
 
@@ -46,12 +46,34 @@ Real `JsonConfigStore` on a temp file, real services, a scripted decode batch; n
 - Save failure (store that throws on save): the in-memory value is `false`, a warning is logged, no engagement.
 - Answerer and caller both: one test each that a stored `true` does not engage at start.
 
+## Part 2: #353, a rig set during a poll must not be overwritten by the poll's older reading
+
+Read GitHub #353 first. Code at `main` `ae73e226`, `src/OpenWSFZ.Daemon/Cat/CatPollingService.RigControl.cs`: `PollRigAsync` (`:149`)
+reads mode (`:156`), power (`:160-164`) and watts (`:167-171`), each under its own lock acquisition, then `SetReading` (`:174`) and
+`LogObservedChange` (`:175`). `SetPowerWattsAsync` (`:242`, read-back published at `:291`) and `SetModeAsync` (`:308`, `:340`) can run
+between those reads, so the poll publishes what it read before the set and logs a false `rig change observed`, then a second one
+back on the next poll.
+
+1. A set bumps a sequence number (any cheap, thread-safe form, `Interlocked`). `PollRigAsync` records it before its first read and,
+   before publishing, compares: if it changed, **discard the poll's reading and its change-log step** (no `SetReading`, no
+   `LogObservedChange`, no `EmitRigIfChanged` from stale data); the next poll reads afresh. Decide whether the later extra-controls
+   step (`PollWindowAsync`) still runs and say why in the hand-back.
+2. A poll with no set in between behaves exactly as today, including the change log for a change **made at the radio** (source rig).
+3. No other change to rig control. Do not touch the set paths' own logging (one line per set).
+
+### Tests (`RigControlTests.cs`, rig harness manual mode: `manualPolls: true`, `WaitFirstPollAsync`, `StepAsync`)
+
+- A set runs between the poll's reads (park the poll's mode read or power read, run the set, release): no `rig change observed` line,
+  the published reading holds the **set** value, and the next poll logs nothing.
+- Control: a change made at the radio between polls is still logged once (source rig). This proves the guard does not hide real changes.
+- Wait on positive conditions, never a delay.
+
 ## Rules
 
 - **Do NOT run ASan/UBSan/fuzz locally.** No bare delays in committed tests.
 - `Q`-prefix calls only; no radio maker or model name.
 - Do not start the station daemon or touch its config directory or any serial or audio device. Tests use temp config files only.
-- No `native/` change, so no shim bump. Bump `VERSION` (1.14 to 1.15) and commit before `check_version_bump.py` reads it.
+- No `native/` change in either part, so no shim bump. Bump `VERSION` (1.14 to 1.15) and commit before `check_version_bump.py` reads it.
 
 ## Acceptance
 
@@ -59,5 +81,5 @@ The tests above green and the full unfiltered suite green. No replay (nothing de
 
 ## Hand-back
 
-To the QA session: commit SHAs, test counts, where the disarm lives and why, what UI/doc text you changed, and anything done
+To the QA session: commit SHAs, test counts, where the disarm lives and why, what UI/doc text you changed, and whether `PollWindowAsync` still runs after a discarded poll, anything done
 differently.
