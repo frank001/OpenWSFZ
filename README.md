@@ -20,7 +20,7 @@ first, is in [`docs/multi-mode/PLAN.md`](docs/multi-mode/PLAN.md).
 ## Status
 
 > **Pre-release — source only.** No binaries are distributed yet.
-> The current release is **v1.15**. v1.0 marks the project's first milestone:
+> The current release is **v1.16**. v1.0 marks the project's first milestone:
 > the software completes confirmed two-way contacts end-to-end over RF
 > (RX + CAT rig control + TX on-air), and has done so routinely on the
 > author's station since mid-2026. v1.0 scope: FT8 receive and transmit,
@@ -155,6 +155,15 @@ the correction in issue [#215](https://github.com/frank001/OpenWSFZ/issues/215).
   shared passphrase (`X-Api-Key` header for REST, `?key=` for WebSocket), with
   a login page and a Remote Access settings section. Loopback origins are always
   trusted; internet exposure is out of scope for v0.x.
+- **Callsign filter for the decode list (v1.16, FR-165)** — a text box in the bar under the waterfall.
+  Type a callsign, or part of one (`Q3FOX`, `3FO`, `/P`, a prefix), and the list shows only the decodes in
+  which a word contains it (case ignored; `<` `>` and a trailing `;` do not count). Every word counts, so a
+  station's CQ, the messages to it and the hashed `<Q3FOX>` form all show, and a grid (`AB12`) or `73` typed
+  into the box matches too. Decodes that name **your own call** are always shown. The `×` in the box and the Esc
+  key clear it; with the waterfall collapsed on a phone a `Filter: … ×` chip above the list shows that it is
+  on. It is combined with the column filter (a row must pass both), applies to rows already on screen, and
+  **only changes what you see**: auto-answer, the caller, Hound mode, the QSO transcript and logging do not
+  change. The text is kept per browser tab (a reload keeps it; a new tab or another device does not).
 - **Log viewer** — decode and daemon logs are viewable in-app via a Settings
   Logs tab (newest-first tail) and a standalone full-log page; the native shim
   ABI version is surfaced in the UI for diagnostics.

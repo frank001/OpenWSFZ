@@ -29,8 +29,10 @@ import { WaterfallRenderer }                                                 fro
 import { readStoredLinesPerRow, writeStoredLinesPerRow, historySpanText }     from './waterfallScale.js';
 import { normaliseLinesPerRow }                                            from './waterfallHistory.js';
 import { createCycleTimer }                                                  from './cycleTimer.js';
-import { isDecodeVisible, UNFILTERED_DECODE_FILTER }                         from './decodeFilter.js';
+import { UNFILTERED_DECODE_FILTER }                                          from './decodeFilter.js';
 import { classifyDecodeRow, applyDecodeRowClasses }                         from './decodeRowClasses.js';
+import { isRowVisible, normaliseFilterText, readCallsignFilter, writeCallsignFilter,
+         callsignFilterTooltip }                                              from './callsignFilter.js';
 import { shouldCaptureDecode, buildTranscriptEntry, pushTranscriptEntry,
          hasEnteredNewActiveTxState, cacheRealRowText, pickRowText,
          TRANSCRIPT_LOG_MAX }                                               from './qsoTranscript.js';
@@ -58,6 +60,8 @@ let decodingEnabled = true;
 
 /** Operator callsign read from config.tx.callsign on page load. */
 let txCallsign = 'Q1OFZ';
+/** FR-165: the callsign filter text ('' = none); read by both places that set a row's `hidden`. */
+let callsignFilterText = '';
 
 /** Operator grid read from config.tx.grid on page load. */
 let txGrid = 'JO33';
@@ -508,7 +512,7 @@ function reapplyDecodeFilterToRenderedRows() {
   for (const row of decodesBody.querySelectorAll('tr')) {
     const decode = /** @type {any} */ (row).__decode;
     if (!decode) continue; // the placeholder "no data yet" row never carries __decode
-    row.hidden = !isDecodeVisible(decode, currentDecodeFilter);
+    row.hidden = !isRowVisible(decode, currentDecodeFilter, callsignFilterText, txCallsign);
   }
   updateFilterHeaderStyles();
 }
@@ -742,6 +746,57 @@ function initDecodeFilter() {
 // ── Decoded-messages table ────────────────────────────────────────────────
 
 const decodesBody = /** @type {HTMLTableSectionElement} */ (document.getElementById('decodes-body'));
+
+// ── FR-165: callsign text filter (display only; no API, no daemon state) ───────────────────────
+// Combined with the decode filter at both `hidden` sites (reapplyDecodeFilterToRenderedRows and handleDecodes).
+// Kept in sessionStorage so it survives a reload of this tab and nothing else.
+
+function initCallsignFilter() {
+  const input    = /** @type {HTMLInputElement|null} */ (document.getElementById('callsign-filter'));
+  const clearBtn = document.getElementById('callsign-filter-clear');
+  const chip     = document.getElementById('callsign-filter-chip');
+  const chipText = document.getElementById('callsign-filter-chip-text');
+  const chipClr  = document.getElementById('callsign-filter-chip-clear');
+  if (!input || !clearBtn) return;
+
+  const store = (() => { try { return window.sessionStorage; } catch { return null; } })();
+
+  function showState() {
+    const active = callsignFilterText !== '';
+    input.classList.toggle('active', active);
+    input.title = callsignFilterTooltip(callsignFilterText);
+    clearBtn.hidden = !active;
+    if (chip && chipText) {
+      chip.hidden = !active;                       // CSS shows it only while the waterfall bar is collapsed
+      chipText.textContent = `Filter: ${callsignFilterText}`;
+    }
+  }
+
+  /** @param {string} raw */
+  function setText(raw, { writeBox = true } = {}) {
+    callsignFilterText = normaliseFilterText(raw);
+    if (writeBox && input.value !== callsignFilterText) input.value = callsignFilterText;
+    writeCallsignFilter(store, callsignFilterText);
+    showState();
+    reapplyDecodeFilterToRenderedRows();
+  }
+
+  function clear() { setText(''); }
+
+  // Typing applies at once, to the rows already on screen as well as new ones (no debounce, design D3).
+  input.addEventListener('input', () => setText(input.value));
+  input.addEventListener('keydown', (ev) => {
+    ev.stopPropagation();                          // a letter typed here never reaches a page shortcut
+    if (ev.key === 'Escape') { ev.preventDefault(); clear(); }
+  });
+  clearBtn.addEventListener('click', () => { clear(); input.focus(); });
+  chipClr?.addEventListener('click', clear);
+
+  callsignFilterText = readCallsignFilter(store);
+  input.value = callsignFilterText;
+  showState();
+}
+initCallsignFilter();
 
 /**
  * Create a table cell with safely-escaped text content.
@@ -1179,7 +1234,7 @@ function handleDecodes(results) {
     }
 
     /** @type {any} */ (tr).__decode = r;
-    tr.hidden = !isDecodeVisible(r, currentDecodeFilter);
+    tr.hidden = !isRowVisible(r, currentDecodeFilter, callsignFilterText, txCallsign);
 
     // Store cycle-start UTC string as a data attribute for the dblclick handler.
     tr.dataset.cqCycleStartUtc = parseFt8CycleStartUtc(r.time);
@@ -1415,7 +1470,7 @@ function applyConfig(config) {
   cycleTimerEl.style.visibility = visible ? 'visible' : '';
 
   // Task 6.8: extract callsign and grid from tx config; refresh message rows.
-  if (config.tx?.callsign) txCallsign = config.tx.callsign;
+  if (config.tx?.callsign) { txCallsign = config.tx.callsign; if (callsignFilterText !== '') reapplyDecodeFilterToRenderedRows(); }   // FR-165: the own-call exception follows the callsign
   if (config.tx?.grid)     txGrid     = config.tx.grid;
   // Task 7.6: read callerPartnerSelect for decode-responder row click handling.
   // Guard against null/undefined (not falsy) so 'First' (which is truthy anyway)

@@ -71,6 +71,13 @@
         <option value="4">&times;4</option>
         <option value="6">&times;6</option>
       </select>
+      <!-- FR-165: callsign text filter (display only; the browser's own clear icon is hidden so there is one x) -->
+      <span class="callsign-filter" id="callsign-filter-wrap">
+        <input type="search" id="callsign-filter" placeholder="Filter callsign" aria-label="Filter decodes by callsign"
+               autocomplete="off" spellcheck="false" maxlength="13"
+               title="Show only decodes containing this text. Decodes that name you are always shown.">
+        <button type="button" id="callsign-filter-clear" aria-label="Clear the callsign filter" title="Clear the callsign filter" hidden>&times;</button>
+      </span>
       <span class="freq-readout-hint">Ctrl+click: RX &middot; Ctrl+right-click: TX &middot; Shift+click: both</span>
     </div>
 
@@ -81,6 +88,11 @@
       <section id="decodes-panel" aria-label="Decoded FT8 messages">
         <!-- Issue #314: "n new" while new rows are held back (a QSO is in progress and the pointer is over the list) -->
         <div id="decode-hold-badge" class="decode-hold-badge" role="status" hidden></div>
+        <!-- FR-165: shown only while a callsign filter is active AND the waterfall bar is collapsed (phone) -->
+        <div id="callsign-filter-chip" class="callsign-filter-chip" role="status" hidden>
+          <span id="callsign-filter-chip-text"></span>
+          <button type="button" id="callsign-filter-chip-clear" aria-label="Clear the callsign filter">&times;</button>
+        </div>
         <table id="decodes-table">
           <thead>
             <tr>

@@ -1239,6 +1239,33 @@ input.palette-box[aria-invalid="true"] { border-color: var(--color-danger); }
   padding: 0.1rem 0.3rem;
 }
 
+/* FR-165: callsign text filter in the waterfall bar */
+.callsign-filter { position: relative; display: inline-flex; align-items: center; }
+#callsign-filter {
+  width: 9.5rem;
+  font-size: 0.8rem;
+  padding: 0.1rem 1.4rem 0.1rem 0.4rem;
+  text-transform: uppercase;
+}
+#callsign-filter::placeholder { text-transform: none; }
+#callsign-filter::-webkit-search-cancel-button,
+#callsign-filter::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+#callsign-filter.active { border-color: var(--color-accent); }
+#callsign-filter-clear {
+  position: absolute; right: 0.15rem; top: 50%; transform: translateY(-50%);
+  min-width: 0; padding: 0 0.3rem; line-height: 1; border: none; background: transparent;
+  color: var(--color-muted); cursor: pointer; font-size: 1rem;
+}
+#callsign-filter-clear:hover { color: var(--color-text); }
+#callsign-filter-clear[hidden] { display: none; }
+.callsign-filter-chip {
+  position: sticky; top: 0; z-index: 2; display: none; align-items: center; justify-content: center; gap: 0.5rem;
+  padding: 0.15rem 0.6rem; font-weight: 600;
+  background: var(--color-surface); border-bottom: 1px solid var(--color-accent);
+}
+.callsign-filter-chip[hidden] { display: none; }
+#app.waterfall-collapsed .callsign-filter-chip:not([hidden]) { display: flex; }
+
 /* Usage hint pushed to the right */
 .freq-readout-hint {
   margin-left: auto;
@@ -1734,6 +1761,10 @@ select#dial-freq {
   #waterfall-controls { flex-wrap: nowrap; gap: 6px; padding: 0.25rem 6px; }
   #waterfall-controls .freq-readout { min-width: 3.6rem; }
   #waterfall-controls .waterfall-hold-label { white-space: nowrap; }
+  /* FR-165: the callsign box takes its own line at full width (design D4). */
+  #waterfall-controls { flex-wrap: wrap; }
+  .callsign-filter { flex: 1 1 100%; order: 10; }
+  #callsign-filter { width: 100%; }
   .waterfall-scale-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
   /* The page ends where the fixed QSO bar begins (design D4). The bar's height varies (its buttons
@@ -1772,6 +1803,9 @@ select#dial-freq {
   #tx-panel { flex: 1 1 0; min-width: 0; overflow-y: auto; }
   #waterfall-panel { flex: 0 0 25vh; flex-basis: 25dvh; }
   #tx-panel .tx-controls-row { flex-wrap: wrap; }
+  /* FR-165: the bar stays on one line; the box may shrink (design D4). */
+  #callsign-filter { width: auto; min-width: 5.5rem; flex: 1 1 5.5rem; }
+  .callsign-filter { flex: 1 1 5.5rem; min-width: 5.5rem; }
 }
 
 /* Landscape header, one row with the waterfall toggle in it. min-width keeps this off a screen the
