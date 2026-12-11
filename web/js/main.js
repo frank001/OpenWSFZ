@@ -24,13 +24,15 @@ import { PORTRAIT_QUERY, LANDSCAPE_QUERY, phoneLayout, isTouchPointer, isTap, ta
          waterfallToggleAnchor }                                            from './phoneLayout.js';
 import { stateLineText, resendButtonState, shouldAppendPartnerChange,
          resentTranscriptText, duplicateDialogText }                         from './qsoControls.js';
-import { houndRefusalText, houndRowTexts }                                   from './houndMode.js';
+import { houndRefusalText, houndRowTexts, houndUiState, houndModeKind,
+         shouldClearHoundRefusal, confirmDialogText }                           from './houndMode.js';
 import { WaterfallRenderer }                                                 from './spectrum.js';
 import { readStoredLinesPerRow, writeStoredLinesPerRow, historySpanText }     from './waterfallScale.js';
 import { normaliseLinesPerRow }                                            from './waterfallHistory.js';
 import { createCycleTimer }                                                  from './cycleTimer.js';
 import { UNFILTERED_DECODE_FILTER }                                          from './decodeFilter.js';
-import { classifyDecodeRow, applyDecodeRowClasses }                         from './decodeRowClasses.js';
+import { classifyDecodeRow, applyDecodeRowClasses, foxRowTitle, showWorkedTag,
+         WORKED_TAG_TITLE }                                                    from './decodeRowClasses.js';
 import { isRowVisible, normaliseFilterText, readCallsignFilter, writeCallsignFilter,
          callsignFilterTooltip }                                              from './callsignFilter.js';
 import { shouldCaptureDecode, buildTranscriptEntry, pushTranscriptEntry,
@@ -60,6 +62,10 @@ let decodingEnabled = true;
 
 /** Operator callsign read from config.tx.callsign on page load. */
 let txCallsign = 'Q1OFZ';
+/** FR-161: Hound mode is on and was started by a click on a Fox row (from the daemon's TX status). */
+let currentHoundClickStarted = false;
+/** FR-162: the stored setting "Show the Hound mode switch on the main page" (tx.showHoundSwitch). */
+let houndSwitchSetting = false;
 /** FR-165: the callsign filter text ('' = none); read by both places that set a row's `hidden`. */
 let callsignFilterText = '';
 
@@ -415,11 +421,10 @@ function renderTxPanel(state, partner, autoAnswerEnabled, role, keying, lastTxMe
   updateResendButton();
 
   // ── Hound mode (FR-154) ──────────────────────────────────────────────
-  const houndActive = currentTxRole === 'hound';
-  if (houndModeEl)   houndModeEl.checked  = houndActive;
-  if (houndNoticeEl) houndNoticeEl.hidden = !houndActive;
-  // Not on every render: a pick refused during an engagement must stay readable.
-  if (!houndActive || (partner != null && partner !== prevPartner)) showHoundRefusal(null);
+  if (currentTxRole !== 'hound') currentHoundClickStarted = false;
+  updateHoundUi();
+  // Not on every render: a pick refused during an engagement, or a click-start refused while Hound mode is off, must stay readable.
+  if (shouldClearHoundRefusal({ houndActive: currentTxRole === 'hound', partner, prevPartner })) showHoundRefusal(null);
 
   // ── Pileup-mode toggle (FR-PILEUP-001) ───────────────────────────────
   // currentTxRole has already been updated above (if role was supplied).
@@ -927,10 +932,11 @@ decodesBody.addEventListener('click', (ev) => {
   const tr = /** @type {HTMLElement} */ (ev.target)?.closest?.('tr');
   const r  = /** @type {any} */ (tr)?.__decode;
   if (!tr || !r) return;
-  const actions = rowSheetActions(classifyDecodeRow(r.message, decodeRowContext()), currentTxRole === 'hound');
+  const sheetClass = classifyDecodeRow(r.message, decodeRowContext());
+  const actions = rowSheetActions(sheetClass, houndModeKind({ houndActive: currentTxRole === 'hound', clickStarted: currentHoundClickStarted }));
   if (actions.length === 0) return;   // a row with no action gets no sheet
   openTouchSheet({
-    title: 'Decode', detail: r.message,
+    title: sheetClass.fox ? 'Fox' : 'Decode', detail: r.message,
     buttons: actions.map((a) => ({
       label: a.label,
       run: () => {
@@ -1107,10 +1113,27 @@ for (const q of [PORTRAIT_QUERY, LANDSCAPE_QUERY]) {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applyPhoneLayout);
 else applyPhoneLayout();
 
-// ── Hound mode (FR-154, FR-155) ──────────────────────────────────────────
+// ── Hound mode (FR-154, FR-155, FR-161, FR-162) ──────────────────────────
 
-const houndModeEl    = /** @type {HTMLInputElement|null} */ (document.getElementById('hound-mode'));
-const houndNoticeEl  = document.getElementById('hound-notice');
+const houndModeEl      = /** @type {HTMLInputElement|null} */ (document.getElementById('hound-mode'));
+const houndModeRowEl   = document.getElementById('hound-mode-row');
+const houndNoticeEl    = document.getElementById('hound-notice');
+const houndNoticeLine2 = document.getElementById('hound-notice-line2');
+
+/** The Hound switch row, the notice and its second line, from the mode, how it started and the stored setting (houndMode.js). */
+function updateHoundUi() {
+  const houndActive = currentTxRole === 'hound';
+  const ui = houndUiState({ houndActive, showHoundSwitch: houndSwitchSetting, clickStarted: currentHoundClickStarted });
+  if (houndModeEl)      houndModeEl.checked = houndActive;
+  if (houndModeRowEl)   houndModeRowEl.hidden = !ui.rowShown;
+  if (houndNoticeEl)    houndNoticeEl.hidden = !ui.noticeShown;
+  if (houndNoticeLine2) houndNoticeLine2.textContent = ui.secondLine;
+}
+
+/** Takes `houndClickStarted` from a TX status when it carries one (the daemon omits it where it cannot say). @param {any} status */
+function noteHoundClickStarted(status) {
+  if (typeof status?.houndClickStarted === 'boolean') currentHoundClickStarted = status.houndClickStarted;
+}
 const houndRefusalEl = document.getElementById('hound-refusal');
 
 /** @param {string|null} reason  the daemon's refusal code, or null to clear the line */
@@ -1122,8 +1145,10 @@ function showHoundRefusal(reason) {
 
 houndModeEl?.addEventListener('change', async () => {
   houndModeEl.disabled = true;
+  showHoundRefusal(null);
   try {
     const status = await postTxHoundMode(houndModeEl.checked);
+    noteHoundClickStarted(status);
     renderTxPanel(
       status.state             ?? 'Idle',
       status.partner           ?? null,
@@ -1182,6 +1207,30 @@ txResendBtnEl?.addEventListener('click', async () => {
   updateResendButton();
 });
 
+/**
+ * FR-160, FR-163: marks a Fox row with text as well as colour: a "Fox" badge in the message cell, a "worked" badge when the Fox is
+ * already in the log on this band, the tooltip, and a pointer cursor where a double-click will call the Fox. The message text itself
+ * stays one text node, so copying the cell still copies the message.
+ * @param {HTMLTableRowElement} tr @param {HTMLTableCellElement} cell @param {any} r
+ * @param {ReturnType<typeof classifyDecodeRow>} cls
+ */
+function decorateFoxRow(tr, cell, r, cls) {
+  const badge = document.createElement('span');
+  badge.className = 'fox-badge';
+  badge.textContent = 'Fox';
+  const badges = [badge];
+  if (showWorkedTag(cls, r.workedBefore)) {
+    const worked = document.createElement('span');
+    worked.className = 'fox-worked-badge';
+    worked.textContent = 'worked';
+    worked.title = WORKED_TAG_TITLE;
+    badges.push(worked);
+  }
+  cell.prepend(...badges);
+  tr.title = foxRowTitle(cls);
+  if (cls.foxCallable) tr.style.cursor = 'pointer';
+}
+
 function handleDecodes(results) {
   if (!results || results.length === 0) return;
 
@@ -1202,7 +1251,8 @@ function handleDecodes(results) {
     tr.appendChild(makeCell(snrStr));
     tr.appendChild(makeCell(dtStr));
     tr.appendChild(makeCell(String(r.freqHz)));
-    tr.appendChild(makeCell(r.message));
+    const messageCell = makeCell(r.message);   // FR-160: a Fox row gets its badges below, once the row is classified
+    tr.appendChild(messageCell);
     tr.appendChild(makeCell(formatRegion(r.region)));
 
     // Worked-before Ctc/DXCC/Cnt/CQz/ITz columns (qso-confirmation /
@@ -1250,6 +1300,7 @@ function handleDecodes(results) {
     const rowClass = classifyDecodeRow(r.message, decodeRowContext());
     applyDecodeRowClasses(tr, rowClass);
     if (rowClass.cq) tr.style.cursor = 'pointer';
+    if (rowClass.fox) decorateFoxRow(tr, messageCell, r, rowClass);   // FR-160, FR-163
     const msgTokens = r.message.split(' ');
 
     // Task 7.5 / 7.7 — Caller responder highlighting and click-to-select.
@@ -1315,7 +1366,15 @@ function handleDecodes(results) {
       // history this cleanup used to live under, above the removed block.
       window.getSelection()?.removeAllRanges();
       if (engageInFlight) return;
+
+      // FR-160/FR-161: a Fox row that cannot be called (its hash is unresolved, or it is the Fox signing us off) does nothing
+      // unless Hound mode was ticked by hand (FR-155: then any decode may name the Fox, and the daemon says why it cannot).
+      const houndKind = houndModeKind({ houndActive: currentTxRole === 'hound', clickStarted: currentHoundClickStarted });
+      if (rowClass.fox && !rowClass.foxCallable && houndKind !== 'manual') return;
+      // A callable Fox row picked while Hound mode is off starts Hound mode and the engagement in one step (the daemon decides).
+      const houndPick = rowClass.fox && rowClass.foxCallable && houndKind === 'off';
       engageInFlight = true;
+      showHoundRefusal(null);
 
       try {
         let status;
@@ -1325,7 +1384,8 @@ function handleDecodes(results) {
             r.freqHz,
             tr.dataset.cqCycleStartUtc,
             /* confirm */ false,
-            r.snr);
+            r.snr,
+            houndPick);
         } catch (err) {
           const code = /** @type {any} */ (err)?.status;
 
@@ -1334,8 +1394,7 @@ function handleDecodes(results) {
           // exactly like the 422 "not actionable" case below.
           if (code === 409 && /** @type {any} */ (err)?.requiresConfirmation) {
             const reason = /** @type {any} */ (err)?.reason || 'This callsign looks implausible.';
-            const proceed = window.confirm(
-              `${reason}\n\nTransmit to this target anyway?`);
+            const proceed = window.confirm(confirmDialogText(reason));
             if (!proceed) {
               console.info('D-CALLER-012: engagement rejected, operator declined to override:', r.message);
               try {
@@ -1345,18 +1404,21 @@ function handleDecodes(results) {
               return;
             }
 
+            // The retry carries houndPick too: without it a confirmed click-start would arrive as a plain pick and be refused.
             status = await postTxEngageDecode(
               r.message,
               r.freqHz,
               tr.dataset.cqCycleStartUtc,
               /* confirm */ true,
-              r.snr);
+              r.snr,
+              houndPick);
           } else {
             throw err;
           }
         }
 
         showHoundRefusal(null);
+        noteHoundClickStarted(status);
         renderTxPanel(
           status.state             ?? 'Idle',
           status.partner           ?? null,
@@ -1472,6 +1534,8 @@ function applyConfig(config) {
   // Task 6.8: extract callsign and grid from tx config; refresh message rows.
   if (config.tx?.callsign) { txCallsign = config.tx.callsign; if (callsignFilterText !== '') reapplyDecodeFilterToRenderedRows(); }   // FR-165: the own-call exception follows the callsign
   if (config.tx?.grid)     txGrid     = config.tx.grid;
+  houndSwitchSetting = config.tx?.showHoundSwitch === true;   // FR-162
+  updateHoundUi();
   // Task 7.6: read callerPartnerSelect for decode-responder row click handling.
   // Guard against null/undefined (not falsy) so 'First' (which is truthy anyway)
   // and 'None' are both accepted, and any future integer serialisation artefacts
@@ -1580,6 +1644,7 @@ function applyTxStatus(status) {
   }
   // FR-130: an armed Resend last shows, and goes, on every page.
   resendArmedForMs = Date.parse(status.resendArmedForUtc ?? '') || null;
+  noteHoundClickStarted(status);   // FR-161
   renderTxPanel(
     status.state             ?? 'Idle',
     status.partner           ?? null,
@@ -2125,6 +2190,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (txAbortBtnEl) {
     txAbortBtnEl.addEventListener('click', async () => {
       txAbortBtnEl.disabled = true;
+      showHoundRefusal(null);
       try {
         const status = await postTxAbort();
         renderTxPanel(

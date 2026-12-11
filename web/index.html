@@ -150,8 +150,10 @@
           </div>
 
           <!-- Hound mode (FR-154): work a DXpedition Fox. Off at every daemon start. -->
-          <div id="hound-mode-row" class="tx-pileup-row">
-            <label class="checkbox-label waterfall-hold-label">
+          <!-- FR-162: shown only while Hound mode is on, or when Settings asks for it (tx.showHoundSwitch). -->
+          <div id="hound-mode-row" class="tx-pileup-row" hidden>
+            <label class="checkbox-label waterfall-hold-label"
+                   title="Hound mode is for calling a DXpedition that uses FT8 DXpedition mode (Fox and Hounds). You do not need this switch for that: double-click a decode marked Fox.">
               <input type="checkbox" id="hound-mode">
               Hound mode (work a DXpedition Fox)
             </label>
@@ -159,6 +161,7 @@
           <p id="hound-notice" class="tx-notice" hidden>
             Hound mode is on: keep ALC at zero; transmit audio is low in the passband.
             Double-click a decode of the Fox to call it.
+            <span id="hound-notice-line2" class="hound-notice-line2"></span>
           </p>
           <p id="hound-refusal" class="tx-notice" role="alert" hidden></p>
 

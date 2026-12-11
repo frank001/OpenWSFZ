@@ -20,7 +20,7 @@ first, is in [`docs/multi-mode/PLAN.md`](docs/multi-mode/PLAN.md).
 ## Status
 
 > **Pre-release — source only.** No binaries are distributed yet.
-> The current release is **v1.16**. v1.0 marks the project's first milestone:
+> The current release is **v1.17**. v1.0 marks the project's first milestone:
 > the software completes confirmed two-way contacts end-to-end over RF
 > (RX + CAT rig control + TX on-air), and has done so routinely on the
 > author's station since mid-2026. v1.0 scope: FT8 receive and transmit,
@@ -130,9 +130,28 @@ the correction in issue [#215](https://github.com/frank001/OpenWSFZ/issues/215).
   calls via `QsoCallerService`, completing both FT8 TX roles. TX is enabled,
   disabled, and monitored directly from the main page, with button visual
   states distinguishing "armed but idle" from "transmitting now".
-- **Hound mode (working a DXpedition Fox)** — switch it on in the TX panel (it is
-  off after every daemon start), set the TX offset to 1000 Hz or higher, and
-  double-click a decode of the Fox. The station calls the Fox up to 4 times in the
+- **Hound mode (working a DXpedition Fox), v1.17** — a decode that is a DXpedition (FT8
+  DXpedition mode, type 0.1) message is **marked "Fox"** in the decode list (a badge, a
+  tooltip and an amber row, in all four shipped palettes; RTTY Roundup rows, plain CQs
+  and ordinary messages are not marked). Set the TX offset to 1000 Hz or higher and
+  **double-click a marked Fox row** (on a phone: tap it and choose "Call this Fox"): that
+  starts Hound mode and the call in one step, and Hound mode **switches itself off when
+  that call ends**, however it ends. A refused click (an offset below 1000 Hz, for
+  example) shows its reason and leaves Hound mode off. A Fox row with the badge "worked"
+  is already in your log on this band; a Fox counts one QSO per band, so the daemon asks
+  before calling it again (FT8 only: FT4 will need band and mode). Hound mode, however it
+  was started, also switches off after a **completed QSO** with a Fox (the Fox's `RR73`),
+  without waiting for the log dialog. After the Fox has sent its report, a double-click
+  that would leave the QSO asks first, and a double-click on the same Fox changes
+  nothing. While a click-started call is still on, double-clicking an ordinary decode
+  (for example a CQ) ends Hound mode and answers it as usual (provisional rule). To call a
+  Fox that you see only as a CQ, tick the Hound mode switch and double-click its CQ. The
+  switch itself is hidden on the main page while Hound mode is off, unless **Settings →
+  General → "Show the Hound mode switch on the main page"** is ticked (stored in the daemon
+  config); while Hound mode is on the switch and a notice are always shown. Hound mode is
+  off after every daemon start. The **first call is always a whole transmission**: picked
+  later than 2.36 s into one of your slots, it waits for the start of your next slot
+  (up to 30 s) instead of going out with its beginning cut off. The station calls the Fox up to 4 times in the
   opposite period; when the Fox reports, it answers on the Fox's audio frequency
   (at most 3 times, repeats moved 300 Hz), and logs the QSO when the Fox's `RR73`
   arrives. No `73` is sent. **Abort TX** or switching Hound mode off stops it.

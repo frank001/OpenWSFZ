@@ -51,6 +51,8 @@
   --color-row-partner-bg:             rgba(180, 40, 40, 0.18);
   --color-row-responder-bg:           rgba(40, 160, 130, 0.18);
   --color-row-responder-hover-bg:     rgba(40, 160, 130, 0.32);
+  --color-row-fox-bg:                 rgba(140, 100, 220, 0.22);
+  --color-row-fox-hover-bg:           rgba(140, 100, 220, 0.36);
   /* Waterfall and spectrum */
   --color-waterfall-panel-bg:         #000;
   --color-wf-axis-tick:               rgba(255, 255, 255, 0.35);
@@ -1306,6 +1308,31 @@ select#dial-freq {
 #decodes-table tr.decode-cq:hover td {
   background: var(--color-row-cq-hover-bg);
 }
+
+/* ── Decode table — DXpedition Fox rows (FR-160) ───────────────────────── */
+/* An amber row, distinct from the CQ green, the partner red and the responder teal. A Fox row that
+   also names us keeps the partner colour (.decode-partner comes after this rule). The "Fox" badge
+   carries the meaning in text, so the colour is never the only mark. */
+.decode-fox {
+  background-color: var(--color-row-fox-bg);
+}
+#decodes-table tr.decode-fox:not(.decode-partner):hover td {
+  background: var(--color-row-fox-hover-bg);   /* same td-repaint-masks-tr fix as .decode-cq:hover above */
+}
+.fox-badge, .fox-worked-badge {
+  display: inline-block;
+  margin-right: 0.35em;
+  padding: 0 0.3em;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  font-size: 0.72em;
+  font-weight: 700;
+  line-height: 1.4;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+.fox-worked-badge { font-weight: 600; color: var(--color-muted); }
+.hound-notice-line2 { display: block; }
 
 /* ── Decode table — rows addressed to the operator ──────────────────────── */
 /* Subdued red marks any decoded row whose message contains the operator's   */

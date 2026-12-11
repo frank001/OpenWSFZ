@@ -90,6 +90,10 @@ const txTransmitAllowed = /** @type {HTMLInputElement} */ (document.getElementBy
 /** The value the page loaded; the save posts it only when the operator changed it. */
 let _loadedTransmitAllowed = true;
 
+// FR-162: "Show the Hound mode switch on the main page" (tx.showHoundSwitch, stored in the daemon config).
+const txShowHoundSwitch = /** @type {HTMLInputElement} */ (document.getElementById('tx-show-hound-switch'));
+let _loadedShowHoundSwitch = false;
+
 // Restart Daemon action (remote-daemon-restart).
 const restartDaemonBtn     = /** @type {HTMLButtonElement} */ (document.getElementById('restart-daemon-btn'));
 const restartDaemonStatus  = /** @type {HTMLElement}       */ (document.getElementById('restart-daemon-status'));
@@ -490,6 +494,7 @@ function snapshotForm() {
       callerPartnerSelect:  generalCallerPartnerSelect?.value ?? 'First',
       qsoConfirmation:      generalQsoConfirmation?.checked ?? true,
       transmitAllowed:      txTransmitAllowed.checked,
+      showHoundSwitch:      txShowHoundSwitch?.checked ?? false,
     },
     // FR-043: include frequency table in dirty-state comparison (FR-040).
     _frequencies:         snapshotFrequencies(),
@@ -1053,6 +1058,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const tx = config.tx ?? {};
     _loadedTransmitAllowed    = tx.transmitAllowed ?? true;
     txTransmitAllowed.checked = _loadedTransmitAllowed;
+    _loadedShowHoundSwitch    = tx.showHoundSwitch ?? false;
+    if (txShowHoundSwitch) txShowHoundSwitch.checked = _loadedShowHoundSwitch;
     txCallsign.value          = tx.callsign        ?? 'Q1OFZ';
     txGrid.value              = tx.grid            ?? 'JO33';
     // A-02: pre-populate numeric TX fields so Save does not submit browser default (0).
@@ -1697,6 +1704,8 @@ saveBtn.addEventListener('click', async () => {
   // FR-134: posted only when changed, so a page opened before another one switched transmitting off
   // cannot switch it on again with an unrelated save.
   Object.assign(tx, changedSetting('transmitAllowed', _loadedTransmitAllowed, txTransmitAllowed.checked));
+  // FR-162: posted only when changed, so a page that loaded before the setting changed elsewhere cannot undo it with an unrelated save.
+  Object.assign(tx, changedSetting('showHoundSwitch', _loadedShowHoundSwitch, txShowHoundSwitch?.checked ?? false));
 
   // FR-043: collect current frequency table entries for parallel POST.
   const freqEntries = collectFrequencies();
@@ -1796,6 +1805,7 @@ saveBtn.addEventListener('click', async () => {
       refreshPskReporterStatus();
     }
     _loadedTransmitAllowed = txTransmitAllowed.checked;
+    _loadedShowHoundSwitch = txShowHoundSwitch?.checked ?? false;
     _loadedRemoteAccess    = currentRemoteAccess();
     updateRemoteAccessWarning();
     _loadedPtt = ptt;

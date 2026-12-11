@@ -1508,7 +1508,8 @@ public static class WebApp
             var lastTxMessage        = qsoController?.LastTxMessage;
             var resendArmedFor       = qsoController?.ResendArmedUtc?.UtcDateTime.ToString("O");
             return TypedResults.Ok(new TxStatusResponse(
-                state.ToString(), partner, autoAnswerEnabled, role, callerPartnerSelect, keying, lastTxMessage, resendArmedFor));
+                state.ToString(), partner, autoAnswerEnabled, role, callerPartnerSelect, keying, lastTxMessage, resendArmedFor,
+                HoundClickStarted: houndMode?.IsClickStarted ?? false));
         });
 
         app.MapPost("/api/v1/tx/enable", async (IConfigStore store, CancellationToken ct) =>
@@ -1746,28 +1747,37 @@ public static class WebApp
             }
 
             // ── Hound mode (FR-155): the picked row names the Fox ──────────────────
-            if (houndMode?.IsHoundMode == true)
+            // FR-161: also a Fox row picked while Hound mode is off (houndPick): the daemon checks the pick, then switches on.
+            if (houndMode is not null && (houndMode.IsHoundMode || req.HoundPick))
             {
-                var pick = await houndMode.EngageFoxAsync(req.Message, cycleStart, req.Confirm, ct).ConfigureAwait(false);
-                if (pick.RequiresConfirmation)
-                    return Results.Json(
-                        new EngagementRejectedResponse(pick.Reason ?? "Rejected."),
-                        AppJsonContext.Default.EngagementRejectedResponse,
-                        statusCode: StatusCodes.Status409Conflict);
-                if (!pick.Accepted)
-                    return Results.Json(
-                        new HoundRefusedResponse(pick.Reason ?? "refused"),
-                        AppJsonContext.Default.HoundRefusedResponse,
-                        statusCode: StatusCodes.Status409Conflict);
+                var pick = await houndMode.PickAsync(req.Message, cycleStart, req.Confirm, req.HoundPick, ct).ConfigureAwait(false);
+                if (pick.FallThrough)
+                {
+                    // FR-164 rule M2: an ordinary row during a click-started call ended Hound mode; it goes on as with Hound mode off.
+                }
+                else
+                {
+                    if (pick.RequiresConfirmation)
+                        return Results.Json(
+                            new EngagementRejectedResponse(pick.Reason ?? "Rejected."),
+                            AppJsonContext.Default.EngagementRejectedResponse,
+                            statusCode: StatusCodes.Status409Conflict);
+                    if (!pick.Accepted)
+                        return Results.Json(
+                            new HoundRefusedResponse(pick.Reason ?? "refused"),
+                            AppJsonContext.Default.HoundRefusedResponse,
+                            statusCode: StatusCodes.Status409Conflict);
 
-                return TypedResults.Ok(new TxStatusResponse(
-                    qsoController.State.ToString(),
-                    qsoController.Partner,
-                    AutoAnswerEnabled:   TxArmed(store),
-                    Role:                qsoController.Role.ToString().ToLowerInvariant(),
-                    CallerPartnerSelect: store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First",
-                    Keying:              qsoController.Keying,
-                    LastTxMessage:       qsoController.LastTxMessage));
+                    return TypedResults.Ok(new TxStatusResponse(
+                        qsoController.State.ToString(),
+                        qsoController.Partner,
+                        AutoAnswerEnabled:   TxArmed(store),
+                        Role:                qsoController.Role.ToString().ToLowerInvariant(),
+                        CallerPartnerSelect: store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First",
+                        Keying:              qsoController.Keying,
+                        LastTxMessage:       qsoController.LastTxMessage,
+                        HoundClickStarted:   houndMode.IsClickStarted));
+                }
             }
 
             // ── Abort-if-not-Idle helper ───────────────────────────────────────────
@@ -2045,7 +2055,8 @@ public static class WebApp
                 Role:                qsoController.Role.ToString().ToLowerInvariant(),
                 CallerPartnerSelect: store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First",
                 Keying:              qsoController.Keying,
-                LastTxMessage:       qsoController.LastTxMessage));
+                LastTxMessage:       qsoController.LastTxMessage,
+                HoundClickStarted:   houndMode.IsClickStarted));
         });
 
         // ── POST /api/v1/tx/caller-partner-select (FR-PILEUP-001) ────────────

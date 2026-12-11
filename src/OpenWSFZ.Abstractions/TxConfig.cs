@@ -50,7 +50,9 @@ public sealed record TxConfig
         string                 retainedPropMode     = "",
         RigInterlockConfig?    rigInterlock         = null,
         // FR-134: a missing key must load as allowed (same reason as qsoConfirmation above).
-        bool                   transmitAllowed      = true)
+        bool                   transmitAllowed      = true,
+        // FR-162: a missing key must load as off.
+        bool                   showHoundSwitch      = false)
     {
         AutoAnswer          = autoAnswer;
         Callsign            = callsign;
@@ -68,6 +70,7 @@ public sealed record TxConfig
         RetainedPropMode    = retainedPropMode;
         RigInterlock        = rigInterlock ?? new RigInterlockConfig();
         TransmitAllowed     = transmitAllowed;
+        ShowHoundSwitch     = showHoundSwitch;
     }
 
     /// <summary>
@@ -182,6 +185,12 @@ public sealed record TxConfig
     /// every path and no TX audio is played; releasing is never refused. Default <c>true</c>.
     /// </summary>
     public bool TransmitAllowed { get; init; } = true;
+
+    /// <summary>
+    /// "Show the Hound mode switch on the main page" (FR-162). Default <c>false</c>: the switch row is shown only while
+    /// Hound mode is on. Stored in the daemon config so the phone and the desktop agree.
+    /// </summary>
+    public bool ShowHoundSwitch { get; init; } = false;
 
     /// <summary>Optional transmit interlock on the rig state (issue #252, FR-116). Off by default.</summary>
     public RigInterlockConfig RigInterlock { get; init; } = new();

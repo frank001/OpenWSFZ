@@ -248,6 +248,26 @@ public sealed class ConfigSaveOverlayTests
         JsonNode.Parse(await GetConfigJsonAsync(client))!["tx"]!["transmitAllowed"]!.GetValue<bool>().Should().BeFalse();
     }
 
+    [Fact(DisplayName = "FR-162: a save that posts tx.showHoundSwitch stores it and keeps the rest of tx; one that does not post it keeps it")]
+    public async Task ShowHoundSwitch_IsStoredAndKept()
+    {
+        using var factory = new WebTestFactory();
+        var client = factory.CreateClient();
+        await SeedAsync(factory, new AppConfig { Tx = new TxConfig { Callsign = "Q1OFZ", Grid = "JO33" } });
+
+        (await GetConfigJsonAsync(client)).Should().Contain("\"showHoundSwitch\":false", "it defaults to off");
+
+        (await PostAsync(client, """{ "tx": { "showHoundSwitch": true } }""")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var tx = JsonNode.Parse(await GetConfigJsonAsync(client))!["tx"]!;
+        tx["showHoundSwitch"]!.GetValue<bool>().Should().BeTrue();
+        tx["callsign"]!.GetValue<string>().Should().Be("Q1OFZ");
+
+        (await PostAsync(client, """{ "tx": { "grid": "JO22" } }""")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var after = JsonNode.Parse(await GetConfigJsonAsync(client))!["tx"]!;
+        after["showHoundSwitch"]!.GetValue<bool>().Should().BeTrue("an unrelated save does not reset it");
+        after["grid"]!.GetValue<string>().Should().Be("JO22");
+    }
+
     [Fact(DisplayName = "FR-137: T16: (#213) a stale body with ptt rewrites the method; a body without ptt keeps it")]
     public async Task PttSection_StaleBodyAndBodyWithout()
     {
