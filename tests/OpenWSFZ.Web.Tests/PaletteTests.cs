@@ -512,12 +512,18 @@ public sealed class PaletteTests : IAsyncLifetime
     // Pinned by dev-tasks/2026-12-05-shipped-palettes.md and 2026-12-05-idle-tx-colour-and-neon.md (QA, with the
     // Captain's approval; Neon is final per QA's message of 2026-12-06). A change of a shipped file is a change of
     // an approved palette: it needs a ruling, not a new hash here.
+    //
+    // Re-pinned once, 2026-12-11, for FR-160 (Hound mode UI): the ruling is design D4 of openspec/changes/hound-mode-ui
+    // (Architect, "the new tokens go ... into all four shipped palettes"), task 1.4 and dev-tasks/2026-12-11-hound-mode-ui-fr160-164.md
+    // (QA; the Captain's go for the sprint, 2026-12-11). Each of the four files differs from the approved copy by exactly the two
+    // added lines --color-row-fox-bg and --color-row-fox-hover-bg and nothing else. The Captain has not yet seen the four Fox colours:
+    // QA shows him them in the after-screenshots (D8 item 6); if he changes a value, this pin moves with it.
     private static readonly Dictionary<string, string> ApprovedShippedHashes = new(StringComparer.Ordinal)
     {
-        ["Crimson red.json"] = "8055c98b9680534f08bb683b6f76d1ee515df632bd9797f819990f3e22e8bfb8",
-        ["Navy blue.json"]   = "3c462bffe939daa7305f2e433fcbff3df938584b142bf61332420d740a422f18",
-        ["Neon.json"]        = "4b52f90fd55651e39f99eb48913296283e5a1bbbd72740a6e3b43c835374dc85",
-        ["Pastel.json"]      = "f5420cae6f51499fe816f8e36826d451af86b79ec61c89feb84c3e0939726518",
+        ["Crimson red.json"] = "5c64d293be0be7096a46cfb87160f447d12780aea8c1ae3886d0e0382c13a086",   // was 8055c98b... before FR-160
+        ["Navy blue.json"]   = "44da09612a03afb1c21ab03f55586f664d3c194af1279b5fe4bfd04b5d5ee626",   // was 3c462bff...
+        ["Neon.json"]        = "fd9040e5ce2cdb6a25cd1495ce45d245dba08bff6331b05a1c5c043dd8e7c628",   // was 4b52f90f...
+        ["Pastel.json"]      = "00f9092d93fa413de3d733365d75e8030203854ce205708e8f6c6c1caa225ad5",   // was f5420cae...
     };
 
     [Fact(DisplayName = "FR-144: T31: the shipped files are byte-identical to the approved copies, and the list is the folder")]
