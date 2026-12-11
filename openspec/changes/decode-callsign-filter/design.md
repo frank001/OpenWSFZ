@@ -1,6 +1,7 @@
 # Design: callsign text filter in the waterfall bar (FR-165)
 
-Read against `main` `ae73e226`. Synthetic calls only (NFR-021): our call `Q1OFZ`, other stations `Q3FOX`, `Q9ABC`, `Q9XYZ`.
+Read against `main` `ae73e226`; rebased onto `3f4f80ca` (v1.15), where every cited file is unchanged. FR-165 is free on `main`
+(FR-160 to FR-164 are reserved by `hound-mode-ui`). Synthetic calls only (NFR-021): our call `Q1OFZ`, other stations `Q3FOX`, `Q9ABC`, `Q9XYZ`.
 
 ## D1. Display only, separate from the existing decode filter
 
