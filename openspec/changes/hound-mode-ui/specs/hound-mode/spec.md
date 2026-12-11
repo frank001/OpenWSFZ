@@ -101,8 +101,8 @@ be called without the switch.
 
 ### Requirement: FR-163 A Fox already worked on this band is tagged, and calling it again asks first
 
-A Fox row whose Fox is already in the ADIF log on the current band (the same station, including a `/`-portable variant, at any
-time in the log) SHALL carry a visible "worked" tag with a tooltip that explains why calling again wastes the Fox's slots. The
+The decode list SHALL tag a Fox row whose Fox is already in the ADIF log on the current band (the same station, including a
+`/`-portable variant, at any time in the log) with a visible "worked" tag with a tooltip that explains why calling again wastes the Fox's slots. The
 answer SHALL come from the worked-before index built from the whole ADIF log, so it survives a daemon restart. Before a Hound
 engagement starts with such a Fox, from any row and whether Hound mode was on or off, the daemon SHALL ask the operator to
 confirm, with that reason, through the existing engagement confirmation. When the operator confirms, the engagement starts.
