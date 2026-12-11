@@ -122,3 +122,38 @@ When the current band is unknown, no tag SHALL be shown and no question asked. T
 
 - **WHEN** the QSO with `Q3FOX` on 20 m was logged and the daemon has restarted since
 - **THEN** a Fox row of `Q3FOX` on 20 m still carries the "worked" tag
+
+### Requirement: FR-164 A pick during a running Hound engagement does not silently lose a QSO
+
+While a Hound engagement is in its report phase (the Fox's report to us has been received), the daemon SHALL ask the operator to
+confirm, through the existing engagement confirmation, before any pick ends or replaces that engagement. If the operator
+cancels, the engagement SHALL continue unchanged. A pick of the same Fox in the report phase SHALL change nothing. While the
+engagement is still calling, a pick of another Fox SHALL replace it without a question. While Hound mode is click-started
+(FR-161), a pick of a row that is not a type 0.1 message SHALL end the engagement, switch Hound mode off, and be handled as it
+would be with Hound mode off (provisional, pending the Captain's look). While Hound mode was ticked by hand, such a pick SHALL
+remain a Fox pick (FR-155).
+
+#### Scenario: Another Fox after its report
+
+- **WHEN** `Q3FOX` has sent us its report and the operator double-clicks a Fox row of `Q4FOX`
+- **THEN** a question is shown and the engagement with `Q3FOX` continues until the operator confirms
+
+#### Scenario: The same Fox again
+
+- **WHEN** `Q3FOX` has sent us its report and the operator double-clicks another row of `Q3FOX`
+- **THEN** nothing changes: no restart, no extra transmission, the count of reports sent is kept
+
+#### Scenario: Another Fox while calling
+
+- **WHEN** the Hound is still calling `Q3FOX` and the operator double-clicks a Fox row of `Q4FOX`
+- **THEN** the engagement with `Q4FOX` starts at once
+
+#### Scenario: An ordinary CQ during a click-started call
+
+- **WHEN** Hound mode is click-started, the Hound is calling `Q3FOX`, and the operator double-clicks `CQ Q9XYZ AB12`
+- **THEN** Hound mode switches off and `CQ Q9XYZ AB12` is answered as with Hound mode off
+
+#### Scenario: An ordinary CQ in a manual Hound mode
+
+- **WHEN** Hound mode was ticked by hand, the Hound is calling `Q3FOX`, and the operator double-clicks `CQ Q9XYZ AB12`
+- **THEN** `Q9XYZ` is picked as the Fox (FR-155)

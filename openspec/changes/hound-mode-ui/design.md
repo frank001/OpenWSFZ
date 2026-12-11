@@ -113,19 +113,19 @@ double-click its CQ. The user documentation says so in one sentence.
 
 ## D3. Row actions (QA's question 3: "Call this Fox" on every row in Hound mode)
 
-**Ruling: it stays while Hound mode is on.** FR-155 lets the operator pick the Fox from its CQ or a standard message, and
+**Ruling: it stays while Hound mode is on by hand.** (A click-started mode is different, see the third column and D3a.) FR-155 lets the operator pick the Fox from its CQ or a standard message, and
 those rows cannot be told apart from anyone else's (D1). Removing the action would remove the only way to pick a Fox that has
 not yet sent a type 0.1 message. The daemon's later check (`TryIdentifyFox`, refusal shown) is the right place for it.
 
 With Hound mode **off**, `rowSheetActions` gains a Fox-row case. Precedence: the Fox case wins over `partner`, because a
 type 0.1 row that names us has no answerer meaning (with Hound off, engage-decode on it is a 422 today):
 
-| Row | Hound off | Hound on |
-|---|---|---|
-| Fox row, callable | `[Call this Fox]` (sends `houndPick: true`) | `[Call this Fox]` (as today) |
-| Fox row, unresolved `<...>` | `[]` (no sheet) | `[Call this Fox]` (as today; the daemon refuses with "fox-not-identified") |
-| Fox row, first call ours (the Fox's `RR73` to us) | `[]` (no sheet) | `[Call this Fox]` (as today: Hound mode on is a deliberate choice) |
-| any other row | unchanged | `[Call this Fox]` (as today) |
+| Row | Hound off | Hound on, ticked by hand | Hound on, click-started (D3a, provisional) |
+|---|---|---|---|
+| Fox row, callable | `[Call this Fox]` (sends `houndPick: true`) | `[Call this Fox]` (as today) | `[Call this Fox]` |
+| Fox row, unresolved `<...>` | `[]` (no sheet) | `[Call this Fox]` (as today; the daemon refuses with "fox-not-identified") | `[]` |
+| Fox row, first call ours (the Fox's `RR73` to us) | `[]` (no sheet) | `[Call this Fox]` (as today: Hound mode on is a deliberate choice) | `[]` |
+| any other row | unchanged | `[Call this Fox]` (as today) | the Hound-off actions (`Answer` where the row has one); it ends the Fox call (D3a) |
 
 Desktop: the row's existing double-click engage handler (`main.js:1253`) sends `houndPick: true` for a callable Fox row
 while Hound mode is off. A single click on a Fox row does nothing. Every action in the decode list that starts a
@@ -133,7 +133,52 @@ transmission is a double-click today, and a single-click transmit would be a new
 row has `cursor: pointer`. An unresolved one does not.
 
 Signature suggestion: `rowSheetActions(rowClass, houndMode)` where `rowClass` gains `fox: boolean` and
-`foxCallable: boolean` from `classifyDecodeRow`. The Developer may shape it differently. The table is the contract.
+`foxCallable: boolean` from `classifyDecodeRow`, and `houndMode` becomes `'off' | 'manual' | 'clickStarted'`. The Developer may
+shape it differently. The table is the contract.
+
+## D3a. A double-click during a running Hound engagement (Captain, 2026-12-11)
+
+The Captain raised this edge case: during a Fox QSO, the operator double-clicks another decode. **Today** (`main` `ae73e226`), any
+pick the daemon accepts aborts the running engagement and starts a new one at once, in every phase
+(`QsoControllerRouter.cs:278-293`). That is true even after the Fox has sent us its report, when its `RR73` may be one period
+away. The Fox has very likely logged us by then, and we lose the QSO from our own log.
+
+The Captain decided two rules (AskUserQuestion, 2026-12-11).
+
+**Rule M1: after the Fox's report, ask before leaving.** It applies to ANY Hound mode. While an engagement is in its report
+phase (`Engagement.InReportPhase`, `QsoHoundService.cs:81`: the Fox's report has been received):
+- a pick that would end or replace the engagement, whether another Fox or an ordinary row under M2, and is not `confirmed`, gets
+  `RequiresConfirmation` with the reason `Q3FOX has sent you its report and its RR73 may still come. Leave this QSO? It will not
+  be in your log.` If the operator confirms, the retry (with `confirm: true`, and `houndPick` as before) proceeds. If he cancels,
+  nothing changes and the engagement continues. If another confirmation reason applies as well (the engagement validator,
+  FR-163 "worked"), one dialog shows all the reasons.
+- a pick of **the same Fox** (same base call) is accepted and **changes nothing**: no restart, the report count is kept, nothing
+  extra is transmitted. Re-sending is already automatic (FR-156).
+- the check runs under `_houndGate` **before** any abort, as `Prepare` does today ("a refused pick leaves a running engagement
+  alone").
+
+While the engagement is still **calling** (no report yet), a pick of another Fox replaces it at once with no question, as
+today. That is the normal way to give up on a Fox that does not answer. A pick of the same Fox while calling restarts the call
+count, as today.
+
+**Rule M2 (PROVISIONAL): an ordinary row during a click-started Fox call ends Hound mode.** The Captain: "go with option 1
+for now, maybe I need first to see it to understand how it works." It applies only when the mode is click-started (D2). There,
+a double-click or sheet action on a row that is **not** a type 0.1 text (the daemon decides with `TrySplitDxpedition`, the
+same test as D1) means the operator has moved on:
+1. M1 applies first. In the report phase he is asked, and a cancel changes nothing.
+2. The router ends the engagement and switches Hound mode off exactly as in D2.4 (configured role, disarmed).
+3. The request then goes down the normal engage-decode path for the configured role, exactly as if Hound mode had been off
+   (abort-and-re-engage, its own refusals and its own 422 for a row that is not actionable).
+A Hound mode ticked by hand keeps today's rule: every row is a Fox pick (FR-155), because that is how a Fox is picked from its
+CQ. The page needs no new field for M2: with `houndPick` absent and a click-started mode, the router applies M2. With
+`houndPick` absent and a manual mode, today's behaviour stays byte for byte.
+
+The click-started notice line (D5) becomes: "It switches off when this call ends. Double-clicking any other decode
+ends it."
+
+🔴 **Provisional means:** QA shows him M2 working in the after-browser look (D8 item 9) and records his verdict in the review
+record **before the merge go is asked**. If he rejects it, the fallback is "pick it as a Fox" (the manual rule for click-started
+mode too). That drops step 2-3 and the third column of the D3 table, and nothing else in this change depends on M2.
 
 ## D4. The marking: label and tooltip first, colour second
 
@@ -164,7 +209,8 @@ Signature suggestion: `rowSheetActions(rowClass, houndMode)` where `rowClass` ga
 - Main page: `#hound-mode-row.hidden = !(houndActive || showHoundSwitch)`. While Hound mode is on, the row (its checkbox
   turns the mode off) and `#hound-notice` are shown **whatever the setting**. The notice text stays (FR-154). It gets a
   second line that depends on how the mode was started (D2 table), so that it is never wrong:
-  - click-started: "It switches off when this call ends."
+  - click-started: "It switches off when this call ends. Double-clicking any other decode ends it." (the second sentence is
+    there only while M2 stands, D3a)
   - ticked by hand: "It switches off by itself after a completed QSO with a Fox."
 - The checkbox label gains a `title` that explains it the same way as the Settings help line.
 - `#hound-refusal` stays visible after a refused click-start while Hound mode is off. Today it is cleared when Hound mode is
@@ -260,6 +306,13 @@ tag) and the phone. If the engagement validator also wants a confirmation, one d
   answer / reports exhausted / Abort / watchdog. Re-pick → stays on in both. Ticking the checkbox during a click-started
   mode makes it manual.
 - A second `RR73` from the Fox after a completed QSO: nothing transmitted, nothing logged, Hound mode still off.
+- **D3a M1** (both modes): report phase + another Fox → `RequiresConfirmation` and the engagement is untouched. Confirmed →
+  replaced. Cancelled (no retry) → the engagement continues, and a later `RR73` still logs the QSO. Report phase + the same Fox →
+  accepted, no restart, `ReportsSent` unchanged, nothing extra keyed. Calling phase + another Fox → replaced with no question
+  (today). One dialog when M1 and FR-163 both apply.
+- **D3a M2** (provisional): click-started + `CQ Q9XYZ AB12` while calling → Hound mode off, the configured role answers the CQ.
+  Click-started + that CQ in the report phase → the M1 question first; cancel → nothing changes. Manual + that CQ → a Hound pick
+  of `Q9XYZ` (today).
 - Prepare + worked-before (D5a): `ThisBand` and not confirmed → `RequiresConfirmation` with the reason. Confirmed → accepted.
   `DifferentBand`, `Never`, or no index → accepted with no question. The same question for a manual pick from a `CQ Q3FOX
   AB12` row. The band pin: a 14.074 MHz dial gives the band a logged 20 m QSO is registered under.
@@ -284,6 +337,9 @@ the way to inject one (a Playwright WebSocket stub, or the existing UI test harn
 6. The Fox row in each of the four shipped palettes (after only).
 7. A Fox row with the "worked" tag, and the confirm dialog after double-clicking it (after only).
 8. A manually ticked Hound mode: the notice with its manual second line (after only).
+9. **For the Captain's verdict on D3a M2 (a browser look, not only stills):** a click-started Fox call in its report phase,
+   then a double-click on an ordinary CQ row (the M1 dialog), then confirming (Hound mode off and the CQ answered normally).
+   Then the same sequence in a manually ticked mode (the CQ station is picked as the Fox). He decides whether M2 stays.
 
 🔒 **NFR-021 for screenshots:** the test daemon uses a **synthetic `ADIF.log` in the scratch folder** with `Q`-prefix calls
 only (so the "worked" tag has something to match). It is **never the Captain's `ADIF.log`**, which holds real calls that the

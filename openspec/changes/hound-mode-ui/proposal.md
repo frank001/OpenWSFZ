@@ -25,6 +25,10 @@ Three things are wrong with Hound mode's UI today (Captain, 2026-12-11):
 - **FR-163: A Fox already in the log on this band gets a "worked" tag, and the daemon asks before calling it again**
   (Captain, 2026-12-11: a Fox counts one QSO per band, so a repeat call wastes its slots). The answer comes from the
   existing worked-before index, which is built from the whole ADIF log (design D5a).
+- **FR-164: A double-click during a running Hound engagement does not silently lose a QSO** (Captain's edge case,
+  2026-12-11). After the Fox's report, any pick that would end the engagement asks first, and the same Fox again changes
+  nothing. While still calling, switching Fox is immediate. An ordinary row during a click-started call ends Hound mode
+  and gets its normal answer: **provisional**, he decides after seeing it (design D3a).
 - **FR-162: The Hound mode switch row is shown only while Hound mode is on**, or when a new Settings option "Show the Hound
   mode switch on the main page" (stored in the daemon config, default off) is ticked. While Hound mode is on, the notice and
   the switch to turn it off are always visible, whatever the setting.
@@ -33,7 +37,7 @@ Three things are wrong with Hound mode's UI today (Captain, 2026-12-11):
 
 ### Modified Capabilities
 
-- `hound-mode`: FR-160 to FR-163 added. The texts of FR-154 to FR-158 are unchanged. FR-161 adds what happens after
+- `hound-mode`: FR-160 to FR-164 added. The texts of FR-154 to FR-158 are unchanged. FR-161 adds what happens after
   FR-157's completion: Hound mode switches off.
 
 ## Impact
@@ -46,7 +50,7 @@ Three things are wrong with Hound mode's UI today (Captain, 2026-12-11):
   `QsoControllerRouter` and the engage-decode endpoint, one new `TxConfig` field for FR-162, and `IWorkedBeforeIndex`
   injected into `QsoHoundService.Prepare` for FR-163. This is managed code only:
   **no native change and no shim version change** (HK-011: a Developer session does it).
-- `REQUIREMENTS.md` FR-160 to FR-163; user documentation (the Hound section); `VERSION` minor bump.
+- `REQUIREMENTS.md` FR-160 to FR-164; user documentation (the Hound section); `VERSION` minor bump.
 - With no Fox on the air, the only visible change is that the Hound mode checkbox is gone from the main page.
 
 ## Out of scope

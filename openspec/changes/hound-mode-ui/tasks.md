@@ -22,7 +22,10 @@
       click-start (D5).
 - [ ] 1.7 `IWorkedBeforeIndex` into `QsoHoundService.Prepare`: the "already in your log on this band" confirmation, with the same
       band function as the index (D5a).
-- [ ] 1.8 `REQUIREMENTS.md` FR-160 to FR-163 with traceability. The Hound section of the user documentation covers: marked
+- [ ] 1.7a The D3a rules in the router, under `_houndGate` and before any abort: M1 (the report-phase question; the same Fox
+      changes nothing) and M2 (provisional: an ordinary row during a click-started call ends Hound mode and goes down the
+      normal engage path); the D3 table's third column in `rowSheetActions`; the notice's M2 sentence.
+- [ ] 1.8 `REQUIREMENTS.md` FR-160 to FR-164 with traceability. The Hound section of the user documentation covers: marked
       rows, the "worked" tag and its question, the double-click, the setting, how to call a Fox seen only by its CQ, and that
       Hound mode switches off after a completed QSO, however it was started. `VERSION`: minor bump over whatever `main` holds then.
 - [ ] 1.9 The tests in design D7 (`Q`-prefix calls only, NFR-021). The existing engage-decode, Hound, answerer, caller and
@@ -31,7 +34,9 @@
 ## 2. Not the Developer's (QA)
 
 - [ ] 2.1 HK-039 review record; `pre_merge_check` once (the branch has `src/` changes).
-- [ ] 2.2 The HK-005 **after** screenshots (design D8, all eight items) against a test daemon with no radio or audio device in
+- [ ] 2.1a 🔴 **Before asking for the merge go:** show the Captain D8 item 9 in a browser and record his verdict on D3a M2 in the
+      review record. If he rejects it, cut the fallback (D3a last paragraph) as a fix on the same branch.
+- [ ] 2.2 The HK-005 **after** screenshots (design D8, all nine items) against a test daemon with no radio or audio device in
       use and a synthetic `ADIF.log`; NFR-021 scan of every image; show the Captain the before/after pairs and the four palettes.
 - [ ] 2.3 Add "worked-before must compare band AND mode" to the open points of `docs/multi-mode/PLAN.md` when FT4 work starts
       (D5a).
