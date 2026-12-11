@@ -21,6 +21,11 @@ when the hash is unresolved (`<...>`): the daemon's `TryIdentifyFox` returns fal
 so offering a click would only produce "fox-not-identified". An unresolved Fox row is still marked (it is a Fox), but its
 tooltip says the call has not been received in full yet and it has no click action.
 
+A Fox row is also **not callable** when its **first** call is ours or our base call (`Q1OFZ RR73; Q9ABC <Q3FOX> -09`): that is the
+Fox signing us off (FR-157), and a double-click on it after the QSO is logged would call the same Fox again. It is marked (Fox
+and partner) and has no click action (QA review of `7628a772`). A row whose **second** call is ours
+(`Q9ABC RR73; Q1OFZ <Q3FOX> -12`, a report to us) stays callable: picking it starts calling that Fox, as FR-155 already allows.
+
 **Not marked**, and why (QA's brief; Captain 2026-12-11):
 
 - RTTY Roundup rows (`TU; Q9XYZ Q1ABC R 579 MA`, `Q9XYZ Q1ABC 579 MA`, `Q9XYZ Q1ABC 559 0013`). `isContestFormTokens`
@@ -52,6 +57,10 @@ managed-code change. It needs no native change.
    a. runs `_hound.Prepare(...)` **first**. A refusal or a needs-confirmation answer returns exactly as today (409
       `houndRefusal` / `requiresConfirmation`) with **Hound mode left off and the configured role untouched**. This works
       because `Prepare` reads only the config and the message, not the mode (`QsoHoundService.cs:228-265`).
+      🔴 **The confirmation retry.** When `Prepare` asks for confirmation (`QsoHoundService.cs:252-257`), the page asks the
+      operator and posts again with `confirm: true` (`main.js:1296-1301`). That second POST MUST carry `houndPick: true` as
+      well. Without it, a confirmed click-start arrives as a plain pick with Hound mode off and gets a 422 (QA review of
+      `7628a772`).
    b. if `Prepare` accepts, it switches Hound mode on exactly as `SetHoundModeAsync(true)` does (`QsoControllerRouter.cs:226-243`,
       including aborting the answerer and caller), marks the mode **click-started**, and starts the engagement.
 3. With `houndPick: true` and Hound mode already **on**, the request is handled exactly like today's Hound pick (FR-155). The
@@ -87,6 +96,7 @@ type 0.1 row that names us has no answerer meaning (with Hound off, engage-decod
 |---|---|---|
 | Fox row, callable | `[Call this Fox]` (sends `houndPick: true`) | `[Call this Fox]` (as today) |
 | Fox row, unresolved `<...>` | `[]` (no sheet) | `[Call this Fox]` (as today; the daemon refuses with "fox-not-identified") |
+| Fox row, first call ours (the Fox's `RR73` to us) | `[]` (no sheet) | `[Call this Fox]` (as today: Hound mode on is a deliberate choice) |
 | any other row | unchanged | `[Call this Fox]` (as today) |
 
 Desktop: the row's existing double-click engage handler (`main.js:1253`) sends `houndPick: true` for a callable Fox row
@@ -105,6 +115,7 @@ Signature suggestion: `rowSheetActions(rowClass, houndMode)` where `rowClass` ga
   - callable: `DXpedition Fox (FT8 DXpedition mode). Double-click to call it; Hound mode switches on for this call and off
     again when it ends.` (On a touch pointer the phone sheet's title says `Fox` instead; a tooltip does not exist there.)
   - unresolved: `DXpedition Fox; its call has not been received in full yet.`
+  - first call ours: `DXpedition Fox, signing off with you.`
 - New row class `decode-fox` with a background from a new palette token `--color-row-fox-bg` (group "Decode rows", label "Fox
   row", default an amber that is distinct from the CQ green, partner red and responder teal, e.g. `rgba(210, 150, 30, 0.20)`)
   and `--color-row-fox-hover-bg`. A row that is both Fox and partner keeps the **partner** background (it is addressed to us,
@@ -143,8 +154,9 @@ Signature suggestion: `rowSheetActions(rowClass, houndMode)` where `rowClass` ga
 
 **JS (`node --test`):**
 - `decodeRowClasses.test.js`, `isFoxRowTokens` / `classifyDecodeRow` returning `fox` and `foxCallable`:
-  - marked, callable: `Q9ABC RR73; Q1OFZ <Q3FOX> -12`, `Q1OFZ RR73; Q9ABC <Q3FOX> -09`, `Q9ABC RR73; Q9XYZ <Q3FOX/P> +03`
-  - marked, not callable: `Q9ABC RR73; Q1OFZ <...> -12`
+  - marked, callable: `Q9ABC RR73; Q1OFZ <Q3FOX> -12`, `Q9ABC RR73; Q9XYZ <Q3FOX/P> +03`
+  - marked, not callable: `Q9ABC RR73; Q1OFZ <...> -12`, `Q1OFZ RR73; Q9ABC <Q3FOX> -09` (first call ours), and the same
+    with our call set to `Q1OFZ/P`
   - **not marked:** `TU; Q9XYZ Q1ABC R 579 MA`, `Q9XYZ Q1ABC 579 MA`, `Q9XYZ Q1ABC 559 0013`, `CQ Q3FOX AB12`,
     `Q1OFZ Q3FOX -12`, `Q1OFZ Q3FOX RR73`, `Q9ABC RR73 Q1OFZ <Q3FOX> -12` (no `;`), `Q9ABC RR73; Q1OFZ Q3FOX -12` (no
     brackets), `Q9ABC RR73; Q1OFZ -12` (4 tokens)
@@ -160,6 +172,8 @@ Signature suggestion: `rowSheetActions(rowClass, houndMode)` where `rowClass` ga
   reports exhausted, Abort, and the watchdog (one test for each, or a theory).
 - Router: a click-start that is refused (offset 700 Hz) or needs confirmation leaves Hound mode off and the configured role
   active.
+- Router/endpoint: a click-start that needs confirmation, then the confirmed retry (`confirm: true`, `houndPick: true`), turns
+  Hound mode on (click-started) and starts the engagement.
 - Router: **re-pick while click-started** (D2.5): Hound mode stays on across the abort and the new start.
 - Router: a manual mode with `houndPick: true` stays on after the engagement ends. Ticking the checkbox during a
   click-started mode makes it manual.

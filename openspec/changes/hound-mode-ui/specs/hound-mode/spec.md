@@ -7,7 +7,8 @@ In the scenarios, our call is `Q1OFZ` and the Fox is `Q3FOX`.
 The decode list SHALL mark every row whose text is a DXpedition (type 0.1) message, whether Hound mode is on or off. A row is
 such a message exactly when the daemon's DXpedition parser accepts it: five tokens, the second is `RR73;`, the fourth is
 enclosed in `<` and `>`. The marking SHALL include the visible text "Fox" and a tooltip that explains it, and SHALL NOT rely on
-colour alone. A Fox row whose fourth field is the unresolved `<...>` SHALL be marked but SHALL NOT be callable. ARRL RTTY
+colour alone. A Fox row whose fourth field is the unresolved `<...>`, or whose first call is our call or its base call, SHALL be
+marked but SHALL NOT be callable while Hound mode is off. ARRL RTTY
 Roundup messages, plain CQs and standard messages SHALL NOT be marked. A Fox row that names our call SHALL also keep the
 existing partner marking.
 
@@ -26,11 +27,17 @@ existing partner marking.
 - **WHEN** `Q9ABC RR73; Q1OFZ <...> -12` is decoded
 - **THEN** the row is marked as Fox and as partner, and has no click action
 
+#### Scenario: The Fox signs us off
+
+- **WHEN** Hound mode is off and `Q1OFZ RR73; Q9ABC <Q3FOX> -09` is decoded
+- **THEN** the row is marked as Fox and as partner, and a double-click on it transmits nothing
+
 ### Requirement: FR-161 Calling a marked Fox starts Hound mode for that call only
 
 With Hound mode off, a double-click on a callable Fox row (on a touch screen: the row's "Call this Fox" action) SHALL start Hound
 mode and the engagement with that Fox in one step. The daemon SHALL check the pick, and refuse it for the same reasons and in the
-same way as FR-155, before it changes the mode. A refused pick SHALL show its reason and leave Hound mode off and the configured
+same way as FR-155, before it changes the mode; a pick that needs the operator's confirmation and is then confirmed SHALL start
+Hound mode in the same way. A refused pick SHALL show its reason and leave Hound mode off and the configured
 role unchanged. Hound mode started this way SHALL switch itself off, returning to the configured role with TX disarmed, when that
 engagement ends for any reason (logged, no answer, reports exhausted, Abort, watchdog, interlock). Starting a new engagement while
 one is running SHALL NOT switch it off in between. Hound mode switched on by hand SHALL stay on until it is switched off by hand.
