@@ -123,6 +123,23 @@ When the current band is unknown, no tag SHALL be shown and no question asked. T
 - **WHEN** the QSO with `Q3FOX` on 20 m was logged and the daemon has restarted since
 - **THEN** a Fox row of `Q3FOX` on 20 m still carries the "worked" tag
 
+### Requirement: FR-166 The Hound's first call is a whole transmission
+
+The Hound SHALL key its first call of an engagement only when the whole message fits in the slot, that is when it starts no later
+than the slot length minus the message length (2.36 s for FT8). When an engagement starts later than that in one of our own
+slots, the first call SHALL wait for the start of the next own slot. Later calls and reports, and the other roles, keep their
+existing timing.
+
+#### Scenario: Picked early in our slot
+
+- **WHEN** the operator picks `Q3FOX` 1.0 s into one of our slots
+- **THEN** the first call is keyed at once, with nothing cut from it
+
+#### Scenario: Picked late in our slot
+
+- **WHEN** the operator picks `Q3FOX` 5.0 s into one of our slots
+- **THEN** nothing is keyed in that slot, and the first call is keyed at the start of our next slot
+
 ### Requirement: FR-164 A pick during a running Hound engagement does not silently lose a QSO
 
 While a Hound engagement is in its report phase (the Fox's report to us has been received), the daemon SHALL ask the operator to

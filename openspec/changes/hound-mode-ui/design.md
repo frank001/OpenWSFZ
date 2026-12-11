@@ -1,8 +1,8 @@
-# Design: Hound mode UI (FR-160 to FR-164)
+# Design: Hound mode UI (FR-160 to FR-164, FR-166)
 
 Read against `main` `ae73e226`, then rebased onto `70bc92fc` (v1.16, revision row 2.02; the callsign filter FR-165 landed
 there). The `web/` line numbers are re-checked at `70bc92fc`, and every `src/` file cited is unchanged. FR-159 and FR-165 are
-taken on `main`, and this change uses FR-160 to FR-164. The Developer takes revision row **2.03** and **VERSION 1.17**
+taken on `main`, and this change uses FR-160 to FR-164 and FR-166 (FR-165 is the callsign filter). The Developer takes revision row **2.03** and **VERSION 1.17**
 (unless another sprint lands first). Rows are shown through `isRowVisible` (`main.js:515, 1237`), the callsign filter's
 combination with the decode filter. The Fox badge and the "worked" tag do not change visibility. Synthetic calls only (NFR-021): our call `Q1OFZ`, the Fox
 `Q3FOX`, other Hounds `Q9ABC`, `Q9XYZ`.
@@ -184,6 +184,44 @@ ends it."
 record **before the merge go is asked**. If he rejects it, the fallback is "pick it as a Fox" (the manual rule for click-started
 mode too). That drops step 2-3 and the third column of the D3 table, and nothing else in this change depends on M2.
 
+## D3b. The Hound's first call is a whole transmission (FR-166; Captain's question via QA, 2026-12-11)
+
+**Evidence** (his first live engagement, as QA reported it from the daemon log, aggregates only; the stamps are log stamps, not
+the time this was written): the first call keyed 5.0 s into our slot (log 22:47:50Z, slot start 22:47:45Z). Calls 2 to 4 were
+on the slot grid. There was no answer.
+
+**What happened, and why.** `QsoHoundService.Start` (`QsoHoundService.cs:304-330`) fires the first call at once when the
+current slot is ours (`PostWakeUp(slot)`, `:326`). The shared late-start rule (#259, `Ft8TimeHelper.AlignLateStart`) then keys
+any start before 11.25 s. It does this the way WSJT-X does: it **skips the start of the clip**, so every remaining symbol is at
+its proper time. At 5.0 s that skip is 4.5 s, which is 28 of the 79 symbols: the first Costas array and 21 of the first 29
+data symbols, about 63 of the 174 code bits. The Fox's decoder then has 2 of the 3 sync blocks and roughly a third of the
+codeword erased. Whether a Fox decodes that is **not measured** anywhere in this project. I would expect it only for a strong
+signal, and I state that as a guess, not a figure. A start of up to **2.36 s** (slot 15 s minus the 12.64 s clip) is a
+**whole** clip with nothing skipped and DT at most about +1.9 s, inside WSJT-X's ±2.48 s sync search (#259 design).
+
+**Answers to QA:**
+1. *Is the late first call intended?* No. FR-155 is silent on the start, and the behaviour came from sharing the transmit
+   path. For a Hound it is a poor trade. Calls are capped at 4 (`MaxCalls`, `:35`), so a partial first call can use up a
+   quarter of the attempts on a transmission the Fox probably cannot decode. **Ruling: the Hound's first call is keyed only
+   as a whole clip.** If the current slot is ours and the start would be more than 2.36 s into it (the whole-clip threshold
+   `AlignLateStart` already uses, not a new number), the first call waits for the next own slot, 30 s later at most. Use
+   the same threshold arithmetic as `AlignLateStart` (integer ticks; "whole" exactly when that function would return
+   `SkipSamples == 0`), not a second constant. Calls 2 to 4 and the reports are already on the grid. The 11.25 s rule stays as
+   it is for everything else.
+2. *Do the answerer and the caller already avoid this?* Only on the automatic path, where a decode arrives after its slot
+   ends and the reply goes out in the next slot. A **manual** double-click on a CQ keys late in the current window on purpose
+   (#259: `ArmPendingTarget`, `QsoAnswererService.cs:522`; the "late start ... skipping" log line at `:1920`). That is WSJT-X
+   behaviour, and a normal QSO has no 4-call budget. So the case is not new, but it costs more for the Hound. **The answerer
+   and the caller are NOT changed here.** Whether a manual answer should also wait for a whole slot is a separate question for
+   the Captain, if he wants it.
+3. *Where:* **in this sprint.** It is a few lines in `Start`, a file the sprint already changes (D2, D3a), and it applies to
+   every Hound start: manual, click-started, and a re-pick. **#356's bench test should pin it:** every Hound transmission in
+   the scripted engagement is keyed whole (no late-start skip in the log), and the first call of a pick made 5 s into our slot
+   goes out at the start of the next own slot.
+
+A re-pick (D3a) that replaces a calling engagement follows the same rule. An M1 "same Fox" pick changes nothing, so it never
+moves a call.
+
 ## D4. The marking: label and tooltip first, colour second
 
 - In the message cell, before the text, a small badge `<span class="fox-badge">Fox</span>`. It is text, so it is visible
@@ -320,6 +358,10 @@ tag) and the phone. If the engagement validator also wants a confirmation, one d
 - Prepare + worked-before (D5a): `ThisBand` and not confirmed → `RequiresConfirmation` with the reason. Confirmed → accepted.
   `DifferentBand`, `Never`, or no index → accepted with no question. The same question for a manual pick from a `CQ Q3FOX
   AB12` row. The band pin: a 14.074 MHz dial gives the band a logged 20 m QSO is registered under.
+- **D3b first call:** a pick made in our own slot at 1.0 s → the first call is keyed now, as a whole clip. A pick made at
+  2.36 s (the exact threshold, integer ticks) → keyed now, whole. A pick made just after the threshold, or at 5.0 s → nothing
+  keyed now; the first call goes out at the start of the next own slot, and `CallsSent` counts 4 whole calls in all. A pick
+  made in the Fox's slot → the first call at the start of the next slot (as today).
 - **NFR-021:** every fixture, including any test `ADIF.log` content, uses `Q`-prefix calls only.
 - Endpoint: `houndPick` absent means today's behaviour, byte for byte (the existing engage-decode tests still pass
   unchanged).
