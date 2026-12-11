@@ -516,14 +516,17 @@ public sealed class PaletteTests : IAsyncLifetime
     // Re-pinned once, 2026-12-11, for FR-160 (Hound mode UI): the ruling is design D4 of openspec/changes/hound-mode-ui
     // (Architect, "the new tokens go ... into all four shipped palettes"), task 1.4 and dev-tasks/2026-12-11-hound-mode-ui-fr160-164.md
     // (QA; the Captain's go for the sprint, 2026-12-11). Each of the four files differs from the approved copy by exactly the two
-    // added lines --color-row-fox-bg and --color-row-fox-hover-bg and nothing else. The Captain has not yet seen the four Fox colours:
-    // QA shows him them in the after-screenshots (D8 item 6); if he changes a value, this pin moves with it.
+    // added lines --color-row-fox-bg and --color-row-fox-hover-bg and nothing else.
+    //
+    // Re-pinned a second time, 2026-12-11, at the Captain's word ("the brown highlight is really ugly in the navy blue theme. adjust the
+    // colors to be more in line with all the presets"): the two Fox values of each file moved to one violet family, tuned per preset;
+    // the same two lines changed in web/palette-tokens.json and the app.css fallback. Nothing else in any file changed.
     private static readonly Dictionary<string, string> ApprovedShippedHashes = new(StringComparer.Ordinal)
     {
-        ["Crimson red.json"] = "5c64d293be0be7096a46cfb87160f447d12780aea8c1ae3886d0e0382c13a086",   // was 8055c98b... before FR-160
-        ["Navy blue.json"]   = "44da09612a03afb1c21ab03f55586f664d3c194af1279b5fe4bfd04b5d5ee626",   // was 3c462bff...
-        ["Neon.json"]        = "fd9040e5ce2cdb6a25cd1495ce45d245dba08bff6331b05a1c5c043dd8e7c628",   // was 4b52f90f...
-        ["Pastel.json"]      = "00f9092d93fa413de3d733365d75e8030203854ce205708e8f6c6c1caa225ad5",   // was f5420cae...
+        ["Crimson red.json"] = "6618a07c17eaabc5a76ed65377dd495cded0fc27876d973a7865b8a5cf82be07",   // was 8055c98b... before FR-160
+        ["Navy blue.json"]   = "9ef90bdf3ef5011ece98f33bc7ab6d363b4dfe1b572d053ab6bebe9e033f58a2",   // was 3c462bff...
+        ["Neon.json"]        = "4679e7dc410907a7debf0c75552e25c1c6ad717ebbdc0a12f8e5b30a3f3e6398",   // was 4b52f90f...
+        ["Pastel.json"]      = "ba6eb8b2f08104a56fa5f0d54c70992766ea17ec661c916a90bd951a78a2a6bc",   // was f5420cae...
     };
 
     [Fact(DisplayName = "FR-144: T31: the shipped files are byte-identical to the approved copies, and the list is the folder")]
