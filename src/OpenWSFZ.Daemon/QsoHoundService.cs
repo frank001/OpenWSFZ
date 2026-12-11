@@ -358,11 +358,21 @@ public sealed class QsoHoundService : BackgroundService, IQsoController
             engagement.Fox, engagement.CallOffsetHz, engagement.FoxIsAPhase ? "B" : "A");
         Publish();
 
-        // The wake-up's CycleStart is (current slot - 15 s), so that CycleStart + 15 s is the slot starting now.
-        var slot = RoundDownTo15s(_timeProvider.GetUtcNow());
-        PostWakeUp(slot);
-        if (IsAPhase(slot) == engagement.FoxIsAPhase)
-            _firstCallTimer.Arm(slot + Slot, PostWakeUp);
+        // FR-166: the first call is keyed only as a WHOLE clip. In our own slot it goes out at once only when the start is no later
+        // than slot minus clip (Ft8TimeHelper.IsWholeClipStart, the arithmetic AlignLateStart uses); otherwise, and in the Fox's
+        // slot, it waits for the start of the next own slot. The wake-up's CycleStart is (slot - 15 s), so that CycleStart + 15 s
+        // is the slot it names. An abort or the switch-off cancels the wait (AbortAsync), and the watchdog covers it.
+        // The loop may be parked on a token that does not yet include the engagement's: this wake-up (a partial batch, which is heard and
+        // never acted on) makes it read again with it, so an abort or the watchdog also ends a call that is still waiting.
+        _wakeupChannel.Writer.TryWrite(new DecodeBatch(RoundDownTo15s(_timeProvider.GetUtcNow()) - Slot, [], DecodeBatch.PartialBatch));
+
+        var now      = _timeProvider.GetUtcNow();
+        var slot     = RoundDownTo15s(now);
+        var ourSlot  = IsAPhase(slot) != engagement.FoxIsAPhase;
+        if (ourSlot && Ft8TimeHelper.IsWholeClipStart(now, Ft8AudioSynthesiser.TotalSampleCount, Ft8AudioSynthesiser.SampleRateHz))
+            PostWakeUp(slot);
+        else
+            _firstCallTimer.Arm(ourSlot ? slot + Slot + Slot : slot + Slot, PostWakeUp);
         return true;
     }
 
@@ -648,6 +658,16 @@ public sealed class QsoHoundService : BackgroundService, IQsoController
         if (IsAPhase(current) == e.FoxIsAPhase || Ft8TimeHelper.IsPastLastStart(now)) return;
 
         bool   report = e.InReportPhase;
+
+        // FR-166: the first call is a whole clip or it waits for the next own slot, whichever path got us here (a decode batch handled late
+        // included). `current` is our slot, by the guard above.
+        if (!report && e.CallsSent == 0
+            && !Ft8TimeHelper.IsWholeClipStart(now, Ft8AudioSynthesiser.TotalSampleCount, Ft8AudioSynthesiser.SampleRateHz))
+        {
+            _firstCallTimer.Arm(current + Slot + Slot, PostWakeUp);
+            return;
+        }
+
         string message;
         int    freqHz;
         if (report)

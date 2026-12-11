@@ -149,7 +149,9 @@ the correction in issue [#215](https://github.com/frank001/OpenWSFZ/issues/215).
   switch itself is hidden on the main page while Hound mode is off, unless **Settings →
   General → "Show the Hound mode switch on the main page"** is ticked (stored in the daemon
   config); while Hound mode is on the switch and a notice are always shown. Hound mode is
-  off after every daemon start. The station calls the Fox up to 4 times in the
+  off after every daemon start. The **first call is always a whole transmission**: picked
+  later than 2.36 s into one of your slots, it waits for the start of your next slot
+  (up to 30 s) instead of going out with its beginning cut off. The station calls the Fox up to 4 times in the
   opposite period; when the Fox reports, it answers on the Fox's audio frequency
   (at most 3 times, repeats moved 300 Hz), and logs the QSO when the Fox's `RR73`
   arrives. No `73` is sent. **Abort TX** or switching Hound mode off stops it.
