@@ -1,6 +1,7 @@
 # Design: Hound mode UI (FR-160 to FR-162)
 
-Read against `main` `ae73e226`. Line numbers are from that commit. Synthetic calls only (NFR-021): our call `Q1OFZ`, the Fox
+Read against `main` `ae73e226`; rebased onto `3f4f80ca` (v1.15), where every cited file is unchanged, so the line numbers still
+hold. FR-159 is taken on `main`, and this change uses FR-160 to FR-164. Synthetic calls only (NFR-021): our call `Q1OFZ`, the Fox
 `Q3FOX`, other Hounds `Q9ABC`, `Q9XYZ`.
 
 ## D1. What a "Fox row" is, and why it is narrower than `isContestFormTokens`
