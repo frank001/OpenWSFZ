@@ -1,7 +1,10 @@
-# Design: Hound mode UI (FR-160 to FR-162)
+# Design: Hound mode UI (FR-160 to FR-164)
 
-Read against `main` `ae73e226`; rebased onto `3f4f80ca` (v1.15), where every cited file is unchanged, so the line numbers still
-hold. FR-159 is taken on `main`, and this change uses FR-160 to FR-164. Synthetic calls only (NFR-021): our call `Q1OFZ`, the Fox
+Read against `main` `ae73e226`, then rebased onto `70bc92fc` (v1.16, revision row 2.02; the callsign filter FR-165 landed
+there). The `web/` line numbers are re-checked at `70bc92fc`, and every `src/` file cited is unchanged. FR-159 and FR-165 are
+taken on `main`, and this change uses FR-160 to FR-164. The Developer takes revision row **2.03** and **VERSION 1.17**
+(unless another sprint lands first). Rows are shown through `isRowVisible` (`main.js:515, 1237`), the callsign filter's
+combination with the decode filter. The Fox badge and the "worked" tag do not change visibility. Synthetic calls only (NFR-021): our call `Q1OFZ`, the Fox
 `Q3FOX`, other Hounds `Q9ABC`, `Q9XYZ`.
 
 ## D1. What a "Fox row" is, and why it is narrower than `isContestFormTokens`
@@ -87,7 +90,7 @@ managed-code change. It needs no native change.
       `houndRefusal` / `requiresConfirmation`) with **Hound mode left off and the configured role untouched**. This works
       because `Prepare` reads only the config and the message, not the mode (`QsoHoundService.cs:228-265`).
       🔴 **The confirmation retry.** When `Prepare` asks for confirmation (`QsoHoundService.cs:252-257`), the page asks the
-      operator and posts again with `confirm: true` (`main.js:1296-1301`). That second POST MUST carry `houndPick: true` as
+      operator and posts again with `confirm: true` (`main.js:1348-1353`). That second POST MUST carry `houndPick: true` as
       well. Without it, a confirmed click-start arrives as a plain pick with Hound mode off and gets a 422 (QA review of
       `7628a772`).
    b. if `Prepare` accepts, it switches Hound mode on exactly as `SetHoundModeAsync(true)` does (`QsoControllerRouter.cs:226-243`,
@@ -128,7 +131,7 @@ type 0.1 row that names us has no answerer meaning (with Hound off, engage-decod
 | Fox row, first call ours (the Fox's `RR73` to us) | `[]` (no sheet) | `[Call this Fox]` (as today: Hound mode on is a deliberate choice) | `[]` |
 | any other row | unchanged | `[Call this Fox]` (as today) | the Hound-off actions (`Answer` where the row has one); it ends the Fox call (D3a) |
 
-Desktop: the row's existing double-click engage handler (`main.js:1253`) sends `houndPick: true` for a callable Fox row
+Desktop: the row's existing double-click engage handler (`main.js:1308`) sends `houndPick: true` for a callable Fox row
 while Hound mode is off. A single click on a Fox row does nothing. Every action in the decode list that starts a
 transmission is a double-click today, and a single-click transmit would be a new way to key up by accident. A callable Fox
 row has `cursor: pointer`. An unresolved one does not.
@@ -194,7 +197,7 @@ mode too). That drops step 2-3 and the third column of the D3 table, and nothing
   row", default an amber that is distinct from the CQ green, partner red and responder teal, e.g. `rgba(210, 150, 30, 0.20)`)
   and `--color-row-fox-hover-bg`. A row that is both Fox and partner keeps the **partner** background (it is addressed to us,
   which matters more), and the badge still shows that it is a Fox. Put the `.decode-partner` rule after `.decode-fox` in
-  `app.css`. Copy the `tr.decode-*:hover td` masking fix (`app.css:1274-1281`).
+  `app.css`. Copy the `tr.decode-*:hover td` masking fix (`app.css:1300-1307`).
 - 🎨 The new tokens go into `web/palette-tokens.json` **and into all four shipped palettes** in `web/palettes/` (the
   Captain's palettes ship with the app and must stay complete). Pick a value in each palette's own style. QA shows him the
   four in the after-screenshots.
@@ -215,7 +218,7 @@ mode too). That drops step 2-3 and the third column of the D3 table, and nothing
   - ticked by hand: "It switches off by itself after a completed QSO with a Fox."
 - The checkbox label gains a `title` that explains it the same way as the Settings help line.
 - `#hound-refusal` stays visible after a refused click-start while Hound mode is off. Today it is cleared when Hound mode is
-  not active (`main.js:418`), which would hide the very refusal FR-161 promises to show. Clear it on the next pick, on
+  not active (`main.js:422`), which would hide the very refusal FR-161 promises to show. Clear it on the next pick, on
   Abort, or after the next status change that is not a refusal. The Developer chooses which, and a test covers that the
   refusal is shown.
 
@@ -231,7 +234,7 @@ second record), not before the call.
 - is loaded from the whole `ADIF.log` at daemon start, and updated by `AdifLogWriter` on each successful write
   (`AdifLogWriter.cs:93`), so it survives restarts and sees a QSO the moment it is saved;
 - is already resolved for every decode and sent to the page as `DecodeResult.WorkedBefore.Contact`
-  (`never` / `differentBand` / `thisBand`). This is the same value the existing "Ctc" column shows (`main.js:1156-1157`);
+  (`never` / `differentBand` / `thisBand`). This is the same value the existing "Ctc" column shows (`main.js:1211-1212`);
 - for a type 0.1 text it is resolved for **the Fox**, not the first call: `Ft8Decoder.ExtractPrimaryCallsignToken` takes the
   bracketed fourth token, so `<Q3FOX>` resolves `Q3FOX`, and `<...>` resolves nothing (`Ft8Decoder.cs:1885-1886`).
 
@@ -256,7 +259,7 @@ none on non-Fox rows (they already have the Ctc column). The Fox predicate (D1) 
 `IWorkedBeforeIndex` injected, next to `_engagementValidator`. When the Fox's base call resolves `ThisBand` on the current
 band and `confirmed` is false, Prepare answers `RequiresConfirmation` with the reason `Q3FOX is already in your log on this
 band. A Fox counts one QSO per band. Call it again?`. The page shows that reason in the existing confirm dialog
-(`main.js:1282-1301`), and the retry carries `confirm: true` **and** `houndPick: true` (D2.2). The daemon asks, not the page,
+(`main.js:1337-1356`), and the retry carries `confirm: true` **and** `houndPick: true` (D2.2). The daemon asks, not the page,
 because then the same question also covers a manual Hound pick from the Fox's CQ or a standard message (rows the page cannot
 tag) and the phone. If the engagement validator also wants a confirmation, one dialog with both reasons is enough, and
 `confirmed: true` covers both.

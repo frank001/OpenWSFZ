@@ -7,7 +7,7 @@
 
 Three things are wrong with Hound mode's UI today (Captain, 2026-12-11):
 
-1. The Hound mode checkbox (`web/index.html:141-146`) is always on the main page, which makes it too prominent for a mode he uses rarely.
+1. The Hound mode checkbox (`web/index.html:153-158`) is always on the main page, which makes it too prominent for a mode he uses rarely.
 2. He cannot see which decodes come from a Fox. The only marking is `partner` when a row names him.
 3. A newcomer would not know what "Hound mode" means or when to use it.
 
