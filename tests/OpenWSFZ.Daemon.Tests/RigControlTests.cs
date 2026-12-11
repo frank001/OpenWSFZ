@@ -389,6 +389,61 @@ public sealed class RigControlTests
         h.Rig.CommandCount.Should().Be(before);
     }
 
+    // ── #353: a set that runs during a poll is not overwritten by the poll's older reading ──
+
+    [Fact(DisplayName = "FR-115: #353: a mode set that runs after a poll's reads and before its publish is kept; the poll's older reading is discarded with no false change line")]
+    public async Task SetDuringPoll_PollReadingDiscarded_NoFalseChange()
+    {
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var h = await RigHarness.StartAsync(cat: Cat(null), manualPolls: true);
+        await h.WaitFirstPollAsync();
+        h.RigState.Reading!.Mode.Should().Be("PKTUSB");
+
+        // Poll 2 reads the OLD mode "PKTUSB", then parks before it publishes.
+        h.Service.ParkBeforePublish = () => { reached.TrySetResult(); return release.Task; };
+        var pollsBefore = h.Service.PollsCompleted;
+        h.Service.Tick();
+        await reached.Task.WaitAsync(TimeSpan.FromSeconds(8));
+
+        // The whole set runs now (no lock is held by the parked poll), including its read-back and publish.
+        var set = await h.Service.SetModeAsync("USB");
+        set.Outcome.Should().Be(RigSetOutcome.Ok);
+        h.RigState.Reading!.Mode.Should().Be("USB");
+
+        h.Service.ParkBeforePublish = null;
+        release.SetResult();                     // the poll resumes holding the older mode and goes to publish
+        await Poll.UntilAsync(() => h.Service.PollsCompleted > pollsBefore, timeout: TimeSpan.FromSeconds(8),
+            timeoutMessage: () => "the poll did not finish");
+
+        h.RigState.Reading!.Mode.Should().Be("USB", "the set's value is not overwritten by the poll's older reading");
+        Lines(h, "rig change observed").Should().BeEmpty();
+        Lines(h, "rig set").Should().ContainSingle("the set's own line is unchanged");
+
+        await h.StepAsync();                     // the next poll reads afresh and finds nothing new
+        h.RigState.Reading!.Mode.Should().Be("USB");
+        Lines(h, "rig change observed").Should().BeEmpty();
+    }
+
+    [Fact(DisplayName = "FR-115: #353: control, a mode change made at the radio between polls is still logged once")]
+    public async Task ChangeAtRadio_StillLoggedOnce()
+    {
+        await using var h = await RigHarness.StartAsync(cat: Cat(null), manualPolls: true);
+        await h.WaitFirstPollAsync();
+        h.RigState.Reading!.Mode.Should().Be("PKTUSB");
+
+        h.Rig.Mode = "LSB";                      // the operator turns the knob
+        await h.StepAsync();
+
+        h.RigState.Reading!.Mode.Should().Be("LSB");
+        var observed = Lines(h, "rig change observed");
+        observed.Should().ContainSingle();
+        observed[0].Should().Contain("mode").And.Contain("source rig");
+
+        await h.StepAsync();
+        Lines(h, "rig change observed").Should().HaveCount(1, "the baseline moved with the first line");
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private CatConfig Cat(double? cap) => new()

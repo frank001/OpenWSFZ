@@ -188,10 +188,10 @@ internal sealed class AnswererRig : QsoRigBase
     public override IReadOnlyList<(DateTimeOffset At, string Message)> Tx => Log.Tx;
     public override IReadOnlyList<string> LogLines => Log.Lines;
 
-    private AnswererRig(bool autoAnswer, int retryCount)
+    private AnswererRig(bool autoAnswer, int retryCount, IConfigStore? realStore = null)
     {
         Log = new RigLog<QsoAnswererService>(() => Clock.Now);
-        var store = Store(new TxConfig
+        var store = realStore ?? Store(new TxConfig
         {
             AutoAnswer = autoAnswer, Callsign = Ours, Grid = Grid, RetryCount = retryCount, WatchdogMinutes = 4,
         });
@@ -203,9 +203,9 @@ internal sealed class AnswererRig : QsoRigBase
     /// <summary>A service that was never started, so its loop never runs (as on a stop right after start).</summary>
     public static AnswererRig CreateUnstarted() => new(autoAnswer: false, retryCount: 2);
 
-    public static async Task<AnswererRig> CreateAsync(bool autoAnswer = true, int retryCount = 2)
+    public static async Task<AnswererRig> CreateAsync(bool autoAnswer = true, int retryCount = 2, IConfigStore? store = null)
     {
-        var rig = new AnswererRig(autoAnswer, retryCount);
+        var rig = new AnswererRig(autoAnswer, retryCount, store);
         await rig.Sut.StartAsync(rig.Stop.Token);
         return rig;
     }
@@ -235,10 +235,10 @@ internal sealed class CallerRig : QsoRigBase
     public override IReadOnlyList<(DateTimeOffset At, string Message)> Tx => Log.Tx;
     public override IReadOnlyList<string> LogLines => Log.Lines;
 
-    private CallerRig(int retryCount, CallerPartnerSelectMode mode)
+    private CallerRig(int retryCount, CallerPartnerSelectMode mode, IConfigStore? realStore = null)
     {
         Log = new RigLog<QsoCallerService>(() => Clock.Now);
-        var store = Store(new TxConfig
+        var store = realStore ?? Store(new TxConfig
         {
             AutoAnswer = true, Callsign = Ours, Grid = Grid, RetryCount = retryCount, WatchdogMinutes = 4,
             CallerPartnerSelect = mode,
@@ -248,9 +248,9 @@ internal sealed class CallerRig : QsoRigBase
             watchdogDurationOverride: TimeSpan.FromMinutes(4), timeProvider: Clock);
     }
 
-    public static async Task<CallerRig> CreateAsync(int retryCount = 2, CallerPartnerSelectMode mode = CallerPartnerSelectMode.First)
+    public static async Task<CallerRig> CreateAsync(int retryCount = 2, CallerPartnerSelectMode mode = CallerPartnerSelectMode.First, IConfigStore? store = null)
     {
-        var rig = new CallerRig(retryCount, mode);
+        var rig = new CallerRig(retryCount, mode, store);
         await rig.Sut.StartAsync(rig.Stop.Token);
         return rig;
     }

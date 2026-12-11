@@ -78,6 +78,15 @@ internal sealed class RigTestService : CatPollingService
 
     protected override TimeSpan PostConnectSettleDelay => TimeSpan.Zero;
 
+    /// <summary>When set, each poll parks here after its reads and before it publishes (#353): the test runs a set, then releases.</summary>
+    public Func<Task>? ParkBeforePublish { get; set; }
+
+    protected override async Task BeforePollPublishAsync(CancellationToken ct)
+    {
+        var park = ParkBeforePublish;
+        if (park is not null) await park().ConfigureAwait(false);
+    }
+
     protected override IRadioConnection? CreateConnection(CatConfig config)
         => new RigctldConnection("127.0.0.1", _port());
 }

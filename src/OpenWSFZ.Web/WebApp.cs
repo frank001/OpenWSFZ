@@ -2308,6 +2308,8 @@ internal sealed class InMemoryConfigStore : IConfigStore
 
     public event Action<AppConfig>? OnSaved;
 
+    public void ForceCurrentInMemory(AppConfig config) => _current = config;
+
     public Task SaveAsync(AppConfig config, CancellationToken ct = default)
     {
         _current = config;

@@ -22,6 +22,7 @@ Why the preferred-call shim change is not worth it:
 ## 2. Question 2 (D3, D4, D6): no objection, with one point to make exact
 
 - **D3** (calling stops after 8 transmissions, about 2 minutes; `RetryCount = 0` does not apply): accepted. It matches the guide's 2-minute re-enable and keeps an operator at the radio.
+  - ⚠️ **Correction (2026-12-07 15:52Z): the figure accepted above was wrong.** A Hound transmits only in every other 15 s period, so each call takes 30 s and 8 calls take about **4 minutes**, not 2. The guide's 2 minutes is **4 calls**. The Developer caught the error, and QA fixed it in `7b9fcdde`. The ruling stands, with **4** in place of 8.
 - **D6** (the switch is not persisted): accepted. It is the safe default.
 - **D4** (at most 3 `R+rpt`, moving 300 Hz on a repeat): accepted, but **the repeat trigger is not stated**, and the Developer cannot test it as written. Edit (b) below fixes this.
 

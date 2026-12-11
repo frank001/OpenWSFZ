@@ -40,6 +40,9 @@ public sealed class JsonConfigStore : IConfigStore
     public event Action<AppConfig>? OnSaved;
 
     /// <inheritdoc/>
+    public void ForceCurrentInMemory(AppConfig config) => _current = config;
+
+    /// <inheritdoc/>
     public async Task SaveAsync(AppConfig config, CancellationToken ct = default)
     {
         // Belt-and-braces guard: SaveAsync is the one true chokepoint all persistence
