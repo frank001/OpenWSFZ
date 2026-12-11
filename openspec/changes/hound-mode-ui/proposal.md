@@ -18,9 +18,13 @@ Three things are wrong with Hound mode's UI today (Captain, 2026-12-11):
   colour alone. The test is narrower than today's `isContestFormTokens` (`web/js/decodeRowClasses.js:38`), so RTTY Roundup
   rows (`TU;`, RST + state/serial) are NOT marked.
 - **FR-161: Double-clicking a Fox row (on a phone, tapping it and choosing "Call this Fox") starts Hound mode and the
-  engagement in one step.** Hound mode started this way switches itself off when that engagement ends, however it ends. The
-  daemon's existing refusals (FR-155: offset below 1000 Hz, etc.) still apply and are shown. A refused pick leaves Hound
-  mode as it was.
+  engagement in one step.** Hound mode started this way switches itself off when that engagement ends, however it ends.
+  **Any** Hound mode, including one ticked by hand, switches itself off after a completed QSO with a Fox (Captain,
+  2026-12-11; design D2 table). The daemon's existing refusals (FR-155: offset below 1000 Hz, etc.) still apply and are
+  shown. A refused pick leaves Hound mode as it was.
+- **FR-163: A Fox already in the log on this band gets a "worked" tag, and the daemon asks before calling it again**
+  (Captain, 2026-12-11: a Fox counts one QSO per band, so a repeat call wastes its slots). The answer comes from the
+  existing worked-before index, which is built from the whole ADIF log (design D5a).
 - **FR-162: The Hound mode switch row is shown only while Hound mode is on**, or when a new Settings option "Show the Hound
   mode switch on the main page" (stored in the daemon config, default off) is ticked. While Hound mode is on, the notice and
   the switch to turn it off are always visible, whatever the setting.
@@ -29,7 +33,8 @@ Three things are wrong with Hound mode's UI today (Captain, 2026-12-11):
 
 ### Modified Capabilities
 
-- `hound-mode`: FR-160 to FR-162 added. FR-154 to FR-158 are unchanged.
+- `hound-mode`: FR-160 to FR-163 added. The texts of FR-154 to FR-158 are unchanged. FR-161 adds what happens after
+  FR-157's completion: Hound mode switches off.
 
 ## Impact
 
@@ -38,9 +43,10 @@ Three things are wrong with Hound mode's UI today (Captain, 2026-12-11):
   four shipped palettes in `web/palettes/`.
 - 🔴 **Managed code too, unlike QA's brief ("all web UI").** FR-161's "switches itself off when the engagement ends" belongs
   in the daemon, because only the daemon reliably knows when an engagement has ended (design D2). That means a small change to
-  `QsoControllerRouter` and the engage-decode endpoint, and one new `TxConfig` field for FR-162. This is managed code only:
+  `QsoControllerRouter` and the engage-decode endpoint, one new `TxConfig` field for FR-162, and `IWorkedBeforeIndex`
+  injected into `QsoHoundService.Prepare` for FR-163. This is managed code only:
   **no native change and no shim version change** (HK-011: a Developer session does it).
-- `REQUIREMENTS.md` FR-160 to FR-162; user documentation (the Hound section); `VERSION` minor bump.
+- `REQUIREMENTS.md` FR-160 to FR-163; user documentation (the Hound section); `VERSION` minor bump.
 - With no Fox on the air, the only visible change is that the Hound mode checkbox is gone from the main page.
 
 ## Out of scope

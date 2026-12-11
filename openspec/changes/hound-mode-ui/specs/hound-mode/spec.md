@@ -32,7 +32,7 @@ existing partner marking.
 - **WHEN** Hound mode is off and `Q1OFZ RR73; Q9ABC <Q3FOX> -09` is decoded
 - **THEN** the row is marked as Fox and as partner, and a double-click on it transmits nothing
 
-### Requirement: FR-161 Calling a marked Fox starts Hound mode for that call only
+### Requirement: FR-161 Calling a marked Fox starts Hound mode, and Hound mode ends itself
 
 With Hound mode off, a double-click on a callable Fox row (on a touch screen: the row's "Call this Fox" action) SHALL start Hound
 mode and the engagement with that Fox in one step. The daemon SHALL check the pick, and refuse it for the same reasons and in the
@@ -40,8 +40,11 @@ same way as FR-155, before it changes the mode; a pick that needs the operator's
 Hound mode in the same way. A refused pick SHALL show its reason and leave Hound mode off and the configured
 role unchanged. Hound mode started this way SHALL switch itself off, returning to the configured role with TX disarmed, when that
 engagement ends for any reason (logged, no answer, reports exhausted, Abort, watchdog, interlock). Starting a new engagement while
-one is running SHALL NOT switch it off in between. Hound mode switched on by hand SHALL stay on until it is switched off by hand.
-A single click on a Fox row SHALL NOT transmit.
+one is running SHALL NOT switch it off in between. However Hound mode was started, it SHALL switch itself off in the same way when a
+QSO with a Fox completes (FR-157: the Fox's `RR73` after our report), including a completion that writes no second record. A
+completion SHALL switch it off when the `RR73` arrives, without waiting for the operator to save or discard the QSO review.
+Hound mode switched on by hand SHALL otherwise stay on until it is switched off by hand. The Hound mode notice SHALL say which of
+these applies. A single click on a Fox row SHALL NOT transmit.
 
 #### Scenario: Click, then the QSO is logged
 
@@ -64,6 +67,16 @@ A single click on a Fox row SHALL NOT transmit.
 - **WHEN** the operator ticked Hound mode, then double-clicks a callable Fox row, and the engagement ends with no answer
 - **THEN** Hound mode is still on
 
+#### Scenario: Manual mode, QSO complete
+
+- **WHEN** the operator ticked Hound mode, QSO confirmation is on, and `Q1OFZ Q3FOX RR73` completes the QSO
+- **THEN** Hound mode is off at once, before the review is saved, with the configured role active and TX disarmed
+
+#### Scenario: The Fox repeats its RR73
+
+- **WHEN** the QSO with `Q3FOX` has completed and `Q1OFZ RR73; Q9ABC <Q3FOX> -09` is decoded again
+- **THEN** nothing is transmitted or logged
+
 ### Requirement: FR-162 The Hound mode switch is shown only when it is needed
 
 The main page SHALL show the Hound mode switch only while Hound mode is on, or when the stored setting "Show the Hound mode switch
@@ -85,3 +98,27 @@ be called without the switch.
 
 - **WHEN** the setting is on and Hound mode is off
 - **THEN** the switch is visible
+
+### Requirement: FR-163 A Fox already worked on this band is tagged, and calling it again asks first
+
+A Fox row whose Fox is already in the ADIF log on the current band (the same station, including a `/`-portable variant, at any
+time in the log) SHALL carry a visible "worked" tag with a tooltip that explains why calling again wastes the Fox's slots. The
+answer SHALL come from the worked-before index built from the whole ADIF log, so it survives a daemon restart. Before a Hound
+engagement starts with such a Fox, from any row and whether Hound mode was on or off, the daemon SHALL ask the operator to
+confirm, with that reason, through the existing engagement confirmation. When the operator confirms, the engagement starts.
+When the current band is unknown, no tag SHALL be shown and no question asked. The Fox row marking of FR-160 is unchanged.
+
+#### Scenario: Worked on this band
+
+- **WHEN** `Q3FOX` is in the ADIF log on 20 m, the dial is on 20 m, and `Q9ABC RR73; Q9XYZ <Q3FOX> -12` is decoded
+- **THEN** the row shows "Fox" and "worked", and a double-click asks for confirmation before anything is transmitted
+
+#### Scenario: Worked on another band
+
+- **WHEN** `Q3FOX` is in the ADIF log only on 40 m and the dial is on 20 m
+- **THEN** the row has no "worked" tag and a double-click starts the engagement without a question
+
+#### Scenario: After a restart
+
+- **WHEN** the QSO with `Q3FOX` on 20 m was logged and the daemon has restarted since
+- **THEN** a Fox row of `Q3FOX` on 20 m still carries the "worked" tag

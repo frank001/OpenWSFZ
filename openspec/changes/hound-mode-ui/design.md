@@ -37,12 +37,40 @@ and partner) and has no click action (QA review of `7628a772`). A row whose **se
 - Rejected alternative: remembering in the browser each call seen in a resolved Fox row and marking that call's later CQs.
   It is cheap, but the Captain said these rows need no marking. Not done.
 
-## D2. A click-started Hound mode switches itself off, and the daemon does it
+## D2. Hound mode switches itself off, and the daemon does it
 
-**Ruling on QA's question 1:** yes. Hound mode that was started by double-clicking a Fox row while Hound mode was off
-switches itself off when that engagement ends, **whatever the reason**: the QSO is logged (FR-157), no answer after 4
-calls (FR-155), the reports run out (FR-156), Abort, the watchdog, or a transmit interlock (FR-158). Hound mode switched on
-by hand (the checkbox) stays on until it is switched off by hand, as today.
+**When it switches off** (ruling on QA's question 1, extended by the Captain on 2026-12-11: "off after a successful QSO with a
+Fox, however Hound mode was started"):
+
+| How the engagement ends | Started by a click (Fox row, Hound mode off) | Ticked by hand |
+|---|---|---|
+| **QSO complete** (FR-157: the Fox's `RR73` after our report), including the "already logged, no second record" case | **off** | **off** |
+| No answer after 4 calls (FR-155) | off | stays on |
+| Reports exhausted without `RR73` (FR-156) | off | stays on |
+| Abort, watchdog, transmit interlock (FR-158) | off | stays on |
+| Re-pick: a new engagement replaces the running one (item 5 below) | stays on | stays on |
+
+A manual mode stays on after an engagement that failed, so he can pick the Fox again or another one at once. A click-started
+mode goes off after any end, because the click asked for exactly one call.
+
+**"Complete" means the Fox's `RR73` (FR-157's completion), not the operator saving the record.** With QSO confirmation on,
+the review dialog can stay open for minutes, or he can discard it. The QSO has still happened on air: the Fox has logged it,
+and calling again would waste a slot. The switch-off therefore happens at the same moment the engagement ends, before or
+regardless of the dialog. The "already logged, no second record" branch (`QsoHoundService.cs:680-684`) is also a completion
+and also switches off.
+
+**Downsides checked:**
+- *A Fox that sends `RR73` twice* (it repeats it when it does not hear us go quiet): by then the engagement has ended and Hound
+  mode is off. With Hound mode off, a type 0.1 text is display-only (FR-150) and no service acts on it, so nothing is
+  transmitted and nothing is logged a second time. Even if Hound mode were still on, FR-156's "Late report" rule applies:
+  with no engagement, nothing is answered. A test covers it.
+- *Two Foxes, or the same Fox on a second band, in one evening:* after each QSO he has to start Hound mode again. A
+  double-click on the next Fox row does that in one step (FR-161), so the cost is small. I see no reason against it.
+- *The configured role comes back after a manual Hound QSO:* it comes back disarmed (`SetHoundModeAsync(false)` saves
+  `autoAnswer = false`, `QsoControllerRouter.cs:256-259`), so it cannot answer a CQ by itself. FR-154 is unchanged. FR-157's
+  "the engagement ends and nothing is transmitted" stays true. FR-158 is unchanged.
+- The router has to know **why** the engagement ended (complete or not). The Hound service records the end reason when it
+  ends the engagement, and the router reads it under `_houndGate`. The Developer chooses how.
 
 **Why the daemon does it, not the page.** A web-only version would have to watch the TX status and post `hound-mode off`
 itself. It would leave Hound mode stuck on when the tab is closed or reloaded, or when the pick was made on the phone and
@@ -65,7 +93,7 @@ managed-code change. It needs no native change.
       including aborting the answerer and caller), marks the mode **click-started**, and starts the engagement.
 3. With `houndPick: true` and Hound mode already **on**, the request is handled exactly like today's Hound pick (FR-155). The
    click-started mark is not changed: a manual mode stays manual, and a click-started mode stays click-started.
-4. When a click-started Hound mode's engagement ends, the router switches Hound mode off exactly as
+4. When an engagement ends and the table above says "off", the router switches Hound mode off exactly as
    `SetHoundModeAsync(false)` does: back to the configured role, `autoAnswer` saved `false`, Idle published.
 5. 🔴 **Re-pick race.** `EngageFoxAsync` aborts the running engagement before starting the new one
    (`QsoControllerRouter.cs:285-290`). That abort MUST NOT count as "the engagement ended" for step 4. Otherwise double-clicking
@@ -134,13 +162,62 @@ Signature suggestion: `rowSheetActions(rowClass, houndMode)` where `rowClass` ga
   "Hound mode is for calling a DXpedition that uses FT8 DXpedition mode (Fox and Hounds). You do not need the switch for
   that: double-click a decode marked Fox." That line is the newcomer explanation the Captain asked for.
 - Main page: `#hound-mode-row.hidden = !(houndActive || showHoundSwitch)`. While Hound mode is on, the row (its checkbox
-  turns the mode off) and `#hound-notice` are shown **whatever the setting**. The notice text stays (FR-154). When the mode is
-  click-started, the notice gets a second line: "It switches off when this call ends."
+  turns the mode off) and `#hound-notice` are shown **whatever the setting**. The notice text stays (FR-154). It gets a
+  second line that depends on how the mode was started (D2 table), so that it is never wrong:
+  - click-started: "It switches off when this call ends."
+  - ticked by hand: "It switches off by itself after a completed QSO with a Fox."
 - The checkbox label gains a `title` that explains it the same way as the Settings help line.
 - `#hound-refusal` stays visible after a refused click-start while Hound mode is off. Today it is cleared when Hound mode is
   not active (`main.js:418`), which would hide the very refusal FR-161 promises to show. Clear it on the next pick, on
   Abort, or after the next status change that is not a refusal. The Developer chooses which, and a test covers that the
   refusal is shown.
+
+## D5a. "Worked on this band" tag on Fox rows, and a question before calling such a Fox again (FR-163)
+
+**Why** (Captain, 2026-12-11, through QA): a Fox counts one QSO per band, so calling a Fox that is already in the log on this
+band wastes its slots, and a newcomer in a pile-up will do it. Today the only guard is `RecentQsoRegister` (used at
+`QsoHoundService.cs:680`). It only remembers the last ~10 minutes, it is lost at a restart, and it acts after the QSO (no
+second record), not before the call.
+
+**Source: the existing worked-before index. It needs no new endpoint or reader.** `IWorkedBeforeIndex`
+(`src/OpenWSFZ.Abstractions/IWorkedBeforeIndex.cs`, implementation `WorkedBeforeIndex.cs`):
+- is loaded from the whole `ADIF.log` at daemon start, and updated by `AdifLogWriter` on each successful write
+  (`AdifLogWriter.cs:93`), so it survives restarts and sees a QSO the moment it is saved;
+- is already resolved for every decode and sent to the page as `DecodeResult.WorkedBefore.Contact`
+  (`never` / `differentBand` / `thisBand`). This is the same value the existing "Ctc" column shows (`main.js:1156-1157`);
+- for a type 0.1 text it is resolved for **the Fox**, not the first call: `Ft8Decoder.ExtractPrimaryCallsignToken` takes the
+  bracketed fourth token, so `<Q3FOX>` resolves `Q3FOX`, and `<...>` resolves nothing (`Ft8Decoder.cs:1885-1886`).
+
+So the page already has the answer on each Fox row as `r.workedBefore?.contact === 'thisBand'`.
+
+**What "worked" means:** what the index's Contact dimension already means. That is the same station by
+`WorkedBeforeIndex.MatchesCallsign` (exact, or a `/`-portable variant in either direction, so `Q3FOX` matches `Q3FOX/P`),
+**on the current band**. The current band is the live-CAT-aware dial frequency the decoder already uses. It covers the whole
+`ADIF.log` history, with no date limit. Reasons: a "since date" setting would be a new setting with no request behind it, and
+a DXpedition call that was logged in an earlier year is rare. That case gets a question, not a block (below), so a stale
+match costs one click. When the current band cannot be resolved, the index answers `differentBand` at most (by its own
+design), so no tag is shown and no question is asked. This fails open, which is acceptable for an advisory. Mode is not
+compared: the app is FT8-only today. When the multi-mode plan (`docs/multi-mode/PLAN.md`) adds FT4, this must become band
+**and mode**. That is noted in the user documentation and in the plan's open points.
+
+**The tag:** on a Fox row with `contact === 'thisBand'`, a second badge after "Fox": `<span class="fox-worked-badge">worked</span>`.
+Like the "Fox" badge it is text, not colour alone. Tooltip: `Already in your log on this band. A Fox counts one QSO per band;
+calling it again takes a slot from another Hound.` It is added to the D4 tooltip. No tag on an unresolved row (no call), and
+none on non-Fox rows (they already have the Ctc column). The Fox predicate (D1) is unchanged: the tag only adds to it.
+
+**A double-click on a tagged row: allowed, but only after a question, and the DAEMON asks.** `QsoHoundService.Prepare` gets
+`IWorkedBeforeIndex` injected, next to `_engagementValidator`. When the Fox's base call resolves `ThisBand` on the current
+band and `confirmed` is false, Prepare answers `RequiresConfirmation` with the reason `Q3FOX is already in your log on this
+band. A Fox counts one QSO per band. Call it again?`. The page shows that reason in the existing confirm dialog
+(`main.js:1282-1301`), and the retry carries `confirm: true` **and** `houndPick: true` (D2.2). The daemon asks, not the page,
+because then the same question also covers a manual Hound pick from the Fox's CQ or a standard message (rows the page cannot
+tag) and the phone. If the engagement validator also wants a confirmation, one dialog with both reasons is enough, and
+`confirmed: true` covers both.
+- The band name Prepare compares must be produced by **the same function** as the band names in the index
+  (`AdifLogWriter.DeriveBand`, the one used at `AdifLogWriter.cs:93`; `RecentQsoRegister.BandOf` wraps an injected one), not a
+  second band table. The Developer checks this, and
+  a test pins it (a 14.074 MHz dial frequency gives the band that a logged 20 m QSO is registered under).
+- This is in addition to the existing `RecentQsoRegister` guard, which stays as it is.
 
 ## D6. Phone layout
 
@@ -163,8 +240,10 @@ Signature suggestion: `rowSheetActions(rowClass, houndMode)` where `rowClass` ga
   - `isContestFormTokens` cases unchanged and still passing (the RTTY rows stay display-only for `responder`)
   - a Fox row naming `Q1OFZ` is both `fox` and `partner`
 - `phoneLayout.test.js`: every cell of the D3 table.
-- `houndMode.test.js`: the visibility rule `(houndActive, showHoundSwitch) → row shown, notice shown, extra line shown` for
-  all combinations. Put it in a pure function so it can be tested.
+- `houndMode.test.js`: the visibility rule `(houndActive, showHoundSwitch, clickStarted) → row shown, notice shown, which
+  second line` for all combinations. Put it in a pure function so it can be tested.
+- Worked tag (D5a): shown on a callable Fox row with `workedBefore.contact` `thisBand`. NOT shown for `differentBand`,
+  `never`, a missing `workedBefore`, an unresolved Fox row, or a non-Fox row that is `thisBand`.
 - `settingsLogic` / `settingsPayload` test: `showHoundSwitch` is read and posted.
 
 **C# (xUnit):**
@@ -175,8 +254,16 @@ Signature suggestion: `rowSheetActions(rowClass, houndMode)` where `rowClass` ga
 - Router/endpoint: a click-start that needs confirmation, then the confirmed retry (`confirm: true`, `houndPick: true`), turns
   Hound mode on (click-started) and starts the engagement.
 - Router: **re-pick while click-started** (D2.5): Hound mode stays on across the abort and the new start.
-- Router: a manual mode with `houndPick: true` stays on after the engagement ends. Ticking the checkbox during a
-  click-started mode makes it manual.
+- Router, **the D2 table, one test per cell**: click-started → off after complete / no answer / reports exhausted / Abort /
+  watchdog. Manual → **off after complete**, including the "already logged, no second record" completion and a completion
+  with QSO confirmation on, where the mode is off before the review is saved or discarded. Manual → stays on after no
+  answer / reports exhausted / Abort / watchdog. Re-pick → stays on in both. Ticking the checkbox during a click-started
+  mode makes it manual.
+- A second `RR73` from the Fox after a completed QSO: nothing transmitted, nothing logged, Hound mode still off.
+- Prepare + worked-before (D5a): `ThisBand` and not confirmed → `RequiresConfirmation` with the reason. Confirmed → accepted.
+  `DifferentBand`, `Never`, or no index → accepted with no question. The same question for a manual pick from a `CQ Q3FOX
+  AB12` row. The band pin: a 14.074 MHz dial gives the band a logged 20 m QSO is registered under.
+- **NFR-021:** every fixture, including any test `ADIF.log` content, uses `Q`-prefix calls only.
 - Endpoint: `houndPick` absent means today's behaviour, byte for byte (the existing engage-decode tests still pass
   unchanged).
 - Config: `ShowHoundSwitch` defaults to `false` and round-trips.
@@ -195,3 +282,10 @@ the way to inject one (a Playwright WebSocket stub, or the existing UI test harn
 4. Settings page with the new option, and the main page with it ticked.
 5. Portrait phone (360 x 740): the decode list from 1 and the Fox row's sheet.
 6. The Fox row in each of the four shipped palettes (after only).
+7. A Fox row with the "worked" tag, and the confirm dialog after double-clicking it (after only).
+8. A manually ticked Hound mode: the notice with its manual second line (after only).
+
+🔒 **NFR-021 for screenshots:** the test daemon uses a **synthetic `ADIF.log` in the scratch folder** with `Q`-prefix calls
+only (so the "worked" tag has something to match). It is **never the Captain's `ADIF.log`**, which holds real calls that the
+Ctc/DXCC columns, the log page or a dialog could show in a screenshot. Every injected decode uses `Q`-prefix calls only.
+Before a screenshot goes anywhere near git, scan it, including dialog text and the Ctc column.
