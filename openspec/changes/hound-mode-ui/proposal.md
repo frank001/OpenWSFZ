@@ -29,6 +29,9 @@ Three things are wrong with Hound mode's UI today (Captain, 2026-12-11):
   2026-12-11). After the Fox's report, any pick that would end the engagement asks first, and the same Fox again changes
   nothing. While still calling, switching Fox is immediate. An ordinary row during a click-started call ends Hound mode
   and gets its normal answer: **provisional**, he decides after seeing it (design D3a).
+- **FR-166: The Hound's first call goes out only as a whole transmission.** A pick made more than 2.36 s into our own
+  slot waits for the next own slot, instead of a cut-short call that uses up one of the 4 attempts (Captain's question
+  after his first live engagement, 2026-12-11; design D3b).
 - **FR-162: The Hound mode switch row is shown only while Hound mode is on**, or when a new Settings option "Show the Hound
   mode switch on the main page" (stored in the daemon config, default off) is ticked. While Hound mode is on, the notice and
   the switch to turn it off are always visible, whatever the setting.
@@ -37,7 +40,7 @@ Three things are wrong with Hound mode's UI today (Captain, 2026-12-11):
 
 ### Modified Capabilities
 
-- `hound-mode`: FR-160 to FR-164 added. The texts of FR-154 to FR-158 are unchanged. FR-161 adds what happens after
+- `hound-mode`: FR-160 to FR-164 and FR-166 added. The texts of FR-154 to FR-158 are unchanged. FR-161 adds what happens after
   FR-157's completion: Hound mode switches off.
 
 ## Impact
@@ -50,7 +53,7 @@ Three things are wrong with Hound mode's UI today (Captain, 2026-12-11):
   `QsoControllerRouter` and the engage-decode endpoint, one new `TxConfig` field for FR-162, and `IWorkedBeforeIndex`
   injected into `QsoHoundService.Prepare` for FR-163. This is managed code only:
   **no native change and no shim version change** (HK-011: a Developer session does it).
-- `REQUIREMENTS.md` FR-160 to FR-164; user documentation (the Hound section); `VERSION` minor bump.
+- `REQUIREMENTS.md` FR-160 to FR-164 and FR-166; user documentation (the Hound section); `VERSION` minor bump.
 - With no Fox on the air, the only visible change is that the Hound mode checkbox is gone from the main page.
 
 ## Out of scope

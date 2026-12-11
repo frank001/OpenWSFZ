@@ -22,10 +22,12 @@
       click-start (D5).
 - [ ] 1.7 `IWorkedBeforeIndex` into `QsoHoundService.Prepare`: the "already in your log on this band" confirmation, with the same
       band function as the index (D5a).
+- [ ] 1.7b `QsoHoundService.Start`: the first call only as a whole clip; past the whole-clip threshold it waits for the next own
+      slot (D3b, FR-166), using `AlignLateStart`'s own threshold arithmetic.
 - [ ] 1.7a The D3a rules in the router, under `_houndGate` and before any abort: M1 (the report-phase question; the same Fox
       changes nothing) and M2 (provisional: an ordinary row during a click-started call ends Hound mode and goes down the
       normal engage path); the D3 table's third column in `rowSheetActions`; the notice's M2 sentence.
-- [ ] 1.8 `REQUIREMENTS.md` FR-160 to FR-164 with traceability. The Hound section of the user documentation covers: marked
+- [ ] 1.8 `REQUIREMENTS.md` FR-160 to FR-164 and FR-166 with traceability. The Hound section of the user documentation covers: marked
       rows, the "worked" tag and its question, the double-click, the setting, how to call a Fox seen only by its CQ, and that
       Hound mode switches off after a completed QSO, however it was started. `VERSION`: minor bump over whatever `main` holds then.
 - [ ] 1.9 The tests in design D7 (`Q`-prefix calls only, NFR-021). The existing engage-decode, Hound, answerer, caller and
