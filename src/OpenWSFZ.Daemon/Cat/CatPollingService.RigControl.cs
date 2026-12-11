@@ -23,6 +23,17 @@ public partial class CatPollingService
     private double? _baselinePower;
     private string? _baselineMode;
 
+    // #353: a rig set during a poll must not be overwritten (or logged as a change at the radio) by the poll's older reading.
+    // Every set bumps _setSequence when it starts and again when it publishes; the poll records it before its first read and,
+    // under _publishGate, discards its reading when it moved. _publishGate makes "compare, then publish" atomic against a set's publish.
+    private readonly object _publishGate = new();
+    private int _setSequence;
+
+    /// <summary>Test seam (like <c>PollDelayAsync</c>): runs after a poll's reads and before it compares the set sequence and publishes. No lock is held.</summary>
+    protected virtual Task BeforePollPublishAsync(CancellationToken ct) => Task.CompletedTask;
+
+    private void NoteRigSet() => Interlocked.Increment(ref _setSequence);
+
     /// <summary>Number of power or mode reads that failed or timed out since the daemon started.</summary>
     public long RigReadFailureCount => Interlocked.Read(ref _rigReadFailures);
 
@@ -152,6 +163,7 @@ public partial class CatPollingService
         var caps = _rigState.Capabilities;
         if (caps is null) return;
 
+        var setSequenceAtStart = Volatile.Read(ref _setSequence);
         var modeRead = await ReadExtraAsync(() => rig.GetModeAsync(ct), "mode", ct).ConfigureAwait(false);
         string? mode = modeRead.Ok ? modeRead.Value : null;
 
@@ -171,9 +183,20 @@ public partial class CatPollingService
         }
 
         var reading = new RigReading(fraction, watts, mode, _rigState.UtcNow);
-        _rigState.SetReading(reading);
-        LogObservedChange(reading);
-        EmitRigIfChanged();
+        await BeforePollPublishAsync(ct).ConfigureAwait(false);
+        lock (_publishGate)
+        {
+            if (Volatile.Read(ref _setSequence) != setSequenceAtStart)
+            {
+                // A set ran while this poll was reading: what it read may predate the set. Publish nothing, log nothing, and skip the
+                // window step too (it would cache a range conversion keyed on that possibly stale mode); the next poll reads afresh.
+                _logger.LogDebug("CAT: rig poll discarded, a set ran while it was reading.");
+                return;
+            }
+            _rigState.SetReading(reading);
+            LogObservedChange(reading);
+            EmitRigIfChanged();
+        }
 
         // Step 2: the extra controls, only under a lease (nothing is sent without one).
         await PollWindowAsync(rig, caps, freqMHz, mode, ct).ConfigureAwait(false);
@@ -268,6 +291,7 @@ public partial class CatPollingService
 
         try
         {
+            NoteRigSet();
             var mode = _rigState.Reading?.Mode
                        ?? await RunRigCommandAsync(r => r.GetModeAsync(ct), ct).ConfigureAwait(false);
 
@@ -287,9 +311,13 @@ public partial class CatPollingService
                 r => r.FractionToWattsAsync(backFraction, freq.Value, mode, ct), ct).ConfigureAwait(false);
 
             // The read-back is the proof of what the rig did; it also becomes the change-log baseline.
-            _baselinePower = backFraction;
-            _rigState.SetReading(new RigReading(backFraction, backWatts, mode, _rigState.UtcNow));
-            EmitRigIfChanged();
+            lock (_publishGate)
+            {
+                NoteRigSet();
+                _baselinePower = backFraction;
+                _rigState.SetReading(new RigReading(backFraction, backWatts, mode, _rigState.UtcNow));
+                EmitRigIfChanged();
+            }
             LogSet("power", $"{watts:0.###} W", "ok", $"{backWatts:0.###} W");
             return new RigSetResult(RigSetOutcome.Ok, null, watts, backWatts, backFraction);
         }
@@ -331,14 +359,19 @@ public partial class CatPollingService
 
         try
         {
+            NoteRigSet();
             await RunRigCommandAsync(async r => { await r.SetModeAsync(token, ct).ConfigureAwait(false); return 0; }, ct)
                 .ConfigureAwait(false);
             var back = await RunRigCommandAsync(r => r.GetModeAsync(ct), ct).ConfigureAwait(false);
 
-            _baselineMode = back;
-            var prev = _rigState.Reading;
-            _rigState.SetReading(new RigReading(prev?.PowerFraction, prev?.PowerWatts, back, _rigState.UtcNow));
-            EmitRigIfChanged();
+            lock (_publishGate)
+            {
+                NoteRigSet();
+                _baselineMode = back;
+                var prev = _rigState.Reading;
+                _rigState.SetReading(new RigReading(prev?.PowerFraction, prev?.PowerWatts, back, _rigState.UtcNow));
+                EmitRigIfChanged();
+            }
             LogSet("mode", token, "ok", back);
             return new RigSetResult(RigSetOutcome.Ok, null, ReadBackMode: back);
         }
