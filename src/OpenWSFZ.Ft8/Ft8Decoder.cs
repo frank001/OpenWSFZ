@@ -178,6 +178,21 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <summary>START-CUT (FR-168): whether the retry is requested now (the read-back of <see cref="SetStartCutRetry"/>).</summary>
     public bool StartCutRetry => _startCutRetry;
 
+    private volatile bool _osdRescue;   // false (the configured default) until the daemon sets the configured value
+
+    /// <summary>
+    /// OSD-RESCUE (FR-174): sets <c>decoder.osdRescue</c>. <c>true</c>: round 0 of the full-window lean cycle also tries an ordered-statistics rescue, whose rows are
+    /// published only through the OSD-SEEN gate (<see cref="OsdSeenGate"/>). Never set on the partial pass. Takes effect on the next cycle.
+    /// </summary>
+    public void SetOsdRescue(bool enabled)
+        => _osdRescue = enabled;
+
+    /// <summary>OSD-RESCUE (FR-174): whether the rescue is requested now (the read-back of <see cref="SetOsdRescue"/>).</summary>
+    public bool OsdRescue => _osdRescue;
+
+    /// <summary>OSD-RESCUE (FR-172): the callsigns heard, fed every cycle so that the gate is warm when the setting is turned on.</summary>
+    private readonly OsdSeenGate _osdSeen = new();
+
     private volatile bool _coherentFallbackResidualCandidates;   // the object starts false; the daemon sets the configured value (default false) before the first cycle
 
     /// <summary>
@@ -668,25 +683,68 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
 
         // The text de-duplication set is per CYCLE and spans the batches; the mapping below is the classic one (plausibility, region, worked-before, provenance tags).
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        List<DecodeResult> MapLean(Ft8NativeResult[] results, byte[] tiers, int lo, int hi, int xcBatch, int? pathOverride = null)
+        // OSD-RESCUE: the texts published from an ordered-statistics row, and the cycle's counts of the gate.
+        var osdPublished = new HashSet<string>(StringComparer.Ordinal);
+        int osdRows = 0, osdGatedOut = 0;
+        List<DecodeResult> MapLean(
+            Ft8NativeResult[] results, byte[] tiers, int lo, int hi, int xcBatch, int? pathOverride = null, bool crossCycle = false)
         {
             var mapped = new List<DecodeResult>(Math.Max(0, hi - lo));
+            var heard = new List<string>();   // OSD-SEEN: published rows that are neither ordered-statistics nor cross-cycle rows
+
+            // XC-BUILD R2: a message PUBLISHED in batch 1 or 2 goes into the prior store (xcBatch 0, the stage's own batch, never does: no chaining).
+            void RecordPrior(string message, Ft8NativeResult nr)
+            {
+                if (xcBatch > 0 && xcPublished is not null)
+                {
+                    xcPublished.Add(message);
+                    _crossCycleStore.Record(new CrossCyclePriorStore.Prior(message, nr.FreqHz, nr.Dt, xcBatch));
+                }
+            }
+
+            // The ordinary rows first (FR-171): an ordered-statistics row of the same text never takes their place.
             for (int ri = lo; ri < hi; ri++)
             {
                 Ft8NativeResult nr = results[ri];
                 byte tier = ri < tiers.Length ? tiers[ri] : LeanTier.A;
+                if (tier == LeanTier.Osd) continue;
                 var row = MapLeanRow(nr, tier, seen, timeStr, currentBand, pathOverride);
-                if (row is null) continue;
-
-                // XC-BUILD R2: a message PUBLISHED in batch 1 or 2 goes into the prior store (xcBatch 0, the stage's own batch, never does: no chaining).
-                if (xcBatch > 0 && xcPublished is not null)
+                if (row is null)
                 {
-                    xcPublished.Add(row.Message);
-                    _crossCycleStore.Record(new CrossCyclePriorStore.Prior(row.Message, nr.FreqHz, nr.Dt, xcBatch));
+                    // A real decode of a text already published from an ordered-statistics row is not shown twice, but it was heard.
+                    string again = nr.Message.TrimEnd();
+                    if (osdPublished.Remove(again))
+                    {
+                        if (!crossCycle) heard.Add(again);
+                        RecordPrior(again, nr);
+                    }
+                    continue;
                 }
 
+                if (!crossCycle) heard.Add(row.Message);
+                RecordPrior(row.Message, nr);
                 mapped.Add(row);
             }
+
+            // Then the ordered-statistics rows (FR-172), only those the gate and the plausibility filter let through. A refused one is remembered nowhere.
+            for (int ri = lo; ri < hi && ri < tiers.Length; ri++)
+            {
+                if (tiers[ri] != LeanTier.Osd) continue;
+                string msg = results[ri].Message.TrimEnd();
+                if (seen.Contains(msg)) continue;
+                if (!_osdSeen.Passes(msg, cycleStart) || !IsPlausibleMessage(msg, _grammarStore))
+                {
+                    osdGatedOut++;
+                    continue;
+                }
+                var row = MapLeanRow(results[ri], LeanTier.Osd, seen, timeStr, currentBand, pathOverride);
+                if (row is null) continue;
+                osdPublished.Add(msg);
+                osdRows++;
+                mapped.Add(row);   // never into the prior store and never "heard": it cannot vouch for itself
+            }
+
+            _osdSeen.Record(heard, cycleStart);   // after the gating of this batch; the gate itself only accepts earlier cycles
             return mapped;
         }
 
@@ -699,7 +757,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             ResidualUngated: residualUngated, ResidualCandidates: residualCands,
             NoTierB: effort == DecoderEffort.Fast, WantResidual: xcOn, SkipFits: true,
             Thin: LeanThin, TimeOsr: LeanTimeOsr, FreqOsr: LeanFreqOsr,
-            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall, PrimaryUngated: primaryUngated, StartRetry: _startCutRetry);
+            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall, PrimaryUngated: primaryUngated, StartRetry: _startCutRetry, OsdRescue: _osdRescue);
 
         // Batch 1 leaves from the native call's round-0 hand-off: the callback (on the native call's thread) only completes this source with a copy; THIS flow publishes.
         var round0 = new TaskCompletionSource<LeanRound0>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -792,7 +850,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         {
             var ctx = new XcStageContext(
                 timeStr, cycleStart, sw, xcPublished!, xcShadowOn, xcThreshold, xcParityThreshold, xcVetoOn, threads, LeanBatchXc,
-                natives => MapLean(natives, [], 0, natives.Length, xcBatch: 0, pathOverride: PathTemplate),
+                natives => MapLean(natives, [], 0, natives.Length, xcBatch: 0, pathOverride: PathTemplate, crossCycle: true),
                 (number, batchX) => { batch3Delivered = true; return onThirdBatch!(number, batchX); });
             await RunCrossCycleStageSharedAsync(ctx, () => outcome.Residual, ct).ConfigureAwait(false);
             xcOutcome = ctx.OutcomeResult;
@@ -804,7 +862,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             if (effort != DecoderEffort.Fast && ctx.PublishedDetections.Count > 0 && outcome.Residual is not null)
             {
                 int xcBudgetMs = (int)Math.Max(0, (SubtractionCycleBudget - CoherentFallbackPublishReserve - sw.Elapsed).TotalMilliseconds);
-                var xcRequest = request with { WantResidual = false, BudgetMs = xcBudgetMs };
+                var xcRequest = request with { WantResidual = false, BudgetMs = xcBudgetMs, OsdRescue = false };
                 float[] xcResidual = outcome.Residual;
                 IReadOnlyList<LeanXcDetection> xcDetections = ctx.PublishedDetections;
                 LeanCycleOutcome xr;
@@ -822,7 +880,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
                     _logger?.LogError(ex, "Cycle {Time}: lean XC round failed ({Type}) - no batch 4 this cycle.", timeStr, ex.GetType().Name);
                     xr = new LeanCycleOutcome([], LeanCycleStats.None(LeanErrManaged));
                 }
-                var batch4 = MapLean(xr.Results, xr.Tiers, 0, xr.Results.Length, xcBatch: 0);   // xcBatch 0: never stored in the prior store (no chaining, as batch 3)
+                var batch4 = MapLean(xr.Results, xr.Tiers, 0, xr.Results.Length, xcBatch: 0, crossCycle: true);   // xcBatch 0: never stored in the prior store (no chaining, as batch 3)
                 mappedTotal += batch4.Count;
                 if (batch4.Count > 0)
                 {
@@ -840,9 +898,9 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         _logger?.LogInformation(
             "Cycle {Time}: lean: candidates={Candidates} tierA={TierA} results={Results} threads={Threads} abandoned={Abandoned} error={Error}{StartRetry} " +
             "tierB: eligible={BEligible} attempted={BAttempted} crc={BCrc} f1b={BF1b} gated={BGated} published={BPublished} edge={BEdge} skipped={BSkipped} " +
-            "cqAp: attempts={CqAttempts} decodes={CqDecodes}{QsoAp} " +
+            "cqAp: attempts={CqAttempts} decodes={CqDecodes}{QsoAp}{Osd} " +
             "wall_ms spectrogram={SpecWall:F1} candidates={CandWall:F1} tierA={TierAWall:F1} tierB={TierBWall:F1} cqAp={CqWall:F1} unpack={UnpackWall:F1} total={TotalWall:F1} " +
-            "cpu_ms spectrogram={SpecCpu:F1} candidates={CandCpu:F1} tierA={TierACpu:F1} tierB={TierBCpu:F1} cqAp={CqCpu:F1} unpack={UnpackCpu:F1} total={TotalCpu:F1} " +
+            "cpu_ms spectrogram={SpecCpu:F1} candidates={CandCpu:F1} tierA={TierACpu:F1} tierB={TierBCpu:F1} cqAp={CqCpu:F1} unpack={UnpackCpu:F1}{OsdCpu} total={TotalCpu:F1} " +
             "s3: rounds={RoundsRun} ungated={Ungated} fitSkipped={S3Skipped} wall_ms={S3Wall:F1} cpu_ms={S3Cpu:F1} fitCpu_ms={S3Fit:F1} searchCpu_ms={S3Search:F1} decodeCpu_ms={S3Decode:F1} otherCpu_ms={S3Other:F1}{RoundDetail} " +
             "effort={Effort} batches: b1={B1} b2={B2} b3={B3} xc={XcOutcome} xcDetected={XcDetected}{XcRound} fit_edge={FitEdge}.",
             timeStr, st.Candidates, st.TierADecodes, st.Results, st.Threads, st.Abandoned ? 1 : 0, st.Error,
@@ -852,8 +910,12 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             st.CqApAttempts, st.CqApDecodes,
             // QSO-AP: present only on a cycle where AP was armed (an unarmed cycle's line is unchanged); counts, never a callsign (HK-037 / NFR-021).
             request.QsoAp ? $" qso-ap attempts={st.QsoApAttempts + xcQsoAttempts} decodes={st.QsoApDecodes + xcQsoDecodes} mismatch={st.QsoApMismatch + xcQsoMismatch}" : "",
+            // OSD-RESCUE (FR-174): present only on a cycle that asked for the rescue (a flag-off cycle's line is unchanged); counts only.
+            request.OsdRescue ? $" osd attempts={st.OsdAttempts} crc={st.OsdCrcValid} published={osdRows} osd_gated_out={osdGatedOut}" : "",
             st.SpectrogramWallUs / 1000.0, st.CandidatesWallUs / 1000.0, st.TierAWallUs / 1000.0, st.TierBWallUs / 1000.0, st.CqApWallUs / 1000.0, st.UnpackWallUs / 1000.0, st.TotalWallUs / 1000.0,
-            st.SpectrogramCpuUs / 1000.0, st.CandidatesCpuUs / 1000.0, st.TierACpuUs / 1000.0, st.TierBCpuUs / 1000.0, st.CqApCpuUs / 1000.0, st.UnpackCpuUs / 1000.0, st.TotalCpuUs / 1000.0,
+            st.SpectrogramCpuUs / 1000.0, st.CandidatesCpuUs / 1000.0, st.TierACpuUs / 1000.0, st.TierBCpuUs / 1000.0, st.CqApCpuUs / 1000.0, st.UnpackCpuUs / 1000.0,
+            request.OsdRescue ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $" osd={st.OsdCpuUs / 1000.0:F1}") : "",
+            st.TotalCpuUs / 1000.0,
             st.RoundsRun, st.Ungated, st.S3FitSkipped, st.S3WallUs / 1000.0, st.S3CpuUs / 1000.0, st.S3FitCpuUs / 1000.0, st.S3SearchCpuUs / 1000.0, st.S3DecodeCpuUs / 1000.0, st.S3OtherCpuUs / 1000.0,
             FormatLeanRounds(st),
             effort == DecoderEffort.Fast ? DecoderEffortNames.Fast : DecoderEffortNames.Normal,
@@ -924,7 +986,8 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             Band:         currentBand)
         {
             Path   = pathOverride ?? (tier == LeanTier.B ? PathFallback : PathOrdinary),   // the provenance tags the classic path gives the same kinds of row
-            ApKind = LeanTier.ToApKind(tier)
+            ApKind = LeanTier.ToApKind(tier),
+            OsdRescued = tier == LeanTier.Osd
         };
     }
 
