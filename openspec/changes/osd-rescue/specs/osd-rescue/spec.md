@@ -74,3 +74,22 @@ The configuration SHALL provide `decoder.osdRescue` (boolean, default **false**)
 
 - **WHEN** one OSD word is published and one is refused
 - **THEN** the published and refused counts are each one
+
+### Requirement: FR-175 Ordered-statistics rows are published last and change no other row
+
+A tier-OSD row SHALL be gated and published only after all subtract rounds and the cross-cycle stage of its cycle, with the last batch, and only if no other tier published the same text in that cycle. With the setting on, every row of another tier SHALL be exactly as with the setting off, and no consumer SHALL receive a batch it would not have received with the setting off.
+
+#### Scenario: Ordinary rows unchanged
+
+- **WHEN** the same cycle is decoded with the setting off and on
+- **THEN** the non-OSD rows are equal, row for row and batch for batch
+
+#### Scenario: Another tier finds the text later
+
+- **WHEN** an OSD word's text is published by another tier in a later round or the cross-cycle stage
+- **THEN** only the other tier's row is published, and it reaches the QSO services and feeds as usual
+
+#### Scenario: Only OSD rows in the last batch
+
+- **WHEN** the last batch holds nothing but OSD rows
+- **THEN** the panel and ALL.TXT receive them and no QSO service or feed receives an extra batch

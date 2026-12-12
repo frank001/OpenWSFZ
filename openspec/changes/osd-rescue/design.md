@@ -22,6 +22,12 @@ The Architect's spec, `qa/rr-study/2026-12-12-2005-architect-to-qa-spec-osd-resc
 
 **D9. Partial pass (§4a K3).** The flag is never set on the partial-pass call.
 
+**D10. OSD rows are published LAST (amendment 2, spec §4b). D7 is void.** The step still runs in native round 0, unacted on. Managed holds the tier-OSD rows back from batch 1 and gates them only after all rounds, the cross-cycle stage and its extra round. A row is published only if **no other tier published that text in the cycle**, and it goes out with the last batch. The gate is unchanged (earlier cycles only; OSD rows feed neither the seen store nor the prior store). The rule that must hold: **with the key on, every non-OSD row is exactly as with the key off, and OSD only adds rows.** The same must hold for what the consumers receive:
+
+- where the last batch would not exist, or would be empty, without the OSD rows, the answerer, caller, Hound, PSK Reporter and external feed must receive **nothing they would not receive with the key off** (no extra or empty batch);
+- the staged and the non-staged publish paths both follow this;
+- `round0Count` and the batch split must stay right when native's hand-off includes rows that managed no longer publishes in batch 1.
+
 ## Risks
 
 - **CPU** is unmeasured; the replay measures it.

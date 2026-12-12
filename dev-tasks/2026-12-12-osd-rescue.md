@@ -31,3 +31,15 @@ The new tests green, the full unfiltered suite green, `tools/check_version_docs.
 ## Hand-back
 
 To the QA session: commit SHAs, test counts, the shim number, how test 1.3's cycle was built, and anything done differently.
+
+---
+
+## Amendment 2 (Architect, 2026-12-12 22:07Z): publish OSD rows LAST
+
+The replay showed a flaw: 728 of 1,583 OSD rows were decodes the key-off build already made in a later round. Under D7 they kept the OSD tag, so they no longer reached the UDP feed, PSK Reporter or auto-QSO.
+
+**Read:** spec §4b, `openspec/changes/osd-rescue/design.md` **D10** (D7 is void), `tasks.md` section 4. **Branch:** continue `feat/osd-rescue` from `qa/sprint-osd-cc` (it has your `e0af38c0` merged). Commit locally, do not push.
+
+**The rule to meet:** with the key on, every non-OSD row and everything every consumer receives is exactly as with the key off; OSD only adds rows to the panel and ALL.TXT.
+
+Expected to be a managed-only change. Hand back the commit SHA, test counts, and whether native changed.
