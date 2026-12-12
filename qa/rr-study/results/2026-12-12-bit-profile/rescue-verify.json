@@ -1,0 +1,32 @@
+{
+ "V-OSD": {
+  "k": 500,
+  "n": 500,
+  "PASS": true
+ },
+ "V0": {
+  "k": 460,
+  "n": 463,
+  "PASS": true
+ },
+ "V-SIGN": {
+  "osd_path_rows": 427,
+  "true": 415,
+  "PASS": true
+ },
+ "V-AMP": {
+  "k": 448,
+  "n": 463,
+  "PASS": true
+ },
+ "us_per_attempt_noise": {
+  "BP (DLL)": {
+   "median": 173.3,
+   "p95": 277.4
+  },
+  "desk OSD, orders 1 and 2 (numpy)": {
+   "median": 547.2,
+   "p95": 841.1
+  }
+ }
+}

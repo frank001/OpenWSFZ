@@ -44,6 +44,8 @@ public sealed record DecoderConfig
         bool coherentFallbackResidualUngated = true,
         // T1-ROUND0 (FR-152): in the constructor with its default (true, the Captain's decision of 2026-12-06), for the same reason.
         bool coherentFallbackPrimaryUngated = true,
+        // START-CUT (FR-168): in the constructor with its default (true, the Captain's decision of 2026-12-12), for the same reason.
+        bool startCutRetry = true,
         // CQ-AP: in the constructor with its default (false), for the same reason as the fields above.
         bool cqApEnabled = false,
         // COH-RES-CAND v2: in the constructor with its default (false), for the same reason as the fields above.
@@ -69,6 +71,7 @@ public sealed record DecoderConfig
         CoherentFallbackAudio   = coherentFallbackAudio;
         CoherentFallbackResidualUngated = coherentFallbackResidualUngated;
         CoherentFallbackPrimaryUngated = coherentFallbackPrimaryUngated;
+        StartCutRetry = startCutRetry;
         CqApEnabled = cqApEnabled;
         CoherentFallbackResidualCandidates = coherentFallbackResidualCandidates;
         CrossCyclePrior = crossCyclePrior;
@@ -214,6 +217,15 @@ public sealed record DecoderConfig
     /// (no Settings-page control); the POST is an overlay. Read once per cycle; takes effect on the next cycle.
     /// </summary>
     public bool CoherentFallbackPrimaryUngated { get; init; } = true;
+
+    /// <summary>
+    /// START-CUT (FR-168): when <c>true</c>, round 0 of the lean decode retries a candidate with sync score 14 or above on which the first decode attempt failed, with the
+    /// likelihoods of its first 4 to 20 data symbols set to zero (a strong signal whose start is missing or damaged). <b>Default <c>true</c></b> (the Captain's decision of 2026-12-12,
+    /// after the whole-night OFF/ON replay): an absent key reads <c>true</c> (as does a missing <c>decoder</c> section), so an existing config file gets it ON on upgrade; an explicit <c>false</c>
+    /// stays off and leaves round 0 as it was. It applies in every <see cref="CoherentFallbackAudio"/>
+    /// mode and <c>effort</c>. Config file and API only (no Settings-page control); the POST is an overlay. Read once per cycle; takes effect on the next cycle.
+    /// </summary>
+    public bool StartCutRetry { get; init; } = true;
 
     /// <summary>
     /// CQ-AP: when <c>true</c>, a candidate whose normal decode attempt failed (the QSO-context AP attempt included) gets ONE more attempt, a CQ a-priori

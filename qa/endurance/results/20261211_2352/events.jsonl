@@ -1,0 +1,4 @@
+{"pid": 22632, "exe": "D:\\Projects\\claude\\_run-main\\src\\OpenWSFZ.Daemon\\bin\\Release\\net10.0\\win-x64\\publish\\OpenWSFZ.Daemon.exe", "config": "D:\\Projects\\claude\\OpenWSFZ\\worktrees\\qa\\qa\\endurance\\hound-night-config\\config.json", "port": 8080, "t": "2026-12-11T23:52:00Z", "kind": "daemon_start"}
+{"start": "2026-12-11T23:52:16Z", "end": "2026-12-12T09:59:57Z", "t": "2026-12-11T23:52:16Z", "kind": "window_open"}
+{"why": "window end", "t": "2026-12-12T10:00:59Z", "kind": "daemon_stop"}
+{"exit_code": 0, "out_name": "20261211_2352_endurance_run-gathered", "t": "2026-12-12T10:01:19Z", "kind": "gathered"}

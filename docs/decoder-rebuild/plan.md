@@ -107,6 +107,31 @@ Of WSJT-X's 95,635 decodes, 8,289 (8.67 pp) were WSJT-X-only:
 3. **XS-PRIOR on lean: the partner's predictable reply.** 1.07 pp are the reply to a message we decoded 15 s earlier, and 0.43 pp are the same pair's next step 30 s on. This was classic-era angle G, PARKED 2026-11-17 because the template detector was not sensitive enough (≈ 50 % at -15 dB). Lean is not bound by classic-era closures (Product Owner, 2026-11-27), but a reopening needs a more sensitive detector first.
 4. **XC-REACH: repeats the cross-cycle prior still misses.** 0.68 pp are the exact text we decoded 30 or 60 s earlier, missed even with the cross-cycle prior ON. First step: a desk count of why the prior did not fire (frequency drift, parity, gating).
 
+**Update 2026-12-12 (Architect; Product Owner: "yes, proceed"):**
+- Angle 1 is DONE: #225 decode in PR #344, T1-ROUND0 ON in PR #349.
+- Its largest remainder, the TRIED-FAILED 1,712 rows, goes to **BIT-PROFILE (#347)**.
+- Angle 2 is mostly answered by STRONG-MISS part C: of the 242 strong hashed misses, 48 are the accepted display filter and 152 are ordinary misses. Those 152 become part of BIT-PROFILE.
+- Angle 4 is **SPECCED** together with BIT-PROFILE: `qa/rr-study/2026-12-12-1031-architect-to-qa-spec-bit-profile-xc-reach.md`.
+- Angle 3 is unchanged.
+
+**Result 2026-12-12** (ruling `qa/rr-study/2026-12-12-1131-architect-ruling-bit-profile-xc-reach.md`):
+- **BIT-PROFILE (#347, stays open):** in isolated strong misses, the damage is time-limited in 45 % of rows, against 5 % by chance. The share rises with SNR, from 42 % to 83 %.
+  - It is not a weak bit metric (35 %), nor good bits failing in BP (3 %).
+  - The cause, fade or broadband burst, is not shown. Desk step F1 would show it, on the Captain's word.
+- **XC-REACH: angle 4 CLOSED.** 927 rows (0.97 pp):
+  - 388 not fed, by design (no chaining 228, hashed 160);
+  - 268 are below the detector's thresholds;
+  - 175 fall outside the window. Of these, the 0.6 s DT centre explains net 23 (≤ 0.02 pp): filed, not built.
+  - No lever is worth building now.
+- **F1, 2026-12-12** (ruling `qa/rr-study/2026-12-12-1137-architect-ruling-f1-start-missing.md`): the time-limited damage is **the signal's own start missing**, not noise.
+  - The first sync block is absent (about 22 dB down, band noise normal) in 29 % of isolated strong misses, against 6 % of clean controls.
+  - WSJT-X decodes them from the same audio, so this is a decoder lever.
+  - Next, on the Captain's word: the LATE-START bound (zero the weights of the missing symbols; ceiling, blind rule, false decodes).
+- **LATE-START bound, 2026-12-12** (ruling `qa/rr-study/2026-12-12-1145-architect-ruling-late-start-bound.md`):
+  - A blind "zero the first 4–20 symbols and retry" recovers 54 of 724 isolated strong misses (about 0.06 pp), with no false decode in about 8,400 attempts.
+  - The false-decode rate at live scale is not bounded.
+  - Architect's recommendation: **filed, not built** (below the FG-LOSS and TB-START levers that were not built). A restricted variant (strong-sync candidates only) can be specified on the Captain's word.
+
 **Author:** Architect (AI-assisted), 2026-11-24T17:00Z
 **Requested by the Product Owner, 2026-11-24:** *"I want to rebuild the decoder and decoding phases from scratch using all the knowledge that we have gathered up to now. It needs to be leaner, decoding phases combined where possible. It has now become a CPU-heavy application and it should not be."*
 

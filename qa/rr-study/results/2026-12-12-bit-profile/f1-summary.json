@@ -1,0 +1,235 @@
+{
+ "thresholds_dB": {
+  "T_own": -6.5,
+  "T_band": 2.5,
+  "T_local": 2.5
+ },
+ "groups": {
+  "G5 SPREAD-FAINT": {
+   "n": 253,
+   "classes": {
+    "NEITHER": 185,
+    "FADE": 47,
+    "NOISE-BAND": 9,
+    "NOISE-LOCAL": 12
+   },
+   "share": {
+    "NEITHER": 0.7312,
+    "FADE": 0.1858,
+    "NOISE-BAND": 0.0356,
+    "NOISE-LOCAL": 0.0474
+   },
+   "d_own_dB": {
+    "n": 253,
+    "min": -29.5,
+    "p5": -15.5,
+    "p25": -6.0,
+    "median": -3.0,
+    "p75": -0.5,
+    "p95": 3.5,
+    "max": 15.5
+   },
+   "d_band_dB": {
+    "n": 253,
+    "min": -7.0,
+    "p5": -3.0,
+    "p25": -1.0,
+    "median": 0.0,
+    "p75": 1.0,
+    "p95": 2.5,
+    "max": 9.0
+   },
+   "d_local_dB": {
+    "n": 253,
+    "min": -8.5,
+    "p5": -4.0,
+    "p25": -1.0,
+    "median": 0.0,
+    "p75": 1.0,
+    "p95": 3.25,
+    "max": 7.75
+   },
+   "by_snr": {
+    "-10..-5": {
+     "NEITHER": 89,
+     "FADE": 18,
+     "NOISE-BAND": 5,
+     "NOISE-LOCAL": 6
+    },
+    "0..5": {
+     "NEITHER": 29,
+     "FADE": 7,
+     "NOISE-LOCAL": 1
+    },
+    "-5..0": {
+     "NEITHER": 58,
+     "FADE": 16,
+     "NOISE-BAND": 3,
+     "NOISE-LOCAL": 2
+    },
+    ">5": {
+     "NEITHER": 9,
+     "NOISE-LOCAL": 3,
+     "FADE": 6,
+     "NOISE-BAND": 1
+    }
+   },
+   "window_start": {
+    "first (0..7)": 86,
+    "middle": 119,
+    "last (36..43)": 48
+   }
+  },
+  "CW clean": {
+   "n": 347,
+   "classes": {
+    "NEITHER": 308,
+    "NOISE-BAND": 14,
+    "NOISE-LOCAL": 10,
+    "FADE": 15
+   },
+   "share": {
+    "NEITHER": 0.8876,
+    "NOISE-BAND": 0.0403,
+    "NOISE-LOCAL": 0.0288,
+    "FADE": 0.0432
+   },
+   "d_own_dB": {
+    "n": 347,
+    "min": -12.5,
+    "p5": -6.5,
+    "p25": -1.5,
+    "median": 0.0,
+    "p75": 2.0,
+    "p95": 5.0,
+    "max": 10.5
+   },
+   "d_band_dB": {
+    "n": 347,
+    "min": -12.5,
+    "p5": -2.5,
+    "p25": -1.0,
+    "median": 0.0,
+    "p75": 1.0,
+    "p95": 2.5,
+    "max": 6.0
+   },
+   "d_local_dB": {
+    "n": 347,
+    "min": -8.75,
+    "p5": -2.75,
+    "p25": -0.75,
+    "median": 0.0,
+    "p75": 1.0,
+    "p95": 2.5,
+    "max": 6.75
+   },
+   "by_snr": {
+    ">5": {
+     "NEITHER": 127,
+     "NOISE-BAND": 7,
+     "NOISE-LOCAL": 1,
+     "FADE": 6
+    },
+    "-5..0": {
+     "NEITHER": 70,
+     "NOISE-BAND": 2,
+     "NOISE-LOCAL": 4,
+     "FADE": 3
+    },
+    "-10..-5": {
+     "NEITHER": 47,
+     "NOISE-BAND": 4,
+     "FADE": 1,
+     "NOISE-LOCAL": 1
+    },
+    "0..5": {
+     "NEITHER": 64,
+     "NOISE-LOCAL": 4,
+     "FADE": 5,
+     "NOISE-BAND": 1
+    }
+   },
+   "window_start": {
+    "first (0..7)": 63,
+    "middle": 206,
+    "last (36..43)": 78
+   }
+  },
+  "G5 BURST": {
+   "n": 323,
+   "classes": {
+    "FADE": 214,
+    "NEITHER": 87,
+    "NOISE-BAND": 10,
+    "NOISE-LOCAL": 12
+   },
+   "share": {
+    "FADE": 0.6625,
+    "NEITHER": 0.2693,
+    "NOISE-BAND": 0.031,
+    "NOISE-LOCAL": 0.0372
+   },
+   "d_own_dB": {
+    "n": 323,
+    "min": -51.5,
+    "p5": -37.5,
+    "p25": -25.0,
+    "median": -13.5,
+    "p75": -5.5,
+    "p95": 0.0,
+    "max": 7.0
+   },
+   "d_band_dB": {
+    "n": 323,
+    "min": -45.0,
+    "p5": -2.5,
+    "p25": -1.0,
+    "median": 0.0,
+    "p75": 1.0,
+    "p95": 2.5,
+    "max": 5.0
+   },
+   "d_local_dB": {
+    "n": 323,
+    "min": -44.5,
+    "p5": -3.0,
+    "p25": -1.0,
+    "median": 0.0,
+    "p75": 1.0,
+    "p95": 2.75,
+    "max": 6.5
+   },
+   "by_snr": {
+    "-10..-5": {
+     "FADE": 53,
+     "NEITHER": 27,
+     "NOISE-BAND": 4
+    },
+    "-5..0": {
+     "NEITHER": 30,
+     "FADE": 60,
+     "NOISE-BAND": 1,
+     "NOISE-LOCAL": 4
+    },
+    ">5": {
+     "FADE": 51,
+     "NOISE-LOCAL": 4,
+     "NEITHER": 14,
+     "NOISE-BAND": 1
+    },
+    "0..5": {
+     "NOISE-BAND": 4,
+     "FADE": 50,
+     "NEITHER": 16,
+     "NOISE-LOCAL": 4
+    }
+   },
+   "window_start": {
+    "first (0..7)": 165,
+    "middle": 111,
+    "last (36..43)": 47
+   }
+  }
+ }
+}
