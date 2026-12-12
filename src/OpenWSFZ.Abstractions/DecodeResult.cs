@@ -68,4 +68,11 @@ public sealed record DecodeResult(
     /// </summary>
     [JsonIgnore]
     public ApKind ApKind { get; init; }
+
+    /// <summary>
+    /// OSD-RESCUE (FR-173): <c>true</c> for a row the ordered-statistics rescue made and the gate let through. Such a row is shown and logged like any decode, but is
+    /// given to no automatic QSO service, spot uploader or external reporting feed. <b>Not serialised</b> (the decode panel, ALL.TXT and the UDP datagrams are unchanged).
+    /// </summary>
+    [JsonIgnore]
+    public bool OsdRescued { get; init; }
 }

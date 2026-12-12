@@ -269,11 +269,12 @@ internal sealed class DecodePump
         AdmitAndBroadcastFilterState(visibleResults);
 
         var batch = new DecodeBatch(new DateTimeOffset(cycleStart, TimeSpan.Zero), visibleResults, DecodeBatch.PartialBatch, KnownDial(dialFreq));
-        _d.AnswererChannel.TryWrite(batch);
-        _d.CallerChannel.TryWrite(batch);
-        _d.HoundChannel?.TryWrite(batch);
-        _d.ExternalReportingChannel.TryWrite(batch);
-        _d.PskReporterChannel?.TryWrite(batch);
+        var offered = WithoutOsd(batch);
+        _d.AnswererChannel.TryWrite(offered);
+        _d.CallerChannel.TryWrite(offered);
+        _d.HoundChannel?.TryWrite(offered);
+        _d.ExternalReportingChannel.TryWrite(offered);
+        _d.PskReporterChannel?.TryWrite(offered);
     }
 
     /// <summary>
@@ -321,13 +322,22 @@ internal sealed class DecodePump
         // QsoControllerRouter activates only one service at a time via IsActive flags;
         // the inactive service's HandleIdleAsync is a no-op, so the extra batches are cheap.
         var batch = new DecodeBatch(new DateTimeOffset(cycleStart, TimeSpan.Zero), visibleResults, DialFrequencyMHz: KnownDial(dialFreq));
-        var reported = ReferenceEquals(newVisible, visibleResults) ? batch : batch with { Results = newVisible };
+        var reported = WithoutOsd(ReferenceEquals(newVisible, visibleResults) ? batch : batch with { Results = newVisible });
+        batch = WithoutOsd(batch);
         _d.AnswererChannel.TryWrite(batch);
         _d.CallerChannel.TryWrite(batch);
         _d.HoundChannel?.TryWrite(batch);
         _d.ExternalReportingChannel.TryWrite(reported);
         _d.PskReporterChannel?.TryWrite(reported);
     }
+
+    /// <summary>
+    /// OSD-RESCUE (FR-173): the batch as the automatic QSO services, the spot uploader and the external reporting feed get it: without the ordered-statistics rows, so
+    /// that none can start a transmission or leave the station. The panel and ALL.TXT keep them. The decoder publishes them in their own trailing batch (which
+    /// never reaches these channels); this filter also holds if a batch is ever mixed. Returns <paramref name="batch"/> itself when there is nothing to drop.
+    /// </summary>
+    private static DecodeBatch WithoutOsd(DecodeBatch batch)
+        => batch.Results.Any(r => r.OsdRescued) ? batch with { Results = batch.Results.Where(r => !r.OsdRescued).ToList() } : batch;
 
     /// <summary>psk-reporter-upload (#262): the dial frequency a batch carries, or <c>null</c> when the pump had none (a 0 fallback).</summary>
     private static double? KnownDial(double dialFreqMHz) => dialFreqMHz > 0 ? dialFreqMHz : null;
@@ -351,8 +361,13 @@ internal sealed class DecodePump
 
         AdmitAndBroadcastFilterState(newVisible);
 
+        // OSD-RESCUE (FR-175): a batch of nothing but ordered-statistics rows exists only because of the setting, so no QSO service or feed hears of it at all,
+        // not even as an empty batch. (A batch emptied by noise suppression is still written, as ever.)
+        if (results.Count > 0 && results.All(r => r.OsdRescued)) return;
+
         var batch = new DecodeBatch(new DateTimeOffset(cycleStart, TimeSpan.Zero), visibleResults, batchNumber, KnownDial(dialFreq));
-        var reported = ReferenceEquals(newVisible, visibleResults) ? batch : batch with { Results = newVisible };
+        var reported = WithoutOsd(ReferenceEquals(newVisible, visibleResults) ? batch : batch with { Results = newVisible });
+        batch = WithoutOsd(batch);
         _d.AnswererChannel.TryWrite(batch);
         _d.CallerChannel.TryWrite(batch);
         _d.HoundChannel?.TryWrite(batch);

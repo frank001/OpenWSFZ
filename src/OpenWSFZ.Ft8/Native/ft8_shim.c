@@ -924,6 +924,23 @@ static void cb_save_hash(const char* cs, uint32_t h) {
 }
 static ftx_callsign_hash_interface_t s_hash_if = { cb_lookup_hash, cb_save_hash };
 
+/* OSD-RESCUE (FR-171): the interface an ordered-statistics result is unpacked with. It resolves a hash by the same "no name beats a wrong name" rule, and writes nothing:
+ * no callsign is saved, and none of the 12-bit-hash accounting state (tls_h12_*, which feeds counters) is touched. */
+static bool cb_lookup_hash_only(ftx_callsign_hash_type_t t, uint32_t h, char* cs) {
+    if (!tls_hash_table) { cs[0] = '\0'; return false; }
+    if (!hash_table_lookup(tls_hash_table, t, h, cs)) return false;
+    if (t == FTX_CALLSIGN_HASH_10_BITS) return hash_table_count_h10_matches(tls_hash_table, h) < 2;
+    if (t == FTX_CALLSIGN_HASH_12_BITS) {
+        int multiplicity = 0;
+        bool divergent = false;
+        hash_table_count_h12_multiplicity(tls_hash_table, h, &multiplicity, &divergent);
+        return multiplicity < 2;
+    }
+    return true;
+}
+static void cb_save_nothing(const char* cs, uint32_t h) { (void)cs; (void)h; }
+static ftx_callsign_hash_interface_t s_hash_if_lookup_only = { cb_lookup_hash_only, cb_save_nothing };
+
 /* ── decode-early-batch-panel (shim 20260058): snapshot / restore of the process-global decode state ──────────
  *
  * WHY.  One decode WRITES the process-global hash state (hash_table_add via cb_save_hash, the announce clock, the
@@ -997,6 +1014,7 @@ static ftx_callsign_hash_interface_t s_hash_if = { cb_lookup_hash, cb_save_hash 
  * HSM-RESET tls_osd_acc_depth ft8_shim.c:640  as tls_osd_acc_nhard
  * HSM-RESET tls_osd_acc_batch ft8_shim.c:640  as tls_osd_acc_nhard
  * HSM-NOWRITE s_hash_if ft8_shim.c:925  two function pointers set by the initialiser, never assigned afterwards
+ * HSM-NOWRITE s_hash_if_lookup_only ft8_shim.c:942  two function pointers set by the initialiser, never assigned afterwards (OSD-RESCUE, FR-171)
  * HSM-RESET tls_cf_ncands ft8_shim.c:1873 reset at the top of ft8_decode_all (COH-FALLBACK R2: the retained candidate list)
  * HSM-RESET tls_cf_cands ft8_shim.c:1994 one slot written per candidate of this call, indices below tls_cf_ncands (reset per call); read only by ft8_coherent_fallback_cycle
  * HSM-RESET tls_cf_npayloads ft8_shim.c:1874 reset at the top of ft8_decode_all (COH-FALLBACK R2: the decoded payloads)
@@ -1020,9 +1038,9 @@ static ftx_callsign_hash_interface_t s_hash_if = { cb_lookup_hash, cb_save_hash 
  *
  * The lean engine (#327, FR-131: the partial pass runs it between a save and a restore). Its statics are not decode state:
  * HSM-SCRATCH = a lock, a worker pool, per-worker scratch or a test seam; it carries nothing from one decode into the next.
- * HSM-SCRATCH g_ftz_call_lock ftz_decoder.c:122  the process-wide call lock
- * HSM-SCRATCH g_ftz_pool ftz_decoder.c:189  the worker pool (threads, rebuilt only when the thread count changes)
- * HSM-SCRATCH g_ftz_cf ftz_decoder.c:309  one coherent context per worker: scratch, each candidate sets its own carrier and reads only what it computed
+ * HSM-SCRATCH g_ftz_call_lock ftz_decoder.c:130  the process-wide call lock
+ * HSM-SCRATCH g_ftz_pool ftz_decoder.c:197  the worker pool (threads, rebuilt only when the thread count changes)
+ * HSM-SCRATCH g_ftz_cf ftz_decoder.c:317  one coherent context per worker: scratch, each candidate sets its own carrier and reads only what it computed
  * HSM-SCRATCH g_park subfeas_fit.c:129  test seam (ft8_subfeas_set_test_park): written only by a test
  * HSM-SCRATCH g_edge_fit subfeas_fit.c:135  test seam (#328, ft8_subfeas_set_edge_fit): written only by a test; each fit reads it once
  */

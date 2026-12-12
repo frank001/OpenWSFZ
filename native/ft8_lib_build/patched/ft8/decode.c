@@ -897,6 +897,43 @@ int ftx_decode_candidate_start_retry(const ftx_waterfall_t* wf, const ftx_candid
 }
 
 /*
+ * OSD-RESCUE (#347, FR-170): two helpers for ftz_decoder.c.
+ * ftx_extract_amp_llr: ft8_extract_likelihood's max-difference bit rule applied to the linear amplitude 10^(dB/20) of each tone instead of its dB value, at the
+ * candidate's own position; a symbol outside the waterfall gives three zeros. Used by the rescue only: tier A's metric is unchanged.
+ * ftx_llr_tier_a: tier A (guard, normalisation, belief propagation, CRC) on a caller's likelihood vector, which is not modified.
+ */
+void ftx_extract_amp_llr(const ftx_waterfall_t* wf, const ftx_candidate_t* cand, float log174[FTX_LDPC_N])
+{
+    const WF_ELEM_T* mag = get_cand_mag(wf, cand);
+    for (int k = 0; k < FT8_ND; ++k)
+    {
+        const int sym_idx = k + ((k < 29) ? 7 : 14);
+        const int bit_idx = 3 * k;
+        const int block = cand->time_offset + sym_idx;
+        if ((block < 0) || (block >= wf->num_blocks))
+        {
+            log174[bit_idx + 0] = 0;
+            log174[bit_idx + 1] = 0;
+            log174[bit_idx + 2] = 0;
+            continue;
+        }
+        const WF_ELEM_T* sym = mag + (sym_idx * wf->block_stride);
+        float s2[8];
+        for (int j = 0; j < 8; ++j) s2[j] = powf(10.0f, (float)WF_ELEM_MAG(sym[kFT8_Gray_map[j]]) / 20.0f);
+        log174[bit_idx + 0] = max4(s2[4], s2[5], s2[6], s2[7]) - max4(s2[0], s2[1], s2[2], s2[3]);
+        log174[bit_idx + 1] = max4(s2[2], s2[3], s2[6], s2[7]) - max4(s2[0], s2[1], s2[4], s2[5]);
+        log174[bit_idx + 2] = max4(s2[1], s2[3], s2[5], s2[7]) - max4(s2[0], s2[2], s2[4], s2[6]);
+    }
+}
+
+bool ftx_llr_tier_a(const float log174[FTX_LDPC_N], int max_iterations, ftx_message_t* message, ftx_decode_status_t* status)
+{
+    float copy[FTX_LDPC_N];
+    memcpy(copy, log174, sizeof(copy));
+    return ftx_tier_a_llr(copy, max_iterations, message, status);
+}
+
+/*
  * ftx_compute_candidate_llr_stats — diagnostic probe for D-001 (shim 20260020).
  *
  * Redesign of ftx_compute_candidate_llr_mean_abs (shim 20260019):

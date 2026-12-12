@@ -9,7 +9,7 @@
  * One call per 15 s cycle: spectrogram, candidate search, tier A (magnitude LLRs, belief propagation, CRC), tier B, CQ-AP, unpack
  * (round 0, steps 2a and 2b); then, with FTZ_FLAG_ROUNDS, up to three subtract-and-retry rounds (step 2c, shim 20260075): subtract what
  * was found, re-compute the residual's spectrogram, search only where the subtraction happened, decode those candidates the same way.
- * No OSD.
+ * With FTZ_FLAG_OSD_RESCUE (off by default), last in round 0: an ordered-statistics rescue of strong candidates nothing decoded (ftz_osd.c).
  */
 #ifndef FTZ_DECODER_H
 #define FTZ_DECODER_H
@@ -47,6 +47,7 @@ extern "C" {
 #define FTZ_FLAG_PRIMARY_UNGATED  512  /* T1-ROUND0 (FR-151): round 0 also publishes a tier-B row whose F1b is above T1, as FTZ_FLAG_RESIDUAL_UNGATED does for a residual round (decoder.coherentFallbackPrimaryUngated) */
 #define FTZ_FLAG_START_RETRY      1024 /* START-CUT (FR-167, #347): round 0 only, a candidate with sync score at or above FTZ_START_RETRY_MIN_SCORE on which tier A failed is retried with its first 4 to 20 data symbols' LLRs zeroed (decoder.startCutRetry) */
 #define FTZ_START_RETRY_MIN_SCORE 14   /* about the 10th percentile of the sync score of the isolated strong misses the retry is meant for (night 20261205_2153) */
+#define FTZ_FLAG_OSD_RESCUE       2048 /* OSD-RESCUE (FR-170, #347): last in round 0, a candidate with sync score at or above FTZ_START_RETRY_MIN_SCORE that no tier decoded is retried with amplitude likelihoods, belief propagation and an order-2 OSD. The result is RETURNED ONLY: native does nothing else with it (decoder.osdRescue) */
 #define FTZ_FLAG_QSO_AP           256  /* QSO-AP (params version 8): one extra BP-only attempt per eligible candidate with MyCall (payload bits 0-27) and HisCall (29-56) forced, before CQ-AP; params.ap_mycall / ap_hiscall */
 #define FTZ_FLAG_PROBE            128  /* SUB-PROBE (params version 6): test-only diagnostic; fill the caller's ftz_probe_t. OFF: nothing is allocated or computed. ON: the published decodes are byte-identical */
 
@@ -61,6 +62,7 @@ extern "C" {
 #define FTZ_TIER_B   1
 #define FTZ_TIER_CQ  2
 #define FTZ_TIER_QSO 3   /* QSO-AP (shim 20260084); hit precedence A, B, QSO, CQ */
+#define FTZ_TIER_OSD 4   /* OSD-RESCUE (FR-170): after every other tier; never replaces one. Round 0 rows, placed after round 0's other rows; NOT subtracted, de-duplicated on, counted as decoded or saved in the callsign table. The caller's gate decides what becomes of them */
 
 /* Step 2d: the round-0 hand-off. Called once, on the thread that runs ftz_decode_cycle, while the call still holds its lock, right after round 0's results are
  * unpacked and BEFORE round 1 starts (also with n = 0: an empty batch 1 is a real cycle). results points at n FT8Result (48 bytes each) and tiers at n bytes
@@ -203,7 +205,7 @@ typedef struct
 /* Output statistics (aggregates only, never message text). Times are microseconds: wall per stage, and CPU summed over the
  * threads that worked on the stage. The counts and stage times of the first part are CUMULATIVE over all rounds (with the loop
  * off they are round 0's, as in step 2b). Twenty 32-bit fields and fourteen 64-bit times (80 + 112 = 192 bytes), then four
- * ftz_round_stats_t (448 bytes): 640 bytes, then the QSO-AP block (32 bytes, shim 20260084): 672 bytes. */
+ * ftz_round_stats_t (448 bytes): 640 bytes, then the QSO-AP block (32 bytes, shim 20260084): 672 bytes, then the OSD-RESCUE block (32 bytes, shim 20260093): 704 bytes. */
 typedef struct
 {
     int32_t struct_size;
@@ -240,6 +242,13 @@ typedef struct
     int32_t n_qso_mismatch;
     int32_t n_start_retry;      /* START-CUT (FR-169): published decodes that came from the retry (round 0 only). Took the reserved int after n_qso_mismatch: the struct size is unchanged */
     int64_t qso_ap_wall_us, qso_ap_cpu_us;
+    /* OSD-RESCUE (FR-170, shim 20260093), counts and times only: candidates tried, candidates that gave a CRC-valid non-zero word, rows returned (after the
+     * payload rules), a spare. total_cpu_us includes osd_cpu_us. 32 bytes. */
+    int32_t n_osd_attempts;
+    int32_t n_osd_crc;
+    int32_t n_osd_rows;
+    int32_t reserved_osd;
+    int64_t osd_wall_us, osd_cpu_us;
 } ftz_stats_t;
 
 #define FTZ_MAX_CANDIDATES 256
@@ -318,6 +327,12 @@ int ftz_qso_guard_ok(const uint8_t* payload, const uint8_t* force174);
  * and writes payload10 (10 bytes), or 0. */
 int ftz_start_retry_eligible(int flag_on, int round, int score);
 int ftz_test_start_retry(const float* llr174, int max_iterations, uint8_t* payload10);
+
+/* OSD-RESCUE (FR-170) test exports, on caller-built 174-LLR vectors (positive = bit 1). ftz_test_osd: the order-2 OSD alone; writes the codeword (one byte per
+ * bit) to plain174 and returns 1, or 0. ftz_test_osd_rescue: the whole rescue (start variants, belief propagation, OSD); returns the number of symbols blanked at the
+ * start by the variant that succeeded (0, 4, 8, 12, 16, 20) and writes payload10, or -1. */
+int ftz_test_osd(const float* llr174, uint8_t* plain174);
+int ftz_test_osd_rescue(const float* llr174, int max_iterations, uint8_t* payload10);
 
 /* 1 if a CRC-valid, new tier-B row of a residual round is published. f1b_passed: F1b <= T1. Since step 2e: an F1b-passed row, or (ungated on) any row, at any
  * frequency; rescand_on (decoder.coherentFallbackResidualCandidates) is accepted and has NO effect in the lean engine (the faithful union of classic's residual run
