@@ -491,7 +491,10 @@ internal static class Ft8LibInterop
     /// <c>ft8_coherent_fallback_set_groups</c>) with the new structs <c>FT8CohSetOutcome</c> and <c>FT8CohSetsResult</c>; nothing in the
     /// decode path calls them, no existing export or struct changes.
     /// </remarks>
-    private const int ExpectedShimVersion = 20260092;
+    /// <remarks>
+    /// OSD-RESCUE, shim 20260093: new flag <c>FTZ_FLAG_OSD_RESCUE</c> and tier <c>FTZ_TIER_OSD</c>, a 32-byte block at the end of <c>ftz_stats_t</c>, two test exports.
+    /// </remarks>
+    private const int ExpectedShimVersion = 20260093;
 
     /// <summary>
     /// The native shim's actual loaded ABI version, as read once by the startup ABI
@@ -850,6 +853,7 @@ internal static class Ft8LibInterop
                           | (request.ResidualUngated ? FtzParamsWire.FlagResidualUngated : 0)
                           | (request.PrimaryUngated ? FtzParamsWire.FlagPrimaryUngated : 0)
                           | (request.StartRetry ? FtzParamsWire.FlagStartRetry : 0)
+                          | (request.OsdRescue ? FtzParamsWire.FlagOsdRescue : 0)
                           | (request.ResidualCandidates ? FtzParamsWire.FlagResidualCandidates : 0)
                           | (request.NoTierB ? FtzParamsWire.FlagNoTierB : 0)
                           | (request.SkipFits ? FtzParamsWire.FlagSkipFits : 0)
@@ -1238,6 +1242,32 @@ internal static class Ft8LibInterop
 
     [DllImport("libft8.dll", EntryPoint = "ftz_test_start_retry", CallingConvention = CallingConvention.Cdecl)]
     private static extern int NativeFtzTestStartRetry([In] float[] llr174, int maxIterations, [In, Out] byte[] payload10);
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_test_osd", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzTestOsd([In] float[] llr174, [In, Out] byte[] plain174);
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_test_osd_rescue", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzTestOsdRescue([In] float[] llr174, int maxIterations, [In, Out] byte[] payload10);
+
+    /// <summary>OSD-RESCUE (FR-170, test export): the order-2 OSD on a 174-LLR vector (positive = bit 1); the codeword (one byte per bit), or <c>null</c>.</summary>
+    internal static byte[]? LeanOsd(float[] llr174)
+    {
+        ArgumentNullException.ThrowIfNull(llr174);
+        if (llr174.Length != 174) throw new ArgumentException("Exactly 174 likelihoods.", nameof(llr174));
+        EnsureInitialized();
+        var plain = new byte[174];
+        return NativeFtzTestOsd(llr174, plain) != 0 ? plain : null;
+    }
+
+    /// <summary>OSD-RESCUE (FR-170, test export): the whole rescue on a 174-LLR vector. <c>Start</c> is the number of blanked data symbols of the variant that succeeded, -1 if none.</summary>
+    internal static (int Start, byte[] Payload) LeanOsdRescue(float[] llr174, int maxIterations = 50)
+    {
+        ArgumentNullException.ThrowIfNull(llr174);
+        if (llr174.Length != 174) throw new ArgumentException("Exactly 174 likelihoods.", nameof(llr174));
+        EnsureInitialized();
+        var payload = new byte[10];
+        return (NativeFtzTestOsdRescue(llr174, maxIterations, payload), payload);
+    }
 
     /// <summary>START-CUT (FR-167, test export): whether a candidate with sync score <paramref name="score"/> in <paramref name="round"/> is retried.</summary>
     internal static bool LeanStartRetryEligible(bool flagOn, int round, int score)

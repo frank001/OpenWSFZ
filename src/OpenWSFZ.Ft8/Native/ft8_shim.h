@@ -923,8 +923,11 @@ extern "C" {
  *              bits 0-27 = Pack28(MyCall) and 29-56 = Pack28(HisCall); a CRC-valid word whose bits at those positions differ from the forced values is dropped and counted. New tier FTZ_TIER_QSO (3),
  *              probe outcomes FTZ_PO_QSO_OK 16 / FTZ_PO_QSO_FAIL 17; two test exports (ft8_qso_ap_pattern, ft8_qso_ap_probe_llrs). Flag off: every row, counter and probe row is as in 20260083.
  *              The classic decoder and every classic export are untouched.
+ *   20260093 - OSD-RESCUE (FR-170..FR-174, #347): new flag FTZ_FLAG_OSD_RESCUE = 2048 and tier FTZ_TIER_OSD = 4: last in round 0, a candidate with sync score 14 or above
+ *              that no tier decoded gets amplitude likelihoods, belief propagation and an order-2 OSD (ftz_osd.c). The row is returned only (no subtraction, de-duplication,
+ *              fit-skip or hash write). ftz_stats_t gains a 32-byte block at its end (704 bytes). Test exports ftz_test_osd, ftz_test_osd_rescue. Flag off: as 20260092.
 */
-#define FT8_SHIM_VERSION 20260092
+#define FT8_SHIM_VERSION 20260093
 
 /* One decoded FT8 message. sizeof(FT8Result) == 48. */
 typedef struct

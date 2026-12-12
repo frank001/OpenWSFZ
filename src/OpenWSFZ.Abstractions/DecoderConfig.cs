@@ -46,6 +46,8 @@ public sealed record DecoderConfig
         bool coherentFallbackPrimaryUngated = true,
         // START-CUT (FR-168): in the constructor with its default (true, the Captain's decision of 2026-12-12), for the same reason.
         bool startCutRetry = true,
+        // OSD-RESCUE (FR-174): in the constructor with its default (false), for the same reason as the fields above.
+        bool osdRescue = false,
         // CQ-AP: in the constructor with its default (false), for the same reason as the fields above.
         bool cqApEnabled = false,
         // COH-RES-CAND v2: in the constructor with its default (false), for the same reason as the fields above.
@@ -72,6 +74,7 @@ public sealed record DecoderConfig
         CoherentFallbackResidualUngated = coherentFallbackResidualUngated;
         CoherentFallbackPrimaryUngated = coherentFallbackPrimaryUngated;
         StartCutRetry = startCutRetry;
+        OsdRescue = osdRescue;
         CqApEnabled = cqApEnabled;
         CoherentFallbackResidualCandidates = coherentFallbackResidualCandidates;
         CrossCyclePrior = crossCyclePrior;
@@ -226,6 +229,14 @@ public sealed record DecoderConfig
     /// mode and <c>effort</c>. Config file and API only (no Settings-page control); the POST is an overlay. Read once per cycle; takes effect on the next cycle.
     /// </summary>
     public bool StartCutRetry { get; init; } = true;
+
+    /// <summary>
+    /// OSD-RESCUE (FR-174, #347): when <c>true</c>, last in round 0, a candidate with sync score 14 or above that nothing decoded is tried with an ordered-statistics
+    /// decode. The word is published only if every callsign in it was heard in an earlier cycle within the last 60 minutes, and it is given to no automatic QSO
+    /// service, spot uploader or external feed. <b>Default <c>false</c></b>: an absent key reads <c>false</c> (as does a missing <c>decoder</c> section). Config file
+    /// and API only (no Settings-page control); the POST is an overlay. Read once per cycle; takes effect on the next cycle.
+    /// </summary>
+    public bool OsdRescue { get; init; } = false;
 
     /// <summary>
     /// CQ-AP: when <c>true</c>, a candidate whose normal decode attempt failed (the QSO-context AP attempt included) gets ONE more attempt, a CQ a-priori

@@ -1,4 +1,10 @@
-=== CURRENT: START-CUT, round 0 retries a strong failed candidate with the start of its message blanked (FT8_SHIM_VERSION 20260092) ===
+=== CURRENT: OSD-RESCUE, an ordered-statistics rescue of strong failed candidates, returned only (FT8_SHIM_VERSION 20260093) ===
+
+Built 2026-12-12 on feat/osd-rescue (from qa/sprint-osd-cc b0daa0e8), local, not pushed. Win-x64 DLL (MSVC, rebuild_shim.bat) and linux-x64 .so (WSL Debian, build_linux.sh; highest glibc needed GLIBC_2.35) rebuilt here; the osx-arm64 .dylib is rebuilt by CI only (expected).
+SHA-256: libft8.dll 75c078856a4d290fbe0c3e659940cc2c4b589a5755d13a9e134106c913c353d7; libft8.so fbb9a1b1a6e2dfc66fcb1cc815301cfea5c0aa259a450b7f40ed01124dea9678.
+What changed (native). ftz_decoder.h: FTZ_FLAG_OSD_RESCUE = 2048, FTZ_TIER_OSD = 4, a 32-byte block at the end of ftz_stats_t (704 bytes: n_osd_attempts, n_osd_crc, n_osd_rows, spare, osd_wall_us, osd_cpu_us). New ftz_osd.c (own order-2 OSD, from Fossorier and Lin 1995; not the vendored osd_decode, issue 361). patched/ft8/decode.c: ftx_extract_amp_llr, ftx_llr_tier_a. ft8_shim.c: a lookup-only hash interface. Flag off: identical to 20260092 (checked old DLL against new on 150 synthetic cycles, 1240 rows). Test exports ftz_test_osd and ftz_test_osd_rescue (rebuild_shim.bat /EXPORT).
+
+=== PREVIOUS: START-CUT, round 0 retries a strong failed candidate with the start of its message blanked (FT8_SHIM_VERSION 20260092) ===
 
 Built 2026-12-12 on feat/start-cut-retry (from qa/sprint-bit-profile 49e96531, main 86dd31af), local, not pushed. Win-x64 DLL (MSVC, rebuild_shim.bat) and linux-x64 .so (WSL Debian, build_linux.sh; highest glibc needed GLIBC_2.35) rebuilt here; the osx-arm64 .dylib is rebuilt by CI only (expected).
 SHA-256: libft8.dll a05734937242b54f1501b64e60b0ad7751cf7d9d71dbe3ce9806c9cd804ff88c; libft8.so 20fd5c7c782ea9072f1d1ba5f9a804e2efc60633cff637b9a690205479baeb0c.
