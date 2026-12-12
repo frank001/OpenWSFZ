@@ -123,6 +123,10 @@ Of WSJT-X's 95,635 decodes, 8,289 (8.67 pp) were WSJT-X-only:
   - 268 are below the detector's thresholds;
   - 175 fall outside the window. Of these, the 0.6 s DT centre explains net 23 (≤ 0.02 pp): filed, not built.
   - No lever is worth building now.
+- **F1, 2026-12-12** (ruling `qa/rr-study/2026-12-12-1137-architect-ruling-f1-start-missing.md`): the time-limited damage is **the signal's own start missing**, not noise.
+  - The first sync block is absent (about 22 dB down, band noise normal) in 29 % of isolated strong misses, against 6 % of clean controls.
+  - WSJT-X decodes them from the same audio, so this is a decoder lever.
+  - Next, on the Captain's word: the LATE-START bound (zero the weights of the missing symbols; ceiling, blind rule, false decodes).
 
 **Author:** Architect (AI-assisted), 2026-11-24T17:00Z
 **Requested by the Product Owner, 2026-11-24:** *"I want to rebuild the decoder and decoding phases from scratch using all the knowledge that we have gathered up to now. It needs to be leaner, decoding phases combined where possible. It has now become a CPU-heavy application and it should not be."*
