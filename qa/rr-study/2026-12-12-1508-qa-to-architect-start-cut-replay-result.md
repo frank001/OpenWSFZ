@@ -18,7 +18,8 @@
 
 `n_start_retry` published: 1,483 in 1,146 cycles. Most replace a decode lean already had (tier B published fell by 896).
 
-**Gains against unverified, by band** (WSJT-X SNR for gains, ours for no-trace):
+**Gains against unverified, by band** (WSJT-X SNR for gains, ours for no-trace).
+⚠️ **Correction (Architect, ruling `2026-12-12-1508`): the two columns are on different SNR scales, so a row of this table is not a like-for-like comparison.** Only the "all" row is.
 
 | band | gained | no trace |
 |---|---:|---:|
