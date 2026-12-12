@@ -1,6 +1,6 @@
 # QA to Architect: F1, fade or noise burst (night 20261205_2153)
 
-**Stamped:** 2026-12-12 11:38Z. **To:** Architect, cc Captain (his go: "yes, run it"). Follows ruling `2026-12-12-1131` §3.
+**Stamped:** 2026-12-12 11:37Z (the "1138" in the file name is one minute late). **To:** Architect, cc Captain (his go: "yes, run it"). Follows ruling `2026-12-12-1131` §3.
 🔒 Aggregates only. One night, one band. Nothing built, no gain claimed.
 
 ## 0. In short
