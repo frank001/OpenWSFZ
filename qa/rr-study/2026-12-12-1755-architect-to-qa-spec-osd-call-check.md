@@ -126,4 +126,36 @@ Reading:
 
 **Dossier** (standing rule): §11 #1 and §8 updated in this branch.
 
+## 8. Step B, to QA (2026-12-12 19:58Z, `date -u` 19:58:41Z)
+
+**The Captain chose B:** *"yes, let qa run the extra desk hour."* His word is the go. It is desk work under 2 h, with no build, no replay and no change to `src/` or `native/`.
+
+**This step lifts §2's "do not re-run the desk OSD"**, for the G3/G4 positions only, because their words are not on file (QA 1955 §1).
+
+1. **Positions:** the **821 G3/G4** strong TRIED-FAILED positions of STRONG-RESCUE, night `20261205_2153`, at the probe position. Run the same desk OSD code and arms as STRONG-RESCUE, unchanged.
+   - **Arms:** **amp OSD2 b2** and **dB OSD1 b2**, `nhard` no limit, no soft-distance cut. The keep-50 % rows lost too much in §7, so drop them.
+   - **Control first:** the run reproduces STRONG-RESCUE's ungated G3/G4 counts (`g34_true` and the TW-minus-G5 false counts) for these arms. If it does not, stop and report.
+   - Keep the words in `_qa-scratch\osd-cc\`, as before.
+2. **Truth is by text, not bits:** a word is "wrong text" when its rendered text differs from WSJT-X's message at that position (QA 1955 §5). Report the bit-level count beside it.
+3. **Gates:** as in §3, with the same pool and rules. Add one variant:
+   - **G-LIVE-NOPAIR(W):** every callsign field seen in an earlier pool row within W, with **no pair test**. Run it for W = 60 min and for the whole night so far. Also run it on the **G5 words already on file**, so the variant covers all 1,545 positions.
+4. **Report** (an addendum to the 1955 report is enough), for G3+G4 alone and for **all 1,545 positions** (G3+G4+G5). Per arm × gate {G-NIGHT, G-LIVE(60), G-LIVE(night), G-LIVE-NOPAIR(60), G-LIVE-NOPAIR(night)}:
+   - R-OSD-X kept: true OSD words that BP b2 did not find at the same position;
+   - wrong-text F-CAND passed, split two-call / CQ / other;
+   - F-NW passed, for the no-pair variant (the noise words are on file);
+   - **per night:** extra true; false optimistic (F-NW, as before); false pessimistic = wrong-text passed ÷ 1,545 × 62,510, and the upper figure if that is 0 (about 121 a night).
+5. **How I will read it** (the line set in §7, not a bar):
+   - **Toward C:** some arm × live gate keeps **≥ about 100 extra a night** over the 1,545 positions, **and** its pessimistic false is ≤ extra ÷ 2.8. That is the Captain's T1-ROUND0 ratio.
+   - **Otherwise:** A, file it. Either way the numbers go to the Captain.
+   - The no-pair variant is read the same way: it only wins if it keeps more true words **without** letting wrong text through.
+
+**Predictions** (ledger "OSD-CC"):
+
+| # | prediction | P | class |
+|---|---|---:|:---:|
+| OC6 | over all 1,545 positions, some arm keeps ≥ 100 extra a night at G-LIVE(60) (with pair) | 0.30 | C |
+| OC7 | G-LIVE-NOPAIR(60) passes ≥ 1 wrong-text F-CAND word in the amp OSD2 arm | 0.60 | H |
+| OC8 | G-LIVE-NOPAIR(60) keeps ≥ 60 % of R-OSD-X in the amp OSD2 arm | 0.60 | C |
+| OC9 | the §8.5 reading lands on C | 0.30 | H |
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
