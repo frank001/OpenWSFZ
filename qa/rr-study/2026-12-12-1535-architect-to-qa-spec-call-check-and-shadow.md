@@ -1,0 +1,74 @@
+# Architect to QA: CALL-CHECK (are our unverified decodes real, judged without WSJT-X) and the SHADOW replay on today's decoder
+
+**Stamped:** 2026-12-12 15:34Z (`date -u` 15:34:42Z, when drafting began). **To: QA.**
+- Part 1 is desk work on files already kept. Part 2 is one replay.
+- No change to `src/` or `native/`.
+
+Branch `arch/bit-profile` (docs only). It rides in the same combined PR. **#347 stays OPEN until this is read.**
+
+**The Captain, 2026-12-12:**
+- *"I'm doubting. We are treating wsjt-x as an oracle, which it clearly isn't."*
+- Then: *"yes, run CALL-CHECK. We changed the decoding with the retry check since 11-29, why skip the shadow replay?"*
+
+He is right on the second point.
+- The decoder has changed since the 11-29 shadow measurement: T1-ROUND0 has been ON since `b5e45a36`, #225 is in, and #328 too.
+- T1-ROUND0's ungated tier-B rows **feed the cross-cycle prior** (batches 1 and 2 feed it, `Ft8Decoder.cs:656` per QA 1130 §2.2). So the prior's inputs differ from 11-29.
+
+🔴 **NFR-021 / HK-037:** aggregates only. Callsign checks run inside the reading function. Per-message working files go under `D:\Projects\claude\_qa-scratch\bit-profile\` and are kept.
+🔴 **HK-039:** a review record for each harness before it runs.
+🟢 **Minimal-test rule:** counts only, no bars. The Captain decides.
+
+## 1. CALL-CHECK (desk, about 30 min)
+
+**The question:** how many of our no-trace decodes are real, judged **without** using WSJT-X as the oracle.
+
+**Populations, night `20261205_2153`:**
+- **U-SC:** the START-CUT replay's net +162 no-trace rows (ON arm). The code was dropped; its replay rows are kept.
+- **U-XC:** the OFF arm's no-trace rows from the cross-cycle stage (batches 3+4; 5,165).
+- **U-REST:** the OFF arm's other no-trace rows (batches 1+2; 2,123).
+- **K-REAL (known real):** a seeded sample of 2,000 rows matched by both programs.
+- **K-FALSE (known false):** the CRC-valid, non-matching words from GATE-SEP's 20,000 noise positions (kept in `_qa-scratch\bit-profile\gatesep-*`), unpacked as lean would unpack them.
+  - **Excluded:** the words that matched a real signal in that cycle (QA 1145 §2).
+  - **Refused by `IsPlausibleMessage`:** count them separately, because lean would not have published them.
+
+**Two tests per row** (on each callsign field the message carries; hashed `<...>` fields count as "not testable"):
+- **T-SHAPE:** the callsign passes lean's grammar and maps to a known region in the daemon's region store (`ICallsignRegionStore`, `Ft8Decoder.cs:95`).
+- **T-SEEN:** the same callsign appears **in another decode that night**, by us or WSJT-X, within ±5 min.
+  - The other decode is a different row; exclude the row itself and exact same-text duplicates in the same cycle.
+  - Report it twice: at any frequency, and within ±100 Hz.
+
+**Report:** per population, the share passing T-SHAPE, T-SEEN (both forms) and both.
+
+**Estimate:** the **real share** of each U population, from the pass rate of both tests: (U − K-FALSE) / (K-REAL − K-FALSE).
+- State it as an estimate. It rests on K-REAL and K-FALSE standing for real and false rows, and K-FALSE is noise positions, which today showed to be optimistic about false decodes.
+- So also give the plain pass rates, so the Captain can see the spread.
+
+**How I will read it:**
+- **If U-SC's real share is high** (well above half), the START-CUT drop is revisited. The code is at `7ddbc2c5`, and its gain-to-false ratio is re-stated with this estimate.
+- **If it looks like K-FALSE,** the drop stands on evidence that does not depend on WSJT-X.
+- U-XC and U-REST are read the same way, for the record.
+
+## 2. SHADOW replay (one replay, about 30 min)
+
+- The whole night `20261205_2153` on our capture, in order, with **today's decoder** (`main` `86dd31af`: T1-ROUND0 ON by default; no START-CUT) and the night's settings, with **`crossCyclePriorShadow` ON** (`Ft8Decoder.cs:269-276`; shadow detections are counted and logged, never published).
+- **Report:**
+  - live templates tested, live detections, live published;
+  - shadow templates tested and shadow detections;
+  - the shadow-to-live detection ratio, beside 11-29's (shipped T_E: NB 829 / 4, NQ 483 / 2, about 0.5 %; `qa/rr-study/results/2026-11-29-ap-playback/ap-playback.md` §8);
+  - the published rows identical to a shadow-off run of the same build, if one is on file (shadow must not change what is published).
+- **Its limit, to state:** the shadow measures the detector accepting a template that is not on air. It does **not** catch a true repeat of a **false seed**: a false decode that entered the prior and was then "found again". Part 1's U-XC estimate covers that side.
+
+## 3. Output
+
+One report To: Architect, aggregates only, with a callsign scan, in `qa/rr-study/`. Part 1 first.
+
+## 4. Predictions (blind; ledger "CALL-CHECK / SHADOW-2")
+
+| # | prediction | P | class |
+|---|---|---:|:---:|
+| CC1 | U-SC's estimated real share is below 50 % | 0.55 | C |
+| CC2 | U-XC's estimated real share is above U-REST's | 0.60 | C |
+| CC3 | K-REAL passes both tests in ≥ 90 % of testable rows | 0.75 | C |
+| SH1 | today's shadow-to-live ratio is within 0.25–1.0 % | 0.60 | C |
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
