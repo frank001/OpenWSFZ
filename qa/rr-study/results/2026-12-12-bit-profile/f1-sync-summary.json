@@ -1,0 +1,142 @@
+{
+ "cut_dB": [
+  13.0,
+  13.5,
+  13.0
+ ],
+ "groups": {
+  "CW clean": {
+   "n": 347,
+   "sync_blocks_down": {
+    "none": 301,
+    "first": 21,
+    "middle": 7,
+    "last": 11,
+    "middle+last": 6,
+    "first+middle": 1
+   },
+   "shortfall_median_dB": [
+    1.5,
+    2.5,
+    2.0
+   ],
+   "wsjtx_dt_median": 0.1
+  },
+  "G5 BURST window first": {
+   "n": 165,
+   "sync_blocks_down": {
+    "first": 106,
+    "none": 50,
+    "first+middle": 5,
+    "first+last": 3,
+    "last": 1
+   },
+   "shortfall_median_dB": [
+    22.5,
+    1.5,
+    0.0
+   ],
+   "wsjtx_dt_median": 0.2
+  },
+  "G5 BURST window last": {
+   "n": 47,
+   "sync_blocks_down": {
+    "none": 28,
+    "last": 10,
+    "first": 4,
+    "first+last": 1,
+    "middle+last": 3,
+    "middle": 1
+   },
+   "shortfall_median_dB": [
+    0.0,
+    2.0,
+    6.5
+   ],
+   "wsjtx_dt_median": 0.1
+  },
+  "G5 BURST window middle": {
+   "n": 111,
+   "sync_blocks_down": {
+    "none": 62,
+    "middle": 4,
+    "first": 26,
+    "last": 9,
+    "middle+last": 6,
+    "first+middle": 2,
+    "first+last": 2
+   },
+   "shortfall_median_dB": [
+    3.0,
+    3.0,
+    3.0
+   ],
+   "wsjtx_dt_median": 0.1
+  },
+  "G5 NEAR": {
+   "n": 24,
+   "sync_blocks_down": {
+    "none": 22,
+    "middle+last": 1,
+    "last": 1
+   },
+   "shortfall_median_dB": [
+    1.5,
+    3.5,
+    3.0
+   ],
+   "wsjtx_dt_median": 0.1
+  },
+  "G5 NOSIGNAL": {
+   "n": 94,
+   "sync_blocks_down": {
+    "none": 78,
+    "middle+last": 2,
+    "last": 1,
+    "first": 10,
+    "first+middle": 1,
+    "middle": 2
+   },
+   "shortfall_median_dB": [
+    0.5,
+    2.5,
+    2.5
+   ],
+   "wsjtx_dt_median": 0.1
+  },
+  "G5 SPREAD-CONFIDENT": {
+   "n": 30,
+   "sync_blocks_down": {
+    "none": 24,
+    "middle": 1,
+    "first+last": 1,
+    "middle+last": 1,
+    "first": 3
+   },
+   "shortfall_median_dB": [
+    2.5,
+    1.0,
+    3.0
+   ],
+   "wsjtx_dt_median": 0.1
+  },
+  "G5 SPREAD-FAINT": {
+   "n": 253,
+   "sync_blocks_down": {
+    "none": 182,
+    "first": 43,
+    "middle": 4,
+    "last": 14,
+    "middle+last": 4,
+    "first+middle": 4,
+    "first+last": 2
+   },
+   "shortfall_median_dB": [
+    2.0,
+    2.0,
+    2.5
+   ],
+   "wsjtx_dt_median": 0.1
+  }
+ }
+}
