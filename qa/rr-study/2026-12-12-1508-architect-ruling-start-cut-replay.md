@@ -49,6 +49,24 @@ From the replay rows already on file (no new run), as counts:
 - If a floor in (3) reaches about 2.8 : 1 while keeping most of the +116 strong gains: a one-constant follow-up.
 - Otherwise: OFF-MERGE or DROP.
 
+## 2b. Ruling on the desk count, 2026-12-12 15:17Z (`date -u` 15:17:25Z)
+
+QA's count is in addendum §5 of the 1508 result (`qa/sprint-bit-profile`). The rows carry no tier mark, so the split is by batch.
+
+1. **A floor does not work.** On our SNR: no floor, 232 : 174; ≥ −15 dB, 136 : 84 (1.62); ≥ −12, 92 : 59; ≥ −10, 70 : 47. No floor comes near 2.8 : 1, and every floor gives up most of the gains.
+   - **START-CUT has no measured version that meets the Captain's T1-ROUND0 standard.**
+2. **A WSJT-X-with-AP check is not worth setting up.** Only **18** of the net +162 no-trace rows are CQ messages, and nothing could be addressed to the station (no TX during the run). That is the most it could confirm.
+3. **Our CQ-AP is not the main source of unverified rows.** In an older build's probe, CQ-AP is 368 (26 % of its own output). Most no-trace rows come from elsewhere: see 4.
+4. 🔴 **New finding: the cross-cycle stage (batches 3+4) gives 5,165 of lean's 7,288 no-trace ours-only rows (71 %), and 65 % of its own output has no trace in WSJT-X.**
+   - By design it finds weak repeats that WSJT-X (AP off) does not attempt, so no-trace is expected there. But whether 65 % is real repeats or phantom repeats is **not separable from this data**.
+   - **The instrument for it exists:** the shadow null (`CrossCyclePriorStore.cs:69`, `ShadowAges` 1/3/5 cycles = 15/45/75 s, the opposite parity, where a real repeat cannot sit). A replay with `crossCyclePriorShadow` on counts how often the stage accepts a template that cannot be there.
+   - This is a **separate item**, not part of #347. Offered to the Captain.
+
+**Recommendation on START-CUT: DROP** (do not merge).
+- With no floor reaching his standard, merging it switched off adds a setting and code that should never be switched on.
+- The record (spec, replay, rulings) stays in the PR; the code can be recovered from `7ddbc2c5`.
+- **#347:** close it with the full record: *"the strong misses are recoverable in principle (OSD 2.8×, START-CUT +116 strong a night), but every tested route adds unverified decodes at 1.4–1.6 per gain or worse; not built"*. Closing is the Captain's word.
+
 ## 3. Ledger (scored at ruling time)
 
 | # | outcome |
