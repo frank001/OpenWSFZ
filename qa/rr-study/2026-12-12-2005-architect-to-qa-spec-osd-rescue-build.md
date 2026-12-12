@@ -194,6 +194,8 @@ QA's review: `qa/rr-study/2026-12-12-2007-qa-k-review-osd-rescue-build.md` (`qa/
 
 **Ledger:** nothing new to score; OR1–OR4 were scored at §4b.
 
+**Decided (the Captain, relayed by QA, 2026-12-12 23:06Z `date -u`):** *"yes, on by default. proceed"*. The Developer flips the default; then QA's review, `pre_merge_check`, and his go for the push and for the merge.
+
 ## 5. Predictions (blind; ledger "OSD-RESCUE")
 
 | # | prediction | P | class |
