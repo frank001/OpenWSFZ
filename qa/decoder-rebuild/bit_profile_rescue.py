@@ -7,7 +7,8 @@
 Factors: M metric (dB: today's max-difference of dB; amp: the same rule on 10^(dB/20)); S start (none; b2: also the first 4/8/12/16/20 data symbols' LLRs set to 0);
 D decoder (BP 50; OSD1; OSD2 after BP fails, through ft8_ldpc_decode_llrs with corr 0.10); P position (probe; 25 = +-2 lean steps; 81 = +-4).
 ATTEMPT ORDER (nested): points nearest the probe first (so probe < 25 < 81); at each point start none, 4, 8, 12, 16, 20. An arm takes the FIRST accepted result in its own subset.
-GATE: one run at nhard 60; a result at limit L is accepted when it came from BP, or its nhard <= L (OSD returns its first CRC-valid word and then gates it, so this is the same result).
+GATE: the DLL gates at nhard 60; an arm at limit L accepts a result that came from BP, or whose nhard <= L, and otherwise GOES ON to its next attempt (spec 5a (4)): each arm stays open
+until its own first passing attempt.
 nhard is computed exactly as the gate does (an erased, zero LLR counts as hard 1). "nhard_ne" = the same count over the non-erased bits only, reported beside, labelled.
 The all-zero word passes CRC-14 and is discarded (counted), never accepted.
 Outcome codes: 1 true (WSJT-X's message of the row), 2 a real other message (WSJT-X's or ours, same cycle), 3 false. Hashed texts cannot be encoded, so a real hashed signal counts as false.
@@ -34,7 +35,8 @@ METRICS, DECODERS = ("dB", "amp"), (("BP", -1), ("OSD1", 1), ("OSD2", 2))
 STARTS = (0, 4, 8, 12, 16, 20)
 LIMITS = (24, 40, 60)
 RINGS = (("probe", 0), ("25", 2), ("81", 4))
-POINTS = sorted(((df, dt) for df in range(-4, 5) for dt in range(-4, 5)), key=lambda x: (max(abs(x[0]), abs(x[1])), abs(x[0]) + abs(x[1]), x))
+POINTS = sorted(((df, dt) for df in range(-4, 5) for dt in range(-4, 5)), key=lambda x: (x[0] ** 2 + x[1] ** 2, x[1], x[0]))   # spec 5a: squared distance, then dt, then df
+assert max(df * df + dt * dt for df, dt in POINTS[:25]) == 8 and all(max(abs(df), abs(dt)) <= 2 for df, dt in POINTS[:25])   # the 25 are a prefix
 SUBSETS = [(s, p, lim) for s in ("none", "b2") for p, _ in RINGS for lim in LIMITS]
 RING = dict(RINGS)
 _GEN = None
