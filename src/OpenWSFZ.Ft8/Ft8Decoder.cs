@@ -527,7 +527,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <param name="pcm">15 s x 12 000 Hz mono PCM samples.</param>
     /// <param name="cycleStart">UTC instant the capture window began accumulating.</param>
     /// <param name="currentBand">The session's current band, or <c>null</c>.</param>
-    /// <param name="publishBatch">Called with the batch number (1 to 4) and the batch. Awaited before the next stage begins.</param>
+    /// <param name="publishBatch">Called with the batch number (1 to 5; 5 holds only ordered-statistics rows and comes last) and the batch. Awaited before the next stage begins.</param>
     /// <param name="ct">Cancellation token.</param>
     public async Task DecodeStagedAsync(
         float[]                                              pcm,
@@ -638,6 +638,9 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <summary>The lean engine's batch numbers (spec section 2.1): round 0, rounds 1 to 3, the cross-cycle stage's detections, and (XC-ROUND) the decodes of the one more round that follows the stage.</summary>
     internal const int LeanBatchRound0 = 1, LeanBatchRounds = 2, LeanBatchXc = 3, LeanBatchXcRound = 4;
 
+    /// <summary>OSD-RESCUE (FR-175): the trailing batch of the cycle that holds only ordered-statistics rows; delivered only when non-empty.</summary>
+    internal const int LeanBatchOsd = 5;
+
     /// <summary>
     /// DR-2 steps 2a to 2d: decodes one window with the lean engine: ONE native call (<c>ftz_decode_cycle</c>: spectrogram, candidates, tier A, tier B, CQ-AP, then up to
     /// three subtract-and-retry rounds), then the same publish pipeline as every classic batch (text de-duplication per cycle, <see cref="IsPlausibleMessage"/>, region and
@@ -683,68 +686,32 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
 
         // The text de-duplication set is per CYCLE and spans the batches; the mapping below is the classic one (plausibility, region, worked-before, provenance tags).
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        // OSD-RESCUE: the texts published from an ordered-statistics row, and the cycle's counts of the gate.
-        var osdPublished = new HashSet<string>(StringComparer.Ordinal);
-        int osdRows = 0, osdGatedOut = 0;
+        // OSD-RESCUE (FR-175): ordered-statistics rows are not mapped with their batch; they are gated after every other stage of the cycle and published last, so
+        // that every other row is exactly what it is with the setting off. "heard" collects the cycle's ordinary published texts and is recorded only AFTER that gating.
+        var heard = new List<string>();
         List<DecodeResult> MapLean(
             Ft8NativeResult[] results, byte[] tiers, int lo, int hi, int xcBatch, int? pathOverride = null, bool crossCycle = false)
         {
             var mapped = new List<DecodeResult>(Math.Max(0, hi - lo));
-            var heard = new List<string>();   // OSD-SEEN: published rows that are neither ordered-statistics nor cross-cycle rows
-
-            // XC-BUILD R2: a message PUBLISHED in batch 1 or 2 goes into the prior store (xcBatch 0, the stage's own batch, never does: no chaining).
-            void RecordPrior(string message, Ft8NativeResult nr)
-            {
-                if (xcBatch > 0 && xcPublished is not null)
-                {
-                    xcPublished.Add(message);
-                    _crossCycleStore.Record(new CrossCyclePriorStore.Prior(message, nr.FreqHz, nr.Dt, xcBatch));
-                }
-            }
-
-            // The ordinary rows first (FR-171): an ordered-statistics row of the same text never takes their place.
             for (int ri = lo; ri < hi; ri++)
             {
                 Ft8NativeResult nr = results[ri];
                 byte tier = ri < tiers.Length ? tiers[ri] : LeanTier.A;
                 if (tier == LeanTier.Osd) continue;
                 var row = MapLeanRow(nr, tier, seen, timeStr, currentBand, pathOverride);
-                if (row is null)
+                if (row is null) continue;
+
+                if (!crossCycle) heard.Add(row.Message);   // OSD-SEEN: neither ordered-statistics nor cross-cycle rows vouch
+
+                // XC-BUILD R2: a message PUBLISHED in batch 1 or 2 goes into the prior store (xcBatch 0, the stage's own batch, never does: no chaining).
+                if (xcBatch > 0 && xcPublished is not null)
                 {
-                    // A real decode of a text already published from an ordered-statistics row is not shown twice, but it was heard.
-                    string again = nr.Message.TrimEnd();
-                    if (osdPublished.Remove(again))
-                    {
-                        if (!crossCycle) heard.Add(again);
-                        RecordPrior(again, nr);
-                    }
-                    continue;
+                    xcPublished.Add(row.Message);
+                    _crossCycleStore.Record(new CrossCyclePriorStore.Prior(row.Message, nr.FreqHz, nr.Dt, xcBatch));
                 }
 
-                if (!crossCycle) heard.Add(row.Message);
-                RecordPrior(row.Message, nr);
                 mapped.Add(row);
             }
-
-            // Then the ordered-statistics rows (FR-172), only those the gate and the plausibility filter let through. A refused one is remembered nowhere.
-            for (int ri = lo; ri < hi && ri < tiers.Length; ri++)
-            {
-                if (tiers[ri] != LeanTier.Osd) continue;
-                string msg = results[ri].Message.TrimEnd();
-                if (seen.Contains(msg)) continue;
-                if (!_osdSeen.Passes(msg, cycleStart) || !IsPlausibleMessage(msg, _grammarStore))
-                {
-                    osdGatedOut++;
-                    continue;
-                }
-                var row = MapLeanRow(results[ri], LeanTier.Osd, seen, timeStr, currentBand, pathOverride);
-                if (row is null) continue;
-                osdPublished.Add(msg);
-                osdRows++;
-                mapped.Add(row);   // never into the prior store and never "heard": it cannot vouch for itself
-            }
-
-            _osdSeen.Record(heard, cycleStart);   // after the gating of this batch; the gate itself only accepts earlier cycles
             return mapped;
         }
 
@@ -891,6 +858,32 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
                 xcQsoAttempts = xr.Stats.QsoApAttempts; xcQsoDecodes = xr.Stats.QsoApDecodes; xcQsoMismatch = xr.Stats.QsoApMismatch;
                 xcFitEdge = xr.Stats.S3FitEdge;
             }
+        }
+        // OSD-RESCUE (FR-172, FR-175): now that every other stage has published, gate the ordered-statistics rows (round-0 rows native returned and did nothing else with).
+        // A text any other tier published in the cycle is not published again; a refused row is remembered nowhere; an OSD row is never a prior and never "heard".
+        int osdRows = 0, osdGatedOut = 0;
+        var osdBatch = new List<DecodeResult>();
+        for (int ri = 0; ri < outcome.Results.Length && ri < outcome.Tiers.Length; ri++)
+        {
+            if (outcome.Tiers[ri] != LeanTier.Osd) continue;
+            string msg = outcome.Results[ri].Message.TrimEnd();
+            if (seen.Contains(msg)) continue;
+            if (!_osdSeen.Passes(msg, cycleStart) || !IsPlausibleMessage(msg, _grammarStore))
+            {
+                osdGatedOut++;
+                continue;
+            }
+            var row = MapLeanRow(outcome.Results[ri], LeanTier.Osd, seen, timeStr, currentBand, pathOverride: null);
+            if (row is null) continue;
+            osdRows++;
+            osdBatch.Add(row);
+        }
+        _osdSeen.Record(heard, cycleStart);   // after the gating: a call heard this cycle must not hide that it was also heard before
+        if (osdBatch.Count > 0)
+        {
+            mappedTotal += osdBatch.Count;
+            if (staged && onThirdBatch is not null) await onThirdBatch(LeanBatchOsd, osdBatch).ConfigureAwait(false);
+            else rest = [.. rest, .. osdBatch];
         }
         sw.Stop();
 

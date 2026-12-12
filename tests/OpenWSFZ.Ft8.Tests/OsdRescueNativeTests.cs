@@ -282,6 +282,36 @@ public sealed class OsdRescueNativeTests : IDisposable
         line.Should().Contain(" osd=");
     }
 
+    [Fact(DisplayName = "FR-175: through the whole decoder on the real library, the setting-on run's batches are the setting-off run's, plus a last batch of OSD rows")]
+    public async Task WholeCycles_OrdinaryRowsAreTheSameOnAndOff()
+    {
+        float[][] cycles = [IntactCycle(), Noisy(SnrDb, Frame(1000.0, damaged: false, "CQ Q2DEF JO22"), Frame(2000.0, damaged: true))];
+        var saved = new byte[Ft8LibInterop.HashStateSize()];
+        Lean(IntactCycle(), osd: false);
+        Ft8LibInterop.HashStateSave(saved);
+
+        async Task<List<(int Number, DecodeResult[] Rows)>> Run(bool osd)
+        {
+            Ft8LibInterop.HashStateRestore(saved);
+            var (d, _) = Decoder();
+            d.SetOsdRescue(osd);
+            var batches = new List<(int, DecodeResult[])>();
+            for (int i = 0; i < cycles.Length; i++)
+                await d.DecodeStagedAsync(cycles[i], T0.AddSeconds(15 * i), null, (n, b) => { batches.Add((n, b.ToArray())); return Task.CompletedTask; });
+            return batches;
+        }
+
+        var off = await Run(osd: false);
+        var on = await Run(osd: true);
+
+        var ordinary = on.Where(b => b.Number != Ft8Decoder.LeanBatchOsd).ToList();
+        ordinary.Select(b => b.Number).Should().Equal(off.Select(b => b.Number));
+        for (int i = 0; i < off.Count; i++) ordinary[i].Rows.Should().Equal(off[i].Rows);
+        var osdRows = on.Where(b => b.Number == Ft8Decoder.LeanBatchOsd).SelectMany(b => b.Rows).ToList();
+        osdRows.Should().ContainSingle().Which.Should().Match<DecodeResult>(r => r.Message == Message && r.OsdRescued);
+        on[^1].Number.Should().Be(Ft8Decoder.LeanBatchOsd);
+    }
+
     [Fact(DisplayName = "FR-172: with nothing heard, the same damaged signal publishes nothing")]
     public async Task NothingHeard_PublishesNothing()
     {
