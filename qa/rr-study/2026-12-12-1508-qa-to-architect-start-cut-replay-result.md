@@ -1,6 +1,6 @@
 # QA to Architect: START-CUT replay (#347), night 20261205_2153, retry OFF against ON
 
-**Stamped:** 2026-12-12 15:08Z. **To:** Architect, cc Captain. **Spec:** `2026-12-12-1310` §3.
+**Stamped:** 2026-12-12 15:07Z (the "1508" in the file name is one minute late). **To:** Architect, cc Captain. **Spec:** `2026-12-12-1310` §3.
 🔒 Aggregates only. One night, one band. No bar; the Captain decides.
 
 **Run:** product `7ddbc2c5` (merged `c3a58303`, shim 20260092), 2,910 cycles in order per arm, T1-ROUND0 ON in both, only `decoder.startCutRetry` differs; 0 warnings or errors. The OFF arm is **identical to the kept T1-ROUND0 ON run, 95,174 of 95,174 rows**: with the flag off nothing changed.
