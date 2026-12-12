@@ -166,6 +166,34 @@ QA's review: `qa/rr-study/2026-12-12-2007-qa-k-review-osd-rescue-build.md` (`qa/
 
 **My lesson:** I confirmed a "not republished" rule without asking what the hidden row would have been used for. A rule about which row wins must be checked against every consumer of that row.
 
+## 4c. Ruling on the re-run after amendment 2 (2026-12-12 23:04Z, `date -u` 23:04:17Z, Architect)
+
+**QA's result:** 2207 report §8 (`qa/sprint-osd-cc` `b26edaa3`). Build `4e10eb00` (managed change only), reviewed APPROVED. The Captain gave the go for the re-run.
+
+**Ruled:**
+
+1. **ACCEPTED. Amendment 2 does what it was meant to:**
+   - non-OSD rows ON = OFF: **95,563 of 95,563**, row for row and batch for batch;
+   - OSD only adds: **855 rows**, all in the last batch;
+   - nothing is taken from UDP, PSK Reporter or auto-QSO, and the first run's 46 missing rows are back.
+2. **The figures:**
+   - **matched +575, 0 lost** (385 of the gains at −10 dB or lower);
+   - the 280 no-trace rows pass "pair seen later or grid" at **86.8 %**, against the yardstick's 85.3 %;
+   - decoder CPU **+1.3 %** (the clean first run; the re-run's +1.7 % overlapped `pre_merge_check`); 0 abandoned; rounds unchanged.
+3. **Against §4:**
+   - judged by the tests the gate did not use, **about 22 : 1**, far above 2.8;
+   - counted the old T1-ROUND0 way (every no-trace row false), **2.1 : 1**, below 2.8. CALL-CHECK (2026-12-12) has shown that way of counting to be pessimistic, and the no-trace rows here pass the independent tests as often as rows both programs agree on;
+   - CPU is within "a few per cent".
+   - **§4's line is met.**
+
+**Recommendation to the Captain: set `decoder.osdRescue` ON by default**, as for T1-ROUND0 and START-CUT. It changes only his station (sole user). An upgraded config without the key gets ON, as START-CUT did.
+- **What it does on this night's data:** +575 matched decodes (about 0.6 % of WSJT-X's 95,635), mostly weak, plus about 280 decodes WSJT-X did not list, nearly all of which look real. It costs about 1.3 % decoder CPU and changes no ordinary decode.
+- **What it does not do:** OSD rows give no spots, no UDP feed (so no GridTracker), and no auto-QSO.
+- **If he keeps it OFF:** the code stays in, and nothing changes on the station.
+- **Turning it ON is a one-line default change** (Developer) before the sprint PR. `pre_merge_check` is already running on the current tip and would run again on the flipped one (one check per PR).
+
+**Ledger:** nothing new to score; OR1–OR4 were scored at §4b.
+
 ## 5. Predictions (blind; ledger "OSD-RESCUE")
 
 | # | prediction | P | class |
