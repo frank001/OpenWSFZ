@@ -163,8 +163,10 @@ Split by type: under text truth every wrong-text count is 0, two-call, CQ and ot
 
 | arm | BP-missed true OSD words | G-NIGHT | G-LIVE(60) | G-LIVE(night) | NOPAIR(60) | NOPAIR(night) | wrong passed, any gate |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| amp OSD2 | 57 (of 260 false words ungated) | 50 | 26 | 27 | 48 | 48 | 0 |
-| dB OSD1 | 36 (of 12) | 31 | 13 | 13 | 30 | 31 | 0 |
+| amp OSD2 | 57 | 50 | 26 | 27 | 48 | 48 | 0 |
+| dB OSD1 | 36 | 31 | 13 | 13 | 30 | 31 | 0 |
+
+Ungated false words on these positions: 260 (amp), 12 (dB).
 
 ### A3. Against your §8.5 line
 
