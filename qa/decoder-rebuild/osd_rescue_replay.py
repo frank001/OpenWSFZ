@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """OSD-RESCUE replay analysis (spec 2026-12-12-2005 section 3): night 20261205_2153 on OUR capture, one binary, decoder.osdRescue OFF against ON (today's defaults in both arms).
 
-  python -I osd_rescue_replay.py
+  python -I osd_rescue_replay.py [ON-label]        # default ON (the first run); ON2 = the re-run after amendment 2, against the same OFF arm
 
 Reads _qa-scratch\\osd-rescue\\runs\\{OFF,ON}-{rows.csv,cycles.csv,summary.txt}; rows.csv is text-bearing and is read by code only (HK-037 / NFR-021). Output = counts.
 No-trace OSD rows are judged ONLY by tests the gate did not use: the pair seen LATER (a later cycle, a non-OSD row of ours or any WSJT-X row) and grid consistency; the same for a seeded sample of
@@ -63,12 +63,17 @@ def arm(label):
 def main():
     wsx = AC.parse_all_txt(S.G + r"\wsjt-x\ALL.TXT")
     off_rows, off = arm("OFF")
-    on_rows, on = arm("ON")
+    label = sys.argv[1] if len(sys.argv) > 1 else "ON"
+    on_rows, on = arm(label)
     out = {"OFF": off, "ON": on}
 
     full = lambda r: (r["ts"], r["freq"], r["dt"], r["snr"], r["batch"], r["message"])
     a, b = collections.Counter(map(full, off_rows)), collections.Counter(map(full, rows(BEFORE)))
     out["flag_off_against_START-CUT_ON_arm"] = {"OFF_rows": sum(a.values()), "before_rows": sum(b.values()), "identical": sum((a & b).values())}
+
+    plain = collections.Counter(full(r) for r in on_rows if not r["osd"])
+    out["non_OSD_ON_against_OFF_row_and_batch"] = {"ON_non_OSD_rows": sum(plain.values()), "OFF_rows": sum(a.values()), "identical": sum((plain & a).values()),
+                                                   "only_in_ON": sum((plain - a).values()), "only_in_OFF": sum((a - plain).values())}
 
     def flags(rs):
         avail, f = collections.Counter(key(r) for r in rs), [False] * len(wsx)
@@ -151,7 +156,7 @@ def main():
             avail[key(r)] -= 1
             both.append(r)
     out["no_trace_tests"] = {"OSD_no_trace": judge(no_trace), "OSD_matched": judge(matched), "yardstick_2000_matched": judge(random.Random(SEED_Y).sample(both, N_Y))}
-    json.dump(out, open(os.path.join(RUNS, "osd-rescue-summary.json"), "w"), indent=1)
+    json.dump(out, open(os.path.join(RUNS, "osd-rescue-summary%s.json" % ("" if label == "ON" else "-" + label)), "w"), indent=1)
     print(json.dumps(out, indent=1))
 
 
