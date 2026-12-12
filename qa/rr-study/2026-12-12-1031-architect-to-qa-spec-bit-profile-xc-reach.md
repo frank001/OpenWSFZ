@@ -145,6 +145,15 @@ Report counts by class, split by WSJT-X SNR bin and by the time gap (30 or 60 s)
 - Estimate: Part 1 about 1–2 h including the port of the classic harness; Part 2 about 1 h desk (plus the replay, if needed).
 - CPU: no exclusivity is needed (no timing is compared). **Run nothing while a live endurance run is on.**
 
+## 3a. QA's (k) points, accepted 2026-12-12 (Architect)
+
+- **k1:** CW is drawn (500, seed `20261212`) from the strong matched rows whose probe outcome is **A_OK in round 0**. The V0 bar stays 95 %.
+  - Report the decode-path split of all strong matched rows beside it. In the kept probe P-OWS, tier-A round 0 is about 65 % of published CAND rows.
+  - Reason: V0 as first written would have measured the mix of decode paths, not the export's fidelity. It would also have widened CW P95 (the NEAR line) and V2.
+- **k2:** CW uses the exact freq/time of its probe CAND row, as TW does. Published positions are rounded to 1 Hz / 0.1 s, against a 3.125 Hz / 0.08 s lattice.
+- **Settings:** V0 and the rescue counts use lean tier A's own settings, **BP 50 iterations, no OSD** (`max_iters 50`, `osd_depth -1`; `ftx_decode_candidate_tier_a`, decode.c, per QA). §1.4's "production's own settings" means these.
+- **Part 2:** P-OWS has no round-4 (XC) rows, so X3–X5 use §2.3's one replay.
+
 ## 4. Predictions (blind; ledger section "BIT-PROFILE / XC-REACH")
 
 | # | prediction | P | class |
