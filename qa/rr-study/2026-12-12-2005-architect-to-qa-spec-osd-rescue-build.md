@@ -116,6 +116,10 @@ QA's review: `qa/rr-study/2026-12-12-2007-qa-k-review-osd-rescue-build.md` (`qa/
 
 **Unit tests:** §2.3 test 5 widens to "a published or refused OSD row adds nothing to the seen store, the XC prior store, the native de-dup sets, the hash table or the subtraction list". Add **test 7**: an OSD row is not handed to the spot uploader. Still unit tests only.
 
+**QA's two readings in the task (OpenSpec `osd-rescue`, `qa/sprint-osd-cc` `b0daa0e8`), CONFIRMED (2026-12-12 20:09Z, `date -u` 20:09:57Z):**
+- **D8:** OSD rows are also kept off the external UDP feed, because a consumer there can re-spot them publicly. This is the right reading of K4. Side effect: with the key ON, OSD rows do not show in GridTracker. The key is OFF by default, and the Captain can ask for a change after the replay.
+- **D7:** if an OSD row was published in batch 1 and a later round decodes the same text through another tier, the later row is not republished, but it **does** feed the seen store and the XC prior. This is right too. Because of K1 the OSD word was never subtracted, so the later decode is independent evidence from the residual audio. The published row keeps its OSD tag, so it still gets no spot and no auto-QSO.
+
 ## 5. Predictions (blind; ledger "OSD-RESCUE")
 
 | # | prediction | P | class |
