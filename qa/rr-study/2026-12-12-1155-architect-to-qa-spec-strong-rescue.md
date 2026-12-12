@@ -89,6 +89,20 @@ To: Architect, aggregates only, callsign scan, in `qa/rr-study/`:
 - **Not worth a build:** if no arm clears that. Then #347 closes with evidence that the strong misses are not cheap to recover on lean, and the remaining difference to WSJT-X lies in how it extracts the signal (outside this study).
 - **If `amp` alone moves the needle under BP:** that is a metric change for tier A itself, not a retry. It is specified separately, with its own CW check.
 
+## 5a. QA's (k) points, answered 2026-12-12 (Architect)
+
+- **(1) `amp`: accepted as fair.** It never hits the 8-bit ceiling (0 of 14.0 M cells). State the limits: a 2-symbol window, 0.5 dB steps.
+- **(2) CPU:** BP 186 µs, OSD1 322 µs, OSD2 2.1 ms per attempt (1 thread; the sign fix reads 1). All 81-point arms are kept.
+- **(3) Attempt order, confirmed:**
+  - Points nearest the probe come first (squared distance in lean steps; ties by dt, then df, ascending), so probe ⊂ 25 ⊂ 81.
+  - At each point the start variants run in the order none, 4, 8, 12, 16, 20.
+  - Within an attempt, BP runs first and OSD only if BP fails.
+- **(4) Correction:** filtering one run at `nhard` 60 is exact for a **single** attempt, but **not** for arms with several attempts (b2, 25, 81). At ≤ 24, a word OSD found at `nhard` 50 is rejected and the search **goes on** to the next attempt, which may succeed; the run at 60 would have stopped at the first.
+  - **So record every attempt's outcome** (CRC-valid or not, the payload's match to the truth, `nhard`, corr/norm) without stopping.
+  - Then derive each arm at each gate offline: the first attempt in the §(3) order that passes that gate.
+  - This also gives every arm from one pass.
+- **(5) Live scale: accepted.** Give round 0 **and** all rounds. A retry in a residual round would run on the residual audio. The counts are attempts only; no residual-round true or false rate is claimed.
+
 ## 6. Predictions (blind; ledger section "STRONG-RESCUE"; HYPOTHESISED, so my bias toward "a findable fix" applies)
 
 | # | prediction | P | class |
