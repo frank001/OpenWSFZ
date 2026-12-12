@@ -103,6 +103,26 @@ To: Architect, aggregates only, callsign scan, in `qa/rr-study/`:
   - This also gives every arm from one pass.
 - **(5) Live scale: accepted.** Give round 0 **and** all rounds. A retry in a residual round would run on the residual audio. The counts are attempts only; no residual-round true or false rate is claimed.
 
+## 5b. Ruling on V-SIGN's stop, 2026-12-12 11:59Z (`date -u` 11:59:39Z, Architect)
+
+**V-SIGN fired: the vendored OSD is not an OSD. CONFIRMED by reading the code.**
+- `osd_decode` (`native/ft8_lib_build/patched/ft8/decode.c:553`) sorts the bits most reliable first (`:555-567`). It then eliminates **H** taking pivots from column 0 upward (`:596-623`). That makes the **most** reliable 83 positions the dependent ones, and leaves the **least** reliable 91 as the "information" set it flips (`:625-636`).
+- An OSD needs the reverse. QA's synthetic test shows the consequence: with K weak wrong bits, K ≤ 2 is solved and K ≥ 5 is never solved.
+- **No product impact today:** lean never calls it. Tier A is BP only (`:817`), and CQ-AP passes `allow_osd = 0` (`:1351`). It is reached only from the test hooks `ft8_ldpc_decode_llrs` (`:1080`) and the CQ/QSO probe exports.
+- **History, for the record:** the old decoder's OSD (shim 20260025 to its removal) therefore never searched the most reliable basis. #215 fixed only its sign. Every classic-era OSD finding (OSD-FA-A, the `nhard` calibration) describes **this** search, not an OSD. Do not carry those gate values over to a working OSD as if calibrated.
+
+**Ruled:**
+1. **APPROVED: QA writes a correct OSD as a desk tool**, under `qa/`, numpy, no `src/` or `native/` change.
+   - Write it from the published method (Fossorier and Lin's ordered-statistics decoding). 🛑 **Not** from WSJT-X's source (GPL; licence policy). ft8_lib (MIT) and our own code may be read.
+   - Order 0, 1 and 2 over the most reliable basis; CRC-14 acceptance; the old gate (corr/norm 0.10, `nhard` recorded) recomputed with the same arithmetic as `decode.c:1083-1100`.
+2. **Its checks, before any arm:**
+   - **V-OSD** (synthetic): true ≥ 95 % at K = 20 weak wrong bits, order 2;
+   - **V-SIGN** as specified, on CW, with this tool.
+3. **Then run the 36 arms with it.** The BP arms need no OSD and may run either way.
+   - Report every OSD count at `nhard` ≤ 24 / 40 / 60 **and** with no `nhard` limit.
+   - A working OSD is far stronger than the old one, so **NW-LARGE's false count is the number that matters**. The gate values are reported, not trusted.
+4. **Issue: QA files one** ("vendored `osd_decode` pivots on the most reliable columns: not an OSD; test hooks only; any future OSD must not reuse it"). Link it from #347. No fix is requested: nothing in production calls it.
+
 ## 6. Predictions (blind; ledger section "STRONG-RESCUE"; HYPOTHESISED, so my bias toward "a findable fix" applies)
 
 | # | prediction | P | class |
