@@ -43,3 +43,34 @@ SC1 net gain ≥ 54: HIT (+227). SC2 no-trace ≤ 15: **MISS** (162). SC3 CPU wi
 Leave the default **OFF**. The code is inert when off (shown above), so it can merge as an off-by-default setting or be dropped; the Captain's call. No further replay proposed.
 
 Aggregates: `qa/rr-study/results/2026-12-12-start-cut/start-cut-summary.json`. Tools: `qa/decoder-rebuild/start_cut_replay.py`, `.Program.cs` (`bc686537`).
+
+## 5. Addendum: the FLOOR desk count (ruling §2a; the Captain's go). Counts from the rows on file, no new run
+
+**The rows carry no decoding tier and no start-retry mark.** So (1) is by batch, plus a stand-in; (3) treats the rows only the ON arm has as the retry's publishes.
+
+**(1) Where lean's ordinary unverified rows come from (OFF arm, the night itself):**
+
+| batch | matched | no trace | share without trace |
+|---|---:|---:|---:|
+| 1, round 0 | 61,715 | 682 | 1 % |
+| 2, subtract-and-retry rounds | 23,416 | 1,441 | 6 % |
+| 3 and 4, cross-cycle | 2,755 | 5,165 | **65 %** |
+
+- **71 % of all no-trace rows are cross-cycle rows.** Such a row repeats a message lean decoded 30 to 90 s earlier, so a real repeat too weak for WSJT-X and a false one look the same here. Not shown either way.
+- CQ messages: 3,209 of 7,288 no-trace rows (the upper bound for CQ-AP).
+- Stand-in tier split (the 12-06 probe run, same night, **older build without T1-ROUND0**), no-trace rows: cross-cycle 5,071; tier B 924; tier A 751; CQ-AP 368 (26 % of what CQ-AP published); QSO-AP 0 (not armed).
+
+**(2) The added rows:** of the net +162 no-trace, 18 are CQ messages.
+
+**(3) FLOOR, on our SNR for both columns** (rows only in ON):
+
+| floor | gains | no trace | gains per no-trace |
+|---|---:|---:|---:|
+| none | 232 | 174 | 1.33 |
+| ≥ −15 dB | 136 | 84 | 1.62 |
+| ≥ −12 dB | 92 | 59 | 1.56 |
+| ≥ −10 dB | 70 | 47 | 1.49 |
+
+(174 and 17 give the net 162: 17 rows are only in OFF.)
+
+**Reading: a floor does not work.** The best ratio is 1.62, against 2.8 for T1-ROUND0, and it costs 96 of the 232 gains. **Uncounted:** a filtered retry word would no longer block the tier-B decode it replaced, so a real floor could do slightly better than these figures. Tool: `qa/decoder-rebuild/start_cut_floor.py`.
