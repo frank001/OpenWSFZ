@@ -1,0 +1,26 @@
+{
+ "date": "2026-12-11",
+ "band": "40m",
+ "hours": 10.1,
+ "dll_sha256": "ca1c852e9d91733294a62832d8ca277e8897dcf44bc1808bff9f9e77f958f394",
+ "build_branch": "HEAD",
+ "build_commit": "2c23c002bcf37d777153999775e5cc259d37cb8e",
+ "shim": 20260091,
+ "nhard": 24,
+ "reference": "live_wsjtx",
+ "radio_chain": "FT-991A, USB Audio CODEC, shared with WSJT-X FT991A (40 m, 7.074)",
+ "comparable": true,
+ "grid_gate_g": 1.0,
+ "n_pairs": 54351,
+ "matched_pct_of_ref": 92.80933028243571,
+ "ows_only_pct": 6.475203909557077,
+ "snr_gap_db": -4.562013578407021,
+ "dt_gap_s": 0.6773601221688654,
+ "dt_gap_sd_s": "not recorded",
+ "drift_contaminated": false,
+ "drift_note": "",
+ "run_dir": "D:\\Projects\\claude\\OpenWSFZ\\worktrees\\qa\\artefacts\\20261211_2352_endurance_run-gathered",
+ "source_files": [
+  "artefacts/20261211_2352_endurance_run-gathered/anova_report.md"
+ ]
+}
