@@ -33,4 +33,4 @@ Confirm FR-170 to FR-174 are free in `origin/main`'s `REQUIREMENTS.md`; otherwis
 
 ## 5. Default ON (the Captain, 2026-12-13: "yes, on by default. proceed")
 
-- [ ] 5.1 `decoder.osdRescue` defaults to **true** (constructor and property; absent key and missing `decoder` section read true; explicit false stays off). Tests and `REQUIREMENTS.md` FR-174 follow. Native unchanged.
+- [x] 5.1 `decoder.osdRescue` defaults to **true** (constructor and property; absent key and missing `decoder` section read true; explicit false stays off). Tests and `REQUIREMENTS.md` FR-174 follow. Native unchanged.
