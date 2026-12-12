@@ -14,6 +14,10 @@
 > Figures in §3 and §5 were re-derived independently from the run's matched CSVs rather
 > than quoted from the report. **§3a bridges that sweep to 2026-09-21 and §3b bridges 2026-09-21 to 2026-10-08**: read
 > them together with §3 and §5, not instead of them.
+>
+> **Standing rule (Product Owner, 2026-12-12):** this dossier is kept up to date with decoding-improvement progress.
+> Every decoder ruling, result, ship, opened or closed option, or re-ranking updates §11 Tier 1 (and §1 point 8 and the
+> header date when they change). The update goes in the same branch as the ruling or result it reflects.
 
 ---
 
