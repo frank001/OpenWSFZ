@@ -5,10 +5,10 @@
   python -I bit_profile_rescue.py run [--workers N]
 
 Factors: M metric (dB: today's max-difference of dB; amp: the same rule on 10^(dB/20)); S start (none; b2: also the first 4/8/12/16/20 data symbols' LLRs set to 0);
-D decoder (BP 50; OSD1; OSD2 after BP fails, through ft8_ldpc_decode_llrs with corr 0.10); P position (probe; 25 = +-2 lean steps; 81 = +-4).
+D decoder (BP 50 by the DLL; OSD1; OSD2 when BP gives nothing, by the DESK decoder osd_desk.py, spec 5b: the vendored osd_decode is not an OSD, issue 361); P position (probe; 25 = +-2 lean steps; 81 = +-4).
 ATTEMPT ORDER (nested): points nearest the probe first (so probe < 25 < 81); at each point start none, 4, 8, 12, 16, 20. An arm takes the FIRST accepted result in its own subset.
-GATE: the DLL gates at nhard 60; an arm at limit L accepts a result that came from BP, or whose nhard <= L, and otherwise GOES ON to its next attempt (spec 5a (4)): each arm stays open
-until its own first passing attempt.
+GATE (OSD only): corr/norm >= 0.10 and nhard <= L with the arithmetic of decode.c (the gate after osd_decode); L = 24, 40, 60 or none. Each arm stays open until its own first passing
+attempt (spec 5a (4)). The gate values were calibrated on the broken search: reported, not trusted (spec 5b).
 nhard is computed exactly as the gate does (an erased, zero LLR counts as hard 1). "nhard_ne" = the same count over the non-erased bits only, reported beside, labelled.
 The all-zero word passes CRC-14 and is discarded (counted), never accepted.
 Outcome codes: 1 true (WSJT-X's message of the row), 2 a real other message (WSJT-X's or ours, same cycle), 3 false. Hashed texts cannot be encoded, so a real hashed signal counts as false.
@@ -28,28 +28,34 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bit_profile as B  # noqa: E402
+import osd_desk  # noqa: E402
 
 N_NW, SEED_NW, NW_GUARD_HZ = 20000, 20261216, 50.0
-SEED_VSIGN, VSIGN_ERASED, CORR, NHARD_MAX = 20261217, 20, 0.10, 60
-METRICS, DECODERS = ("dB", "amp"), (("BP", -1), ("OSD1", 1), ("OSD2", 2))
+SEED_VSIGN, VSIGN_ERASED, CORR = 20261217, 20, 0.10
+SEED_VOSD, VOSD_K, VOSD_N = 20261218, 20, 500
+METRICS, DECODERS = ("dB", "amp"), ("BP", "OSD1", "OSD2")
 STARTS = (0, 4, 8, 12, 16, 20)
-LIMITS = (24, 40, 60)
+LIMITS = (24, 40, 60, None)                                                      # None = no nhard limit
 RINGS = (("probe", 0), ("25", 2), ("81", 4))
 POINTS = sorted(((df, dt) for df in range(-4, 5) for dt in range(-4, 5)), key=lambda x: (x[0] ** 2 + x[1] ** 2, x[1], x[0]))   # spec 5a: squared distance, then dt, then df
 assert max(df * df + dt * dt for df, dt in POINTS[:25]) == 8 and all(max(abs(df), abs(dt)) <= 2 for df, dt in POINTS[:25])   # the 25 are a prefix
 SUBSETS = [(s, p, lim) for s in ("none", "b2") for p, _ in RINGS for lim in LIMITS]
 RING = dict(RINGS)
-_GEN = None
+_GEN = _OSD = None
 
 
-def lib():
-    d = B.lib()
-    if not getattr(d, "_rescue_ready", False):
-        d.ft8_set_decode_params.argtypes = [ct.c_int, ct.c_float, ct.c_int]
-        d.ft8_get_osd_sign_fix.restype = ct.c_int
-        d.ft8_set_decode_params(5, CORR, NHARD_MAX)
-        d._rescue_ready = True
-    return d
+def gen():
+    global _GEN
+    if _GEN is None:
+        _GEN = B.load_generator()
+    return _GEN
+
+
+def osd():
+    global _OSD
+    if _OSD is None:
+        _OSD = osd_desk.Code(gen(), B.crc14)
+    return _OSD
 
 
 def extract(wf, amp, f, t):
@@ -73,60 +79,68 @@ def extract(wf, amp, f, t):
     return out
 
 
-def decode(d, x, depth, iters=B.BP_ITERS):
-    """(path, 77 payload bits) or None. path 0 = BP, 1 = OSD (gated at NHARD_MAX inside the DLL)."""
+def bp(d, x, iters=B.BP_ITERS):
+    """The 77 payload bits from the DLL's BP, or None. (CRC-valid only.)"""
     a91 = (ct.c_uint8 * 12)()
     err, path, ok = ct.c_int(), ct.c_int(), ct.c_int()
-    rc = d.ft8_ldpc_decode_llrs(x.ctypes.data_as(ct.POINTER(ct.c_float)), iters, depth, a91, ct.byref(err), ct.byref(path), ct.byref(ok))
+    rc = d.ft8_ldpc_decode_llrs(x.ctypes.data_as(ct.POINTER(ct.c_float)), iters, -1, a91, ct.byref(err), ct.byref(path), ct.byref(ok))
     if rc != 0 or ok.value != 1:
         return None
-    return path.value, [(a91[i // 8] >> (7 - i % 8)) & 1 for i in range(77)]
+    return [(a91[i // 8] >> (7 - i % 8)) & 1 for i in range(77)]
 
 
-def nhard_of(x, payload):
-    global _GEN
-    if _GEN is None:
-        _GEN = B.load_generator()
-    cw = np.array(B.codeword_from_payload(payload, _GEN), dtype=bool)
-    wrong = (x >= 0) != cw                                  # the gate's own hard decision (after the sign fix, a zero LLR reads 1)
-    return int(wrong.sum()), int((wrong & (x != 0)).sum())
+def gate(x, cw):
+    """(passes corr/norm, nhard, nhard over non-erased bits), the arithmetic of decode.c after osd_decode (there on the sign-fixed array: the same numbers)."""
+    c = cw.astype(bool)
+    norm = float(np.abs(x).sum())
+    corr = float(np.where(c, x, -x).sum())
+    wrong = (x >= 0) != c                                   # the gate's own hard decision (a zero LLR reads 1)
+    return not (norm > 0 and corr / norm < CORR), int(wrong.sum()), int((wrong & (x != 0)).sum())
 
 
-def run_arm(d, vecs, depth, truth, heard):
-    """vecs(p, start) -> LLR vector or None. Returns per subset (code, nhard, nhard_ne, attempts) and the all-zero count."""
-    open_, res, att, zero = set(SUBSETS), {}, collections.Counter(), 0
+def run_arm(d, vecs, truth, heard):
+    """One metric, all decoders. vecs(point, start) -> LLR vector or None. Returns ({decoder: per subset [code, nhard, nhard_ne, attempts]}, all-zero count)."""
+    open_ = {(dec, k) for dec in DECODERS for k in SUBSETS}
+    res, att, zero = {}, collections.Counter(), 0
+
+    def close(keys, payload, nh, ne):
+        key = tuple(payload)
+        code = 1 if key in truth else 2 if key in heard else 3
+        for k in keys:
+            res[k] = (code, nh, ne)
+            open_.discard(k)
+
     for df, dt in POINTS:
         r = max(abs(df), abs(dt))
         for start in STARTS:
-            want = [k for k in open_ if r <= RING[k[1]] and (start == 0 or k[0] == "b2")]
+            want = [(dec, k) for dec, k in open_ if r <= RING[k[1]] and (start == 0 or k[0] == "b2")]
             if not want:
                 continue
             x = vecs((df, dt), start)
-            if x is None:
+            if x is None or not np.any(x != x[0]):
                 continue
-            for k in want:
-                att[k] += 1
-            got = decode(d, x, depth)
-            if got is None:
+            for w in want:
+                att[w] += 1
+            got = bp(d, x)
+            if got is not None and any(got):
+                close(want, got, -1, -1)
                 continue
-            path, payload = got
-            if not any(payload):
-                zero += 1
+            zero += got is not None
+            soft = [w for w in want if w[0] != "BP"]
+            if not soft:
                 continue
-            nh, ne = nhard_of(x, payload) if path == 1 else (0, 0)
-            assert nh <= NHARD_MAX, "my nhard count disagrees with the DLL's gate"
-            key = tuple(payload)
-            code = 1 if key in truth else 2 if key in heard else 3
-            for k in want:
-                if path == 0 or nh <= k[2]:
-                    res[k] = (code, nh if path == 1 else -1, ne if path == 1 else -1)
-                    open_.discard(k)
-    return [(*res.get(k, (0, -1, -1)), att[k]) for k in SUBSETS], zero
+            for dec, cw in zip(("OSD1", "OSD2"), osd().decode(x)):
+                if cw is None:
+                    continue
+                corr_ok, nh, ne = gate(x, cw)
+                if corr_ok:
+                    close([w for w in soft if w[0] == dec and (w[1][2] is None or nh <= w[1][2])], [int(v) for v in cw[:77]], nh, ne)
+    return {dec: [(*res.get((dec, k), (0, -1, -1)), att[(dec, k)]) for k in SUBSETS] for dec in DECODERS}, zero
 
 
 def work(item):
     stamp, rows, heard = item
-    d = lib()
+    d = B.lib()
     wf = B.waterfall(B.read_wav(stamp))
     out = []
     for row in rows:
@@ -145,9 +159,9 @@ def work(item):
                 x[:3 * start] = 0.0
                 return x
 
-            for name, depth in DECODERS:
-                res, zero = run_arm(d, vecs, depth, truth, heard)
-                rec["arms"][m + "|" + name] = {"res": res, "zero": zero}
+            res, zero = run_arm(d, vecs, truth, heard)
+            for name in DECODERS:
+                rec["arms"][m + "|" + name] = {"res": res[name], "zero": zero}
         out.append(rec)
     return out
 
@@ -180,42 +194,60 @@ def nw_large(freqs, info):
 
 
 def verify():
-    d = lib()
+    d = B.lib()
+    rng = random.Random(SEED_VOSD)
+    solved = 0
+    for _ in range(VOSD_N):
+        cw = B.codeword_from_payload([rng.getrandbits(1) for _ in range(77)], gen())
+        msg = 0
+        for k in range(91):
+            msg ^= osd().rows[k] if cw[k] else 0
+        assert [(msg >> p) & 1 for p in range(174)] == cw, "the desk generator differs from the DLL's code"
+        x = np.array([(1.0 if b else -1.0) * rng.uniform(0.8, 1.2) for b in cw], dtype=np.float32)
+        for i in rng.sample(range(174), VOSD_K):
+            x[i] = -np.sign(x[i]) * rng.uniform(0.01, 0.1)
+        best = osd().decode(x)[1]
+        solved += best is not None and [int(v) for v in best] == cw
+
     rows, _ = B.load_population()
-    cw = sorted((r for r in rows if r["set"] == "CW"), key=lambda r: r["stamp"])
+    cw_rows = sorted((r for r in rows if r["set"] == "CW"), key=lambda r: r["stamp"])
     v0 = va = osd_n = osd_true = 0
     times = collections.defaultdict(list)
     last = wf = None
-    for r in cw:
+    for r in cw_rows:
         if r["stamp"] != last:
             last, wf = r["stamp"], B.waterfall(B.read_wav(r["stamp"]))
         truth = [c[:77] for c in r["cws"]]
         a, b = extract(wf, False, r["f"], r["t"]), extract(wf, True, r["f"], r["t"])
         assert np.array_equal(a, B.extract(wf, r["f"], r["t"])), "the dB extraction differs from the ruled instrument"
-        g, h = decode(d, a, -1), decode(d, b, -1)
-        v0 += g is not None and g[1] in truth
-        va += h is not None and h[1] in truth
+        g, h = bp(d, a), bp(d, b)
+        v0 += g in truth
+        va += h in truth
         x = a.copy()
         for k in np.random.default_rng(SEED_VSIGN + r["i"]).choice(B.DATA_SYMS, VSIGN_ERASED, replace=False):
             x[3 * k:3 * k + 3] = 0.0
-        o = decode(d, x, 2, iters=1)
-        if o is not None and o[0] == 1:
-            osd_n += 1
-            osd_true += o[1] in truth
-    rng = np.random.default_rng(SEED_VSIGN)
-    for x in rng.standard_normal((600, B.N_BITS)).astype(np.float32):
-        for name, depth in DECODERS:
+        if bp(d, x, iters=1) is None:
+            best = osd().decode(x)[1]
+            if best is not None:
+                corr_ok, nh, _ = gate(x, best)
+                if corr_ok and nh <= 60:
+                    osd_n += 1
+                    osd_true += [int(v) for v in best[:77]] in truth
+    nrng = np.random.default_rng(SEED_VSIGN)
+    for x in nrng.standard_normal((600, B.N_BITS)).astype(np.float32):
+        for name, fn in (("BP (DLL)", lambda v: bp(d, v)), ("desk OSD, orders 1 and 2 (numpy)", osd().decode)):
             t0 = time.perf_counter()
-            decode(d, x, depth)
+            fn(x)
             times[name].append((time.perf_counter() - t0) * 1e6)
-    n = len(cw)
-    out = {"V0": {"k": v0, "n": n, "PASS": v0 / n >= 0.95},
-           "V-SIGN": {"sign_fix": d.ft8_get_osd_sign_fix(), "osd_path_rows": osd_n, "true": osd_true, "PASS": d.ft8_get_osd_sign_fix() == 1 and osd_n > 0 and osd_true / osd_n >= 0.90},
+    n = len(cw_rows)
+    out = {"V-OSD": {"k": solved, "n": VOSD_N, "PASS": solved / VOSD_N >= 0.95},
+           "V0": {"k": v0, "n": n, "PASS": v0 / n >= 0.95},
+           "V-SIGN": {"osd_path_rows": osd_n, "true": osd_true, "PASS": osd_n > 0 and osd_true / osd_n >= 0.90},
            "V-AMP": {"k": va, "n": n, "PASS": va / n >= 0.95},
            "us_per_attempt_noise": {k: {"median": round(float(np.median(v)), 1), "p95": round(float(np.percentile(v, 95)), 1)} for k, v in times.items()}}
     json.dump(out, open(os.path.join(B.OUT, "rescue-verify.json"), "w"), indent=1)
     print(json.dumps(out, indent=1))
-    if not (out["V-SIGN"]["PASS"] and out["V-AMP"]["PASS"] and out["V0"]["PASS"]):
+    if not all(out[k]["PASS"] for k in ("V-OSD", "V0", "V-SIGN", "V-AMP")):
         sys.exit(1)
 
 
