@@ -822,14 +822,9 @@ bool ftx_decode_candidate(const ftx_waterfall_t* wf, const ftx_candidate_t* cand
  * For a candidate whose belief propagation converges, the output is bit-identical to ftx_decode_candidate's.
  * Returns true and fills message (payload, hash) when the CRC holds; false otherwise.
  */
-bool ftx_decode_candidate_tier_a(const ftx_waterfall_t* wf, const ftx_candidate_t* cand, int max_iterations, ftx_message_t* message, ftx_decode_status_t* status)
+/* Tier A from an extracted likelihood vector (which it normalises in place): the degenerate guard, normalisation, belief propagation and the CRC-14 check. */
+static bool ftx_tier_a_llr(float log174[FTX_LDPC_N], int max_iterations, ftx_message_t* message, ftx_decode_status_t* status)
 {
-    float log174[FTX_LDPC_N];
-    if (wf == NULL || cand == NULL || message == NULL || status == NULL || wf->mag == NULL || wf->protocol != FTX_PROTOCOL_FT8)
-        return false;
-    if (max_iterations < 1) max_iterations = 1;
-    ft8_extract_likelihood(wf, cand, log174);
-
     {   /* degenerate guard: ftx_normalize_logl divides by the variance */
         float sum = 0.0f, sum2 = 0.0f;
         for (int i = 0; i < FTX_LDPC_N; ++i) { sum += log174[i]; sum2 += log174[i] * log174[i]; }
@@ -855,6 +850,50 @@ bool ftx_decode_candidate_tier_a(const ftx_waterfall_t* wf, const ftx_candidate_
     message->hash = status->crc_calculated;
     for (int i = 0; i < 10; ++i) message->payload[i] = a91[i];
     return true;
+}
+
+bool ftx_decode_candidate_tier_a(const ftx_waterfall_t* wf, const ftx_candidate_t* cand, int max_iterations, ftx_message_t* message, ftx_decode_status_t* status)
+{
+    float log174[FTX_LDPC_N];
+    if (wf == NULL || cand == NULL || message == NULL || status == NULL || wf->mag == NULL || wf->protocol != FTX_PROTOCOL_FT8)
+        return false;
+    if (max_iterations < 1) max_iterations = 1;
+    ft8_extract_likelihood(wf, cand, log174);
+    return ftx_tier_a_llr(log174, max_iterations, message, status);
+}
+
+/*
+ * ftx_start_retry_llr -- START-CUT retry (#347, FR-167): tier A again on a likelihood vector whose first n data symbols (LLR bits 0 .. 3n-1) are set to zero, BEFORE
+ * the guard and the normalisation, for n = 4, 8, 12, 16, 20. The first CRC-valid word that is not all zero wins. The all-zero word passes CRC-14 and is not a result: bp_decode
+ * (ldpc.c) already treats it as a failure, and the payload test below is a second guard, so that the rule does not hang on that line alone (no input can reach it through bp_decode).
+ * Returns that n, or 0 when no n gives one; message and status are meaningful only for a non-zero return. log174 is not modified.
+ */
+#define FTX_START_RETRY_STEP 4
+#define FTX_START_RETRY_MAX  20
+
+int ftx_start_retry_llr(const float log174[FTX_LDPC_N], int max_iterations, ftx_message_t* message, ftx_decode_status_t* status)
+{
+    if (log174 == NULL || message == NULL || status == NULL) return 0;
+    if (max_iterations < 1) max_iterations = 1;
+    for (int n = FTX_START_RETRY_STEP; n <= FTX_START_RETRY_MAX; n += FTX_START_RETRY_STEP)
+    {
+        float cut[FTX_LDPC_N];
+        memcpy(cut, log174, sizeof(cut));
+        for (int i = 0; i < 3 * n; ++i) cut[i] = 0.0f;
+        if (!ftx_tier_a_llr(cut, max_iterations, message, status)) continue;
+        uint8_t any = 0;
+        for (int i = 0; i < 10; ++i) any |= message->payload[i];
+        if (any != 0) return n;
+    }
+    return 0;
+}
+
+int ftx_decode_candidate_start_retry(const ftx_waterfall_t* wf, const ftx_candidate_t* cand, int max_iterations, ftx_message_t* message, ftx_decode_status_t* status)
+{
+    float log174[FTX_LDPC_N];
+    if (wf == NULL || cand == NULL || wf->mag == NULL || wf->protocol != FTX_PROTOCOL_FT8) return 0;
+    ft8_extract_likelihood(wf, cand, log174);
+    return ftx_start_retry_llr(log174, max_iterations, message, status);
 }
 
 /*
