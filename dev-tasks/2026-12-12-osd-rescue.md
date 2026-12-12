@@ -43,3 +43,11 @@ The replay showed a flaw: 728 of 1,583 OSD rows were decodes the key-off build a
 **The rule to meet:** with the key on, every non-OSD row and everything every consumer receives is exactly as with the key off; OSD only adds rows to the panel and ALL.TXT.
 
 Expected to be a managed-only change. Hand back the commit SHA, test counts, and whether native changed.
+
+---
+
+## Amendment 3 (the Captain, 2026-12-13): the key is ON by default
+
+"yes, on by default. proceed", after the re-run (`qa/rr-study/2026-12-12-2207-qa-to-architect-osd-rescue-replay-result.md` §8).
+
+`decoder.osdRescue` defaults to **true**, wired as `decoder.startCutRetry` is: an absent key and a missing `decoder` section read true, an explicit false stays off. Update the doc comments, the tests that assume false, FR-174 in `REQUIREMENTS.md`, and any other text that says "off by default". Native, shim and VERSION 1.19 unchanged. `tasks.md` section 5. Commit locally, do not push.

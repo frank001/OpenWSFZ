@@ -63,11 +63,16 @@ A published tier-OSD row SHALL be shown and logged like any decode. It SHALL NOT
 
 ### Requirement: FR-174 The setting decoder.osdRescue, and the counts
 
-The configuration SHALL provide `decoder.osdRescue` (boolean, default **false**), round-tripping through the file and the configuration POST (an overlay) and reaching the decoder before the next cycle. The cycle statistics and log line SHALL show the attempts, CRC-valid words, published rows, rows refused by the gate, and the step's CPU time. It has no Settings-page control.
+The configuration SHALL provide `decoder.osdRescue` (boolean, default **true**, the Captain's decision of 2026-12-13 after two whole-night replays; an absent key reads true, an explicit false stays off), round-tripping through the file and the configuration POST (an overlay) and reaching the decoder before the next cycle. The cycle statistics and log line SHALL show the attempts, CRC-valid words, published rows, rows refused by the gate, and the step's CPU time. It has no Settings-page control.
 
 #### Scenario: Absent key
 
 - **WHEN** the configuration has no such key
+- **THEN** the flag is passed
+
+#### Scenario: Explicitly off
+
+- **WHEN** the configuration sets the key to false
 - **THEN** the flag is not passed
 
 #### Scenario: Counted

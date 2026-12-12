@@ -30,3 +30,7 @@ Confirm FR-170 to FR-174 are free in `origin/main`'s `REQUIREMENTS.md`; otherwis
 - [x] 4.2 **(FR-175) test:** an OSD text later published by another tier is not published as OSD (replaces the two D7 tests).
 - [x] 4.3 **(FR-175) test:** a last batch holding only OSD rows reaches the panel and ALL.TXT and no QSO service or feed.
 - [x] 4.4 Implement; `REQUIREMENTS.md`: FR-175 and its traceability row, and correct FR-171/FR-172 where they describe the old publish point. Same VERSION 1.19 and shim 20260093 if native is untouched; if native changes, say so and bump the shim.
+
+## 5. Default ON (the Captain, 2026-12-13: "yes, on by default. proceed")
+
+- [ ] 5.1 `decoder.osdRescue` defaults to **true** (constructor and property; absent key and missing `decoder` section read true; explicit false stays off). Tests and `REQUIREMENTS.md` FR-174 follow. Native unchanged.

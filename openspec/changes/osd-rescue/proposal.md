@@ -1,4 +1,4 @@
-**User-facing:** yes (a new decoder setting, off by default; nothing changes unless the operator turns it on)
+**User-facing:** yes (a new decoder setting, on by default since the Captain's decision of 2026-12-13; an explicit false turns it off)
 
 ## Why
 
@@ -7,7 +7,7 @@ Strong signals that lean finds but cannot decode (#347) can often be recovered b
 ## What Changes
 
 - **Native.** A new flag `FTZ_FLAG_OSD_RESCUE = 2048` and tier `FTZ_TIER_OSD = 4`. Last in round 0, on strong candidates that no other tier decoded: amp-metric likelihoods, belief propagation, then our own order-2 OSD. The result is **returned only**: native does nothing else with it.
-- **Managed.** `decoder.osdRescue` (bool, default **false**), the OSD-SEEN gate with its store of recently heard callsigns, and no OSD row to the auto-QSO services or to any outbound feed.
+- **Managed.** `decoder.osdRescue` (bool, default **true**), the OSD-SEEN gate with its store of recently heard callsigns, and no OSD row to the auto-QSO services or to any outbound feed.
 - **Count.** Attempts, CRC-valid words, published, gated out, and `cpu_ms osd`.
 - Shim number bump, `VERSION` 1.18 to 1.19, FR-170 to FR-174.
 
