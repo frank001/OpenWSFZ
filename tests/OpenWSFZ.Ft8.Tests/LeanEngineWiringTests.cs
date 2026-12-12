@@ -360,6 +360,46 @@ public sealed class LeanEngineWiringTests
         fake.Requests.Select(r => r.PrimaryUngated).Should().Equal(false, true, true, true, false, false);
     }
 
+    [Fact(DisplayName = "FR-168: the lean cycle carries the start-cut retry when set, in every fallback audio mode and also with effort fast; the decoder starts off and a change reaches the next cycle")]
+    public async Task Request_CarriesTheStartCutRetry_InEveryAudioModeAndEffort()
+    {
+        var fake = new LeanFake();
+        var (decoder, _) = Build(fake);
+
+        decoder.StartCutRetry.Should().BeFalse();
+        await decoder.DecodeAsync(LoudPcm(), Start, null);                               // [0] default
+        decoder.SetStartCutRetry(true);
+        decoder.StartCutRetry.Should().BeTrue();
+        foreach (var mode in new[] { CoherentFallbackAudio.Both, CoherentFallbackAudio.Original, CoherentFallbackAudio.Residual })
+        {
+            decoder.SetCoherentFallbackAudio(mode);
+            await decoder.DecodeAsync(LoudPcm(), Start, null);                           // [1..3] on, each mode
+        }
+        decoder.SetEffort(DecoderEffort.Fast);
+        await decoder.DecodeAsync(LoudPcm(), Start, null);                               // [4] fast: tier A still runs
+        decoder.SetStartCutRetry(false);
+        await decoder.DecodeAsync(LoudPcm(), Start, null);                               // [5] off again
+
+        fake.Requests.Select(r => r.StartRetry).Should().Equal(false, true, true, true, true, false);
+    }
+
+    [Fact(DisplayName = "FR-169: the lean cycle line shows the number of decodes from the start-cut retry when it is on, and is unchanged when it is off")]
+    public async Task CycleLine_ShowsTheStartRetryCount()
+    {
+        var fake = new LeanFake();
+        fake.Outcomes.Enqueue(() => new LeanCycleOutcome([Native("CQ Q1ABC JO22")], Stats(results: 1) with { StartRetryDecodes = 3 }));
+        var (decoder, log) = Build(fake);
+        decoder.SetStartCutRetry(true);
+        await decoder.DecodeAsync(LoudPcm(), Start, null);
+        decoder.SetStartCutRetry(false);
+        await decoder.DecodeAsync(LoudPcm(), Start, null);
+
+        var lines = log.Entries.Where(e => e.Message.Contains("lean:")).Select(e => e.Message).ToArray();
+        lines.Should().HaveCount(2);
+        lines[0].Should().Contain(" startRetry=3 ");
+        lines[1].Should().NotContain("startRetry");
+    }
+
     [Fact(DisplayName = "FR-108: DR-2 D5: a lean cycle still writes the ordinary 'decode(s) found' cycle line that log parsers read")]
     public async Task Lean_StillWritesTheOrdinaryCycleLine()
     {

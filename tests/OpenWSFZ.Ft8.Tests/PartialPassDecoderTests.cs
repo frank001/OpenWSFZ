@@ -98,6 +98,22 @@ public sealed class PartialPassDecoderTests
         log.All.Should().NotContain(l => l.Contains("lean:") || l.Contains("decode(s) found"));
     }
 
+    [Theory(DisplayName = "FR-168: the partial pass carries the start-cut retry when set, whatever the effort")]
+    [InlineData(false, DecoderEffort.Normal)]
+    [InlineData(true,  DecoderEffort.Normal)]
+    [InlineData(true,  DecoderEffort.Fast)]
+    public async Task Partial_CarriesTheStartCutRetry(bool enabled, DecoderEffort effort)
+    {
+        var fake = new Recording();
+        var d = new Ft8Decoder(new FakeClock(T0), null, interop: fake);
+        d.SetStartCutRetry(enabled);
+        d.SetEffort(effort);
+
+        await d.DecodePartialAsync(SquareWindow(Captured, 0.01f), Captured, T0, null, 1000);
+
+        fake.Request!.Value.StartRetry.Should().Be(enabled);
+    }
+
     [Fact(DisplayName = "FR-131: the input level is that of the captured samples only, and the tail stays zero")]
     public async Task Partial_NormalisesByTheCapturedSamples()
     {
