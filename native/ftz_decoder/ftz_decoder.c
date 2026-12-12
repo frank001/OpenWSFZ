@@ -53,6 +53,10 @@
 /* decode.c (patched): the thread-safe tier A. Declared here, not in the vendored decode.h. */
 bool ftx_decode_candidate_tier_a(const ftx_waterfall_t* wf, const ftx_candidate_t* cand, int max_iterations,
                                  ftx_message_t* message, ftx_decode_status_t* status);
+/* decode.c (patched): the START-CUT retry (FR-167). Both return the n (4 to 20) that gave a CRC-valid, non-zero word, or 0. */
+int ftx_decode_candidate_start_retry(const ftx_waterfall_t* wf, const ftx_candidate_t* cand, int max_iterations,
+                                     ftx_message_t* message, ftx_decode_status_t* status);
+int ftx_start_retry_llr(const float* log174, int max_iterations, ftx_message_t* message, ftx_decode_status_t* status);
 
 #define FTZ_DEFAULT_MIN_SCORE       K_MIN_SCORE          /* 10  */
 #define FTZ_DEFAULT_MAX_CANDIDATES  K_MAX_CANDIDATES     /* 140 */
@@ -367,6 +371,9 @@ typedef struct
     float*                 pos_dt;
     ftx_message_t*         msgs;            /* tier A                                                                              */
     uint8_t*               ok_a;
+    int                    round;           /* the round being decoded                                                             */
+    int                    start_retry_on;  /* START-CUT: FTZ_FLAG_START_RETRY is set                                              */
+    uint8_t*               a_retry;         /* START-CUT: 1 when ok_a came from the retry                                          */
     uint8_t*               b_eligible;      /* set before the job (main thread)                                                    */
     uint8_t*               b_state;         /* FTZ_B_*                                                                             */
     uint8_t*               b_edge;
@@ -393,6 +400,23 @@ static int ftz_deadline_passed(const ftz_cycle_t* c)
     return c->deadline_us != 0 && ftz_wall_us() >= c->deadline_us;
 }
 
+int ftz_start_retry_eligible(int flag_on, int round, int score)
+{
+    return flag_on != 0 && round == 0 && score >= FTZ_START_RETRY_MIN_SCORE;
+}
+
+int ftz_test_start_retry(const float* llr174, int max_iterations, uint8_t* payload10)
+{
+    ftx_message_t msg;
+    ftx_decode_status_t status;
+    if (llr174 == NULL || payload10 == NULL) return 0;
+    memset(&msg, 0, sizeof(msg));
+    memset(&status, 0, sizeof(status));
+    const int n = ftx_start_retry_llr(llr174, max_iterations, &msg, &status);
+    if (n > 0) memcpy(payload10, msg.payload, FTZ_PAYLOAD_BYTES);
+    return n;
+}
+
 static void ftz_tier_a_item(void* vctx, int i, int worker)
 {
     ftz_cycle_t* c = (ftz_cycle_t*)vctx;
@@ -408,6 +432,21 @@ static void ftz_tier_a_item(void* vctx, int i, int worker)
         else if (status.ldpc_errors > 0)                  { p->a_kind = 2; p->a_err = status.ldpc_errors; }
         else if (status.crc_extracted != status.crc_calculated) p->a_kind = 3;
         else                                              { p->a_kind = 4; p->a_err = -1; }     /* ldpc_errors 0 and no CRC computed: the degenerate-LLR guard */
+    }
+    /* START-CUT (FR-167): a strong candidate that failed tier A is retried with the start of its message blanked (round 0 only). From here on a success is a tier-A decode. */
+    if (!c->ok_a[i] && ftz_start_retry_eligible(c->start_retry_on, c->round, (int)c->cands[i].score))
+    {
+        ftx_message_t msg;
+        ftx_decode_status_t retry_status;
+        memset(&msg, 0, sizeof(msg));
+        memset(&retry_status, 0, sizeof(retry_status));
+        if (ftx_decode_candidate_start_retry(c->wf, &c->cands[i], c->ldpc_iterations, &msg, &retry_status) > 0)
+        {
+            c->msgs[i] = msg;
+            c->ok_a[i] = 1u;
+            c->a_retry[i] = 1u;
+            if (c->pstat != NULL) { c->pstat[i].a_kind = 1; c->pstat[i].a_err = 0; }
+        }
     }
 }
 
@@ -524,6 +563,7 @@ typedef struct
     int     index;       /* into the candidate arrays */
     int     tier;        /* FTZ_TIER_* */
     int     ungated;     /* a residual tier-B row published only because the ungating is on */
+    int     retried;     /* START-CUT: a tier-A hit that came from the retry                 */
 } ftz_hit_t;
 
 static int ftz_hit_cmp(const void* a, const void* b)
@@ -1054,6 +1094,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
     const int rescand_on   = (params->flags & FTZ_FLAG_RESIDUAL_CANDS) != 0;
     const int no_tier_b    = (params->flags & FTZ_FLAG_NO_TIER_B) != 0;
     const int skip_fits    = (params->flags & FTZ_FLAG_SKIP_FITS) != 0;
+    const int start_retry_on = (params->flags & FTZ_FLAG_START_RETRY) != 0;    /* START-CUT (FR-167) */
     const int inject_round = params->inject_error_round;
     /* FINE-GRID: validated before anything is allocated. 0 = today's value (thin off, osr 2/2). */
     if ((params->thin != 0 && params->thin != 1)
@@ -1154,6 +1195,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
     ftx_message_t*   msgs  = (ftx_message_t*)calloc((size_t)alloc_c, sizeof(ftx_message_t));
     ftx_message_t*   cmsgs = (ftx_message_t*)calloc((size_t)alloc_c, sizeof(ftx_message_t));
     uint8_t*         ok_a  = (uint8_t*)calloc((size_t)alloc_c, 1);
+    uint8_t*         a_rt  = (uint8_t*)calloc((size_t)alloc_c, 1);      /* START-CUT: ok_a came from the retry */
     uint8_t*         b_el  = (uint8_t*)calloc((size_t)alloc_c, 1);
     uint8_t*         b_st  = (uint8_t*)calloc((size_t)alloc_c, 1);
     uint8_t*         b_ed  = (uint8_t*)calloc((size_t)alloc_c, 1);
@@ -1180,6 +1222,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
     int32_t*         res_score = (int32_t*)calloc((size_t)rcap, sizeof(int32_t));   /* DR-3: the candidate sync score of each published result */
     uint8_t*         res_tier  = (uint8_t*)calloc((size_t)rcap, 1);                 /* DR-3: its tier, and whether it was an ungated tier-B row, for the counters */
     uint8_t*         res_ungated = (uint8_t*)calloc((size_t)rcap, 1);
+    uint8_t*         res_retried = (uint8_t*)calloc((size_t)rcap, 1);   /* START-CUT: the published result came from the retry, for n_start_retry */
     ftz_h12_t*       res_h12   = (ftz_h12_t*)calloc((size_t)rcap, sizeof(ftz_h12_t));
     uint8_t*         sel_pl    = (uint8_t*)calloc((size_t)alloc_c * 2, FTZ_PAYLOAD_BYTES);   /* DR-3: one round's hit payloads and scores, for ftz_dedup_select */
     int32_t*         sel_sc    = (int32_t*)calloc((size_t)alloc_c * 2, sizeof(int32_t));
@@ -1206,7 +1249,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
     const size_t     thin_n = thin_on ? 2 * ftz_grid_capacity(&mon.wf) : 0;
     ftx_candidate_t* thin_buf = thin_on ? (ftx_candidate_t*)calloc(thin_n, sizeof(ftx_candidate_t)) : NULL;
     int              resid_valid = 0;     /* resid holds the original minus every subtraction of the rounds that completed */
-    if (cands == NULL || msgs == NULL || cmsgs == NULL || ok_a == NULL || b_el == NULL || b_st == NULL || b_ed == NULL || c_el == NULL
+    if (cands == NULL || msgs == NULL || cmsgs == NULL || ok_a == NULL || a_rt == NULL || res_retried == NULL || b_el == NULL || b_st == NULL || b_ed == NULL || c_el == NULL
         || c_at == NULL || c_ok == NULL || qmsgs == NULL || q_el == NULL || q_at == NULL || q_ok == NULL || q_mis == NULL || pos_f == NULL || pos_t == NULL || b_fr == NULL || b_dt == NULL || b_snr == NULL || b_pl == NULL
         || known == NULL || hits == NULL || drop == NULL || texts == NULL || seen_payloads == NULL || res_pl == NULL
         || res_score == NULL || res_tier == NULL || res_ungated == NULL || res_h12 == NULL || sel_pl == NULL || sel_sc == NULL
@@ -1466,7 +1509,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
             if (ncands == 0) break;                                            /* nothing near the subtraction: the round adds nothing */
 
             /* per-candidate state of the round starts clean */
-            memset(ok_a, 0, (size_t)alloc_c); memset(b_el, 0, (size_t)alloc_c); memset(b_st, 0, (size_t)alloc_c); memset(b_ed, 0, (size_t)alloc_c);
+            memset(ok_a, 0, (size_t)alloc_c); memset(a_rt, 0, (size_t)alloc_c); memset(b_el, 0, (size_t)alloc_c); memset(b_st, 0, (size_t)alloc_c); memset(b_ed, 0, (size_t)alloc_c);
             memset(c_el, 0, (size_t)alloc_c); memset(c_at, 0, (size_t)alloc_c); memset(c_ok, 0, (size_t)alloc_c);
             memset(q_el, 0, (size_t)alloc_c); memset(q_at, 0, (size_t)alloc_c); memset(q_ok, 0, (size_t)alloc_c); memset(q_mis, 0, (size_t)alloc_c);
             memset(drop, 0, (size_t)alloc_c * 2);
@@ -1497,6 +1540,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
         cyc.wf = &mon.wf; cyc.cands = cands; cyc.n_cands = ncands; cyc.ldpc_iterations = round == 0 ? ldpc_it : K_LDPC_ITERATIONS_PASS2;
         cyc.deadline_us = deadline_us; cyc.cq_force = cq_on ? cq_force : NULL; cyc.qso_force = qso_on ? qso_force : NULL;
         cyc.pos_freq = pos_f; cyc.pos_dt = pos_t; cyc.msgs = msgs; cyc.ok_a = ok_a;
+        cyc.round = round; cyc.start_retry_on = start_retry_on; cyc.a_retry = a_rt;
         cyc.b_eligible = b_el; cyc.b_state = b_st; cyc.b_edge = b_ed; cyc.b_payload = b_pl; cyc.b_freq = b_fr; cyc.b_dt = b_dt; cyc.b_snr = b_snr;
         cyc.known = known;
         cyc.c_attempted = c_at; cyc.c_ok = c_ok; cyc.c_msgs = cmsgs; cyc.c_eligible = c_el;
@@ -1655,7 +1699,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
             else if (b_take)                 { h = &hits[nhits++]; h->tier = FTZ_TIER_B;  h->freq_hz = b_fr[i];  h->dt = b_dt[i];  memcpy(h->payload, b_pl[i],           FTZ_PAYLOAD_BYTES); h->ungated = b_ungated_row; }
             else if (q_ok[i])                { h = &hits[nhits++]; h->tier = FTZ_TIER_QSO; h->freq_hz = pos_f[i]; h->dt = pos_t[i]; memcpy(h->payload, qmsgs[i].payload, FTZ_PAYLOAD_BYTES); }
             else if (c_ok[i])                { h = &hits[nhits++]; h->tier = FTZ_TIER_CQ; h->freq_hz = pos_f[i]; h->dt = pos_t[i]; memcpy(h->payload, cmsgs[i].payload, FTZ_PAYLOAD_BYTES); }
-            if (h != NULL) { h->index = i; if (h->tier != FTZ_TIER_B) h->ungated = 0; }
+            if (h != NULL) { h->index = i; if (h->tier != FTZ_TIER_B) h->ungated = 0; h->retried = h->tier == FTZ_TIER_A && a_rt[i]; }
         }
         qsort(hits, (size_t)nhits, sizeof(ftz_hit_t), ftz_hit_cmp);
 
@@ -1752,6 +1796,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
             {
                 if (pb != NULL) pr_out[res_cidx[slot]] = FTZ_PO_DUP;           /* SUB-PROBE: the replaced result's candidate is now the duplicate */
                 ftz_h12_apply(&res_h12[slot], -1);
+                if (res_retried[slot]) st->n_start_retry--;                     /* START-CUT: the replaced result is no longer published */
                 if (res_tier[slot] == FTZ_TIER_B) { st->n_b_published--; if (res_ungated[slot]) { st->n_ungated--; rs->n_ungated--; } }
                 else if (res_tier[slot] == FTZ_TIER_CQ) st->n_cq_decodes--;
                 else if (res_tier[slot] == FTZ_TIER_QSO) st->n_qso_decodes--;
@@ -1790,6 +1835,8 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
             res_score[slot]   = new_score;
             res_tier[slot]    = (uint8_t)hits[k].tier;
             res_ungated[slot] = (uint8_t)(hits[k].tier == FTZ_TIER_B && hits[k].ungated ? 1 : 0);
+            res_retried[slot] = (uint8_t)(hits[k].retried ? 1 : 0);
+            if (hits[k].retried) st->n_start_retry++;                           /* FR-169: published decodes only */
             if (out_tiers  != NULL) out_tiers[slot]  = (uint8_t)hits[k].tier;
             if (out_rounds != NULL) out_rounds[slot] = (uint8_t)prow;
             if (replace_slot < 0)
@@ -1832,7 +1879,7 @@ done:
         memcpy(out_resid, resid, (size_t)FT8_EXPECTED_SAMPLES * sizeof(float));
         st->has_residual = 1;
     }
-    free(cands); free(msgs); free(cmsgs); free(ok_a); free(b_el); free(b_st); free(b_ed); free(c_el); free(c_at); free(c_ok); free(qmsgs); free(q_el); free(q_at); free(q_ok); free(q_mis);
+    free(cands); free(msgs); free(cmsgs); free(ok_a); free(a_rt); free(res_retried); free(b_el); free(b_st); free(b_ed); free(c_el); free(c_at); free(c_ok); free(qmsgs); free(q_el); free(q_at); free(q_ok); free(q_mis);
     free(pos_f); free(pos_t); free(b_fr); free(b_dt); free(b_snr); free(b_pl); free(known); free(hits); free(drop); free(texts); free(seen_payloads);
     free(res_pl); free(res_score); free(res_tier); free(res_ungated); free(res_h12); free(sel_pl); free(sel_sc); free(fit_ix); free(sub_hz); free(fail_hz);
     free(thin_buf); free(pr_row); free(pr_out); free(pr_gate); free(pstat); free(res_cidx); free(sub_rows); free(sub_before); free(low_buf);
