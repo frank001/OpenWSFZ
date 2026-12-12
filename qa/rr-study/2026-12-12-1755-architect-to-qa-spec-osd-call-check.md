@@ -158,4 +158,47 @@ Reading:
 | OC8 | G-LIVE-NOPAIR(60) keeps ≥ 60 % of R-OSD-X in the amp OSD2 arm | 0.60 | C |
 | OC9 | the §8.5 reading lands on C | 0.30 | H |
 
+## 9. Ruling on step B, 2026-12-12 20:01Z (`date -u` 20:01:33Z, Architect)
+
+**QA's addendum:** 1955 report, "Addendum: step B", `qa/sprint-osd-cc` `3000db02`. The harness is `5749a37f` (HK-039 record). The controls reproduced STRONG-RESCUE exactly (amp 72 / 584, dB 55 / 27).
+
+**Ruled:**
+
+1. **ACCEPTED.**
+2. **It reads C, by the line as written:** the no-pair gate G-LIVE-NOPAIR(60) on all 1,545 strong-miss positions.
+
+   | arm | extra a night | share of OSD's extras kept | wrong text passed |
+   |---|---:|---:|---:|
+   | amp OSD2 | **+177** | 85 % | **0** |
+   | dB OSD1 | +122 | 83 % | 0 |
+
+   - That is about **0.19 pp** of the night's 95,635 WSJT-X decodes.
+   - With the pair test the extra is 86 at most, below the line. **Dropping the pair test let no wrong text through**, in two-call, CQ or other messages.
+   - Ungated, the same positions give 445 wrong-text words (amp). **The gate does all the work.**
+3. **What the desk cannot show, stated plainly:**
+   - **False rate:** 0 in 1,545 has an upper figure of about 121 a night, above extra ÷ 2.8 (63). The optimistic 3.1 rests on noise positions, which were more than 10× low for START-CUT. Only a build's replay measures the real rate.
+   - **CPU:** not measured. An order-2 OSD on about 62,510 strong failed candidates a night is new cost, and a build must measure it.
+   - **Coverage:** strong misses only (sync ≥ 14), one night, one band.
+4. **A trap the build must avoid:** the replay cannot judge OSD's no-trace rows with CALL-CHECK's "seen" test, because the gate already required every call to be seen. That would be circular. The replay must use tests the gate did **not** use:
+   - the WSJT-X match share of OSD's published rows;
+   - for no-trace rows, the **pair seen later** (the gate looks only backward and has no pair test);
+   - the grid consistency check.
+
+**Size against precedent:**
+- +177 is larger than FG-LOSS (≈ 0.12 pp, not built for +11 % CPU) and about equal to TB-START's second phase (+0.197 pp, not built for +5.8 % CPU).
+- Both of those were turned down mainly on CPU. **So CPU decides this one too**, and only a build measures it.
+
+**Recommendation to the Captain: C, as specified in §7**, with these terms:
+- a correct OSD of our own in lean's native code (amp metric, order 2; not the vendored function, #361);
+- on strong-only failed round-0 candidates;
+- output published only through G-LIVE-NOPAIR(60) and lean's existing filter;
+- **config key default OFF**;
+- unit tests: OFF is byte-identical; ON publishes a constructed case; an unseen call is refused;
+- **one replay** of `20261205_2153`, OFF against ON, reporting matched gained and lost, no-trace with the independent tests above, and **CPU-s per cycle**;
+- he sets the default from those numbers, as for T1-ROUND0 and START-CUT.
+
+**If he says go:** I write the build spec To: QA, which routes it to the Developer (HK-011, HK-015). Nothing is built before then.
+
+**Ledger:** OC6 MISS (86), OC7 MISS (0), OC8 HIT (85 %), OC9 HIT.
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
