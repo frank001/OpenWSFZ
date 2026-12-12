@@ -39,15 +39,13 @@ closed*, standing prohibitions, open decisions and the ranked improvement set. I
 this project up, resuming after a break, or about to propose decoder work, read it first: several
 of the obvious avenues are already closed by measurement, and the dossier says which.
 
-> **Currency.** The dossier was compiled **2026-08-27** and **refreshed 2026-10-08**: its
-> sections 3a and 3b bridge the dates, while its sweep figures (§3, §5 and §12) remain **as of
-> 2026-08-27** and were not re-measured. It is a navigational document: where a dated report
-> under [`qa/`](qa/) disagrees with it, the report is authoritative for its own run. For anything
-> newer, follow the open GitHub issues (in particular
-> [#3](https://github.com/frank001/OpenWSFZ/issues/3), whose progress comments are kept current)
-> and the dated reports under `qa/`.
+> **Currency.** The dossier was compiled **2026-08-27** and **fully refreshed 2026-12-12**; its decoder sections are
+> updated with every decoder ruling, result or release. Its measured figures are labelled with their run and are not
+> re-measured on each update. It is a navigational document: where a dated report under [`qa/`](qa/) disagrees with it,
+> the report is authoritative for its own run. For anything newer, follow the open GitHub issues (in particular
+> [#3](https://github.com/frank001/OpenWSFZ/issues/3)) and the dated reports under `qa/`.
 
-All development phases to date are merged and archived (the latest, `osd-sign-fix`, merged 2026-10-09).
+The development phases to date are merged (the latest release is v1.18, 2026-12-12).
 FT8 decoding **and transmitting** are fully functional against live audio and recorded fixtures, and a complete
 automated six-message FT8 QSO exchange has been validated via VoiceMeeter software loopback.
 

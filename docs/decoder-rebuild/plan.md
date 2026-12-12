@@ -6,6 +6,8 @@
 
 ## 0. Where the programme stands (Architect, 2026-11-28; `main` `c6d54afb`, VERSION 1.1)
 
+**Progress after 2026-12-05 is tracked in [`docs/programme-dossier.md`](../programme-dossier.md) (§3c, §8, §11 Tier 1), under the 2026-12-12 standing rule.**
+
 **Correction, 2026-12-05 (`main` `0497775f`, VERSION 1.9):** all four build phases are done; the classic decoder was
 removed on 2026-11-29 (REMOVE-CLASSIC, PR #316, v1.3). The figures in §0.2 and §0.3 are still those of 2026-11-28.
 The decoder work stays **paused** (Product Owner, 2026-11-29, confirmed 2026-12-05). Since the pause, two separate
