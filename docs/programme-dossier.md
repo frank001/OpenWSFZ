@@ -357,10 +357,10 @@ The most valuable section for anyone resuming. Each of these consumed real effor
 | `KNOWN-ERASURE` | Blank a decoded strong neighbour's tone bins | Dropped: +0.03 / +0.06 / +0.03 pp |
 | `FIT-DEPTH` | How deeply are strong signals subtracted? | Inconclusive; no room measured |
 | `FG-LOSS` | Why did FINE-GRID lose some decodes? | A neighbour-frequency retry is worth ≈ 0.12 pp for ≈ +11 % CPU. Filed, not built (its false count used WSJT-X as oracle: see §11 #3) |
-| `TB-START` | Is tier B's start frequency the lever? | Near threshold the decode is a lottery over grid phase; a better estimator does not fix it. Second-phase call +0.197 pp for +5.8 % CPU, not built |
+| `TB-START` | Is tier B's start frequency the lever? | Near threshold the decode is a lottery over grid phase; a better estimator does not fix it. Second-phase call +0.197 pp for +5.8 % CPU, not built (its false ratio used WSJT-X as oracle: see §11 #3) |
 | `XC-REACH` | Exact repeats the cross-cycle prior misses (0.97 pp) | No lever worth building; the DT-centre change is ≤ 0.02 pp, filed |
 | `SHADOW-2` | Does the cross-cycle stage accept impossible templates? | 31 shadow against 7,018 live = 0.44 %: still low |
-| `STRONG-RESCUE`, `GATE-SEP` | Can an OSD on lean recover strong misses? | A correct desk OSD finds up to 2.8× more but **no discriminator keeps the false rate acceptable**. Not buildable as tested |
+| `STRONG-RESCUE`, `GATE-SEP` | Can an OSD on lean recover strong misses? | A correct desk OSD finds up to 2.8× more but **no discriminator tested so far** (soft distance, GATE-SEP) keeps the false rate acceptable. Not buildable as tested; a CALL-CHECK gate is untested (§11 #1) |
 
 ### Method results (they bind how to judge, not what to build)
 
@@ -411,7 +411,7 @@ The most valuable section for anyone resuming. Each of these consumed real effor
   code is bounds-checked; ASan and UBSan run weekly in CI.
 
 The classic-era build prohibitions (subtract-and-resynthesise, candidate budget, input scaling, window family, density)
-no longer bind lean. Data-aided subtraction is shipped and is central to it.
+are a prior for lean, not a ban (Product Owner, 2026-11-27; §8). Data-aided subtraction is shipped and is central to it.
 
 ---
 
