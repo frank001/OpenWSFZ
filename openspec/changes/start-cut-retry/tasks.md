@@ -20,6 +20,6 @@ Confirm FR-167 to FR-169 are free in `origin/main`'s `REQUIREMENTS.md` (the last
 
 ## 3. Not the Developer's (QA)
 
-- [ ] 3.1 HK-039 review record (checks that T2's flag-off half really fails tier A); `pre_merge_check` once in a new scratch worktree.
-- [ ] 3.2 The one replay: night `20261205_2153` on our capture, whole night in order, the new build with the flag OFF and ON. Report matched gained and lost (all SNRs and above -10 dB), the ours-only rise split into WSJT-X-has-the-text and no-trace, `n_start_retry`, CPU-s per cycle and `last_p95`. No bar; the Captain sets the default.
+- [x] 3.1 HK-039 review record (checks that T2's flag-off half really fails tier A); `pre_merge_check` once in a new scratch worktree.
+- [x] 3.2 The one replay: night `20261205_2153` on our capture, whole night in order, the new build with the flag OFF and ON. Report matched gained and lost (all SNRs and above -10 dB), the ours-only rise split into WSJT-X-has-the-text and no-trace, `n_start_retry`, CPU-s per cycle and `last_p95`. No bar; the Captain sets the default.
 - [ ] 3.3 One combined PR with the day's study records; the Captain's go before any push.
