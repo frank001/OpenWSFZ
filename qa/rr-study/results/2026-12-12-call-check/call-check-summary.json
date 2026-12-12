@@ -1,0 +1,103 @@
+{
+ "populations": {
+  "K-REAL": {
+   "rows": 2000,
+   "not_testable": 0,
+   "testable": 2000,
+   "T-SHAPE": 1.0,
+   "T-SEEN": 0.998,
+   "T-PAIR_of_two_call": 0.956,
+   "BOTH": 0.9695,
+   "one-call": {
+    "n": 614,
+    "BOTH": 1.0
+   },
+   "two-call": {
+    "n": 1386,
+    "BOTH": 0.956
+   }
+  },
+  "U-SC": {
+   "rows": 174,
+   "not_testable": 0,
+   "testable": 174,
+   "T-SHAPE": 1.0,
+   "T-SEEN": 1.0,
+   "T-PAIR_of_two_call": 0.9396,
+   "BOTH": 0.9483,
+   "one-call": {
+    "n": 25,
+    "BOTH": 1.0
+   },
+   "two-call": {
+    "n": 149,
+    "BOTH": 0.9396
+   },
+   "estimated_real_share": {
+    "overall": 0.978,
+    "one-call": 1.0,
+    "two-call": 0.983
+   }
+  },
+  "U-REST": {
+   "rows": 2123,
+   "not_testable": 0,
+   "testable": 2123,
+   "T-SHAPE": 1.0,
+   "T-SEEN": 0.9887,
+   "T-PAIR_of_two_call": 0.8488,
+   "BOTH": 0.9081,
+   "one-call": {
+    "n": 853,
+    "BOTH": 0.9965
+   },
+   "two-call": {
+    "n": 1270,
+    "BOTH": 0.8488
+   },
+   "estimated_real_share": {
+    "overall": 0.937,
+    "one-call": 0.996,
+    "two-call": 0.888
+   }
+  },
+  "U-XC": {
+   "rows": 5165,
+   "not_testable": 0,
+   "testable": 5165,
+   "T-SHAPE": 1.0,
+   "T-SEEN": 0.9992,
+   "T-PAIR_of_two_call": 0.9821,
+   "BOTH": 0.9903,
+   "one-call": {
+    "n": 2371,
+    "BOTH": 1.0
+   },
+   "two-call": {
+    "n": 2794,
+    "BOTH": 0.9821
+   },
+   "estimated_real_share": "not discriminating by construction (spec 1a): a cross-cycle row copies an earlier text"
+  },
+  "K-FALSE": {
+   "rows": 116967,
+   "not_testable": 52,
+   "testable": 116915,
+   "T-SHAPE": 0.7282,
+   "T-SEEN": 0.0001,
+   "T-PAIR_of_two_call": 0.0001,
+   "BOTH": 0.0001,
+   "one-call": {
+    "n": 11483,
+    "BOTH": 0.0002
+   },
+   "two-call": {
+    "n": 105432,
+    "BOTH": 0.0001
+   }
+  }
+ },
+ "K-FALSE_refused_by_IsPlausibleMessage": 539220,
+ "K-FALSE_excluded_as_a_real_signal": 2,
+ "distinct_calls_judged": 224574
+}
