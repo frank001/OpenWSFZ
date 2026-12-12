@@ -120,6 +120,52 @@ QA's review: `qa/rr-study/2026-12-12-2007-qa-k-review-osd-rescue-build.md` (`qa/
 - **D8:** OSD rows are also kept off the external UDP feed, because a consumer there can re-spot them publicly. This is the right reading of K4. Side effect: with the key ON, OSD rows do not show in GridTracker. The key is OFF by default, and the Captain can ask for a change after the replay.
 - **D7:** if an OSD row was published in batch 1 and a later round decodes the same text through another tier, the later row is not republished, but it **does** feed the seen store and the XC prior. This is right too. Because of K1 the OSD word was never subtracted, so the later decode is independent evidence from the residual audio. The published row keeps its OSD tag, so it still gets no spot and no auto-QSO.
 
+## 4b. Ruling on the replay, and amendment 2 (2026-12-12 22:07Z, `date -u` 22:07:30Z, Architect)
+
+**QA's result:** `qa/rr-study/2026-12-12-2207-qa-to-architect-osd-rescue-replay-result.md` (`qa/sprint-osd-cc` `6c1db463`). Build `e0af38c0` (shim 20260093, v1.19); the night's 2,910 cycles.
+
+**Ruled:**
+
+1. **ACCEPTED.** The OFF arm equals START-CUT ON row for row (95,563 of 95,563), so the key OFF changes nothing.
+2. **The numbers clear §4:**
+   - matched **+543** (575 gained, 32 lost; 385 of the gains at −10 dB or lower);
+   - decoder CPU **+1.3 %** (5.500 → 5.571 CPU-s per cycle); 0 abandoned; p95 unchanged;
+   - the 362 no-trace OSD rows pass "pair seen later or grid" at **88.1 %**, against 84.9 % for the 2,000-row matched yardstick. They look as real as matched rows.
+   - The ratio as §4 defines it is about **20 : 1**. Counting every no-trace row as false, the T1-ROUND0 way, it is 1.5 : 1, and CALL-CHECK has shown that way to be pessimistic.
+   - **The gate is essential:** it refused 24,205 of the 25,788 OSD words.
+3. 🔴 **The flaw is real, and it is partly mine.** I confirmed D7 at 20:09Z without seeing its consequence.
+   - 728 of the 1,583 OSD rows are decodes that the key-OFF build already publishes from a later round.
+   - Under D7 they keep their OSD tag, so with the key ON they would stop reaching the UDP feed, PSK Reporter and auto-QSO. That includes a QSO partner's reply. **The key must not be turned ON until this is fixed.**
+
+**Amendment 2: QA's option A. OSD rows are published LAST.** This replaces §2.2's publish point and makes **D7 void**.
+- The OSD step still runs in round 0, unacted on (K1). But its rows are held back, and only after all rounds and the cross-cycle stage do they reach the gate.
+- An OSD row is published **only if no other tier published the same text in that cycle**. It goes out with the last batch.
+- **Then the rule is simple: with the key ON, every non-OSD row is exactly as with the key OFF, and OSD only adds rows.**
+- The later arrival costs nothing that matters: OSD rows never go to auto-QSO.
+- This should also remove the 46 rows present OFF and absent ON (the cross-cycle round no longer sees OSD text early). To be confirmed by the check below.
+- **Not B:** offering a later ordinary row behind an already-shown OSD row splits one decode across two paths. That is more code and more ways to go wrong.
+
+**Checks for amendment 2 (the minimal-test rule; unit tests + review):**
+- **unit test:** on the recorded-cycle fixtures, the ON arm's non-OSD rows equal the OFF arm's;
+- **unit test:** an OSD row whose text another tier publishes later in the cycle is not published;
+- **one count from a re-run of the ON arm only** (the OFF arm is unchanged), on the same night with the new build. Report:
+  - the non-OSD rows equal the OFF arm's (expected: all);
+  - OSD rows published (expected about 855);
+  - matched ON − OFF (expected about +575);
+  - no-trace OSD rows with the same two tests.
+
+  🔴 **This would be a second replay, so it needs the Captain's word** (minimal-test rule: one replay per change). It runs under 2 h. **Without it,** the two unit tests carry the "ON = OFF plus OSD rows" property alone, and the figures above stay estimates from the first replay.
+
+**Recommendation to the Captain, for after amendment 2 has passed its checks: set `decoder.osdRescue` ON by default** (T1-ROUND0 and START-CUT precedent). Expected: about +575 matched a night on this night's data, at about +1.3 % decoder CPU, with no change to any ordinary row. **If the count shows any non-OSD row differs, the key stays OFF and I re-rule.**
+
+**Ledger:**
+- OR1 HIT (+543).
+- OR2 HIT (+1.3 %).
+- OR3 MISS (74.0 %, against the yardstick's 74.8 %).
+- OR4 HIT (recommends ON, conditional on amendment 2).
+
+**My lesson:** I confirmed a "not republished" rule without asking what the hidden row would have been used for. A rule about which row wins must be checked against every consumer of that row.
+
 ## 5. Predictions (blind; ledger "OSD-RESCUE")
 
 | # | prediction | P | class |
