@@ -74,6 +74,31 @@ He is right on the second point.
   - the published rows identical to a shadow-off run of the same build, if one is on file (shadow must not change what is published).
 - **Its limit, to state:** the shadow measures the detector accepting a template that is not on air. It does **not** catch a true repeat of a **false seed**: a false decode that entered the prior and was then "found again". Part 1's U-XC estimate covers that side.
 
+## 2a. Ruling on Part 1 (CALL-CHECK), 2026-12-12 15:49Z (`date -u` 15:49:15Z, Architect)
+
+**QA's result (harness `44f287cb`), share passing both T-SEEN and T-PAIR:**
+
+| population | rate | estimated real share |
+|---|---:|---:|
+| K-REAL | 97.0 % | |
+| K-FALSE | 0.01 % (n 116,915; 539,220 refused by plausibility) | |
+| U-SC (ON-only no-trace, n 174) | 94.8 % | 0.98 |
+| U-REST | 90.8 % | 0.94 |
+| U-XC | 99.0 % | not discriminating |
+
+**Ruled:**
+1. **ACCEPTED, with QA's two choices:** XC rows are kept out of the "seen" pool, so a false seed cannot vouch for itself through its copy; and U-SC is the 174 ON-only rows.
+2. **The START-CUT no-trace rows are real stations, paired as in real QSOs:** 94.8 % against 97.0 % for decodes both programs agree on, and 0.01 % for random false words.
+   - **This reverses the 1508 reading, which treated "no trace in WSJT-X" as probably false.** The Captain's doubt was right: WSJT-X (AP off) is not an oracle.
+   - **The same holds for lean's ordinary unverified rows** (U-REST 90.8 %).
+3. **One risk remains:** a half-real word that keeps **both** calls but carries a wrong report or grid. It passes these tests and is not measured. QA's statement of the limit stands.
+4. **START-CUT is revisited.** With about 98 % of its 174 no-trace rows real, its effect on the night is roughly **+232 matched and about +170 further real decodes that WSJT-X missed, against a handful of false**, at no CPU cost.
+   - It clears the Captain's T1-ROUND0 standard (2.8 : 1) with room to spare.
+   - **Recommended: reinstate START-CUT** (code `7ddbc2c5`, already reviewed and replayed) **with the default ON**, after one cheap guard on the remaining risk:
+     - **T-GRID (desk, about 10 min, the same rows):** for U-SC and K-REAL rows that carry a grid, the share whose grid equals a grid the same callsign sent elsewhere that night.
+     - If U-SC matches K-REAL's rate, the default goes ON. If it is clearly lower, the default stays OFF and the Captain decides.
+   - The Captain decides.
+
 ## 3. Output
 
 One report To: Architect, aggregates only, with a callsign scan, in `qa/rr-study/`. Part 1 first.
