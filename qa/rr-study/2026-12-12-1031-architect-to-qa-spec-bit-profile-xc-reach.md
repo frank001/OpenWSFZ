@@ -153,6 +153,9 @@ Report counts by class, split by WSJT-X SNR bin and by the time gap (30 or 60 s)
 - **k2:** CW uses the exact freq/time of its probe CAND row, as TW does. Published positions are rounded to 1 Hz / 0.1 s, against a 3.125 Hz / 0.08 s lattice.
 - **Settings:** V0 and the rescue counts use lean tier A's own settings, **BP 50 iterations, no OSD** (`max_iters 50`, `osd_depth -1`; `ftx_decode_candidate_tier_a`, decode.c, per QA). §1.4's "production's own settings" means these.
 - **Part 2:** P-OWS has no round-4 (XC) rows, so X3–X5 use §2.3's one replay.
+- **k3 (Part 2):** the live priors are same parity at ages 2/4/6 cycles = 30/60/90 s (`src/OpenWSFZ.Ft8/CrossCyclePriorStore.cs:66`, `LiveAges`). The previous cycle feeds only the shadow null, which is off.
+  - So §2.3's "previous cycle" feed was wrong. The one replay is instead **the whole night in order** with `ICrossCyclePriorProbe` attached (managed, no `src/` change), about 40 min, checked row-identical against R-OWS.
+  - §2.1's population adds **90 s** as its own column, beside 30 and 60 s.
 
 ## 4. Predictions (blind; ledger section "BIT-PROFILE / XC-REACH")
 
