@@ -31,4 +31,4 @@ The Architect's spec, `qa/rr-study/2026-12-12-2005-architect-to-qa-spec-osd-resc
 ## Risks
 
 - **CPU** is unmeasured; the replay measures it.
-- **A false row that keeps both calls** and garbles only the report passes the gate. The setting is off by default, and no OSD row can start a transmission or leave the station.
+- **A false row that keeps both calls** and garbles only the report passes the gate. The setting is on by default (the Captain, 2026-12-13); no OSD row can start a transmission or leave the station.
