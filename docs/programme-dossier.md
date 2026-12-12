@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Compiled | 2026-08-27 21:00Z. **Fully refreshed 2026-12-12 17:40Z** (every section; decoder options in §11 Tier 1 ranked at 17:27Z) |
+| Compiled | 2026-08-27 21:00Z. **Fully refreshed 2026-12-12 17:40Z** (every section; decoder options in §11 Tier 1 ranked at 17:27Z). **Decoder progress: OSD-CC ruled 2026-12-12 19:56Z** (§8, §11 #1) |
 | Code | `main` `ebbddf02`, **VERSION 1.18**, native shim **`20260092`** (lean decoder only) |
 | Last full S1–S8 sweep | 2026-12-05, build `ef214bd5` (v1.8), Linux host, the station's decoder settings: overall **MARGINAL** (§3). Nothing from v1.9 to v1.18 has been swept |
 | Last live night beside WSJT-X | 2026-12-11 → 12, build `2c23c002` (v1.17), 40 m, 10.1 h (§3). It predates START-CUT |
@@ -360,7 +360,8 @@ The most valuable section for anyone resuming. Each of these consumed real effor
 | `TB-START` | Is tier B's start frequency the lever? | Near threshold the decode is a lottery over grid phase; a better estimator does not fix it. Second-phase call +0.197 pp for +5.8 % CPU, not built (its false ratio used WSJT-X as oracle: see §11 #3) |
 | `XC-REACH` | Exact repeats the cross-cycle prior misses (0.97 pp) | No lever worth building; the DT-centre change is ≤ 0.02 pp, filed |
 | `SHADOW-2` | Does the cross-cycle stage accept impossible templates? | 31 shadow against 7,018 live = 0.44 %: still low |
-| `STRONG-RESCUE`, `GATE-SEP` | Can an OSD on lean recover strong misses? | A correct desk OSD finds up to 2.8× more but **no discriminator tested so far** (soft distance, GATE-SEP) keeps the false rate acceptable. Not buildable as tested; a CALL-CHECK gate is untested (§11 #1) |
+| `STRONG-RESCUE`, `GATE-SEP` | Can an OSD on lean recover strong misses? | A correct desk OSD finds up to 2.8× more but **no discriminator tested so far** (soft distance, GATE-SEP) keeps the false rate acceptable. Not buildable as tested. **OSD-CC (2026-12-12 19:56Z) then tested a CALL-CHECK gate:** see the next row |
+| `OSD-CC` (2026-12-12) | Does a live CALL-CHECK gate (only our earlier rows, every call plus the pair) make OSD usable? | **In between; the Product Owner decides.** On 724 real-signal positions the gate passed **no wrong text** (0 of 178 wrong two-call words; the CQ words that passed were correct text, packed differently). But it keeps only about 39 % of OSD's extras: **58–61 extra a night** on isolated strong misses, about 0.06 pp. False a night: 3.1 (optimistic) to an upper figure of about 260 (pessimistic; 0 events). Ruling: spec `qa/rr-study/2026-12-12-1755-architect-to-qa-spec-osd-call-check.md` §7 |
 
 ### Method results (they bind how to judge, not what to build)
 
@@ -421,7 +422,7 @@ Owed by the Product Owner. None blocks the station.
 
 | Decision | Data and choices | Cost |
 |---|---|---|
-| **Which decoder option, if any** | §11 Tier 1. The Architect recommends #1 and #2 first, both desk work of about an hour | No build, no replay for the first step |
+| **Which decoder option, if any** | §11 Tier 1. #1's first step is done (OSD-CC): choose A file / B one more desk hour (recommended) / C build. #2 not started | B and #2: desk; C: a native build and one replay |
 | **#362, judging without WSJT-X** | (a) CALL-CHECK as a standard report column; (b) re-read past "no trace = false" decisions; (c) use it as a live publish gate (= §11 #1) | (a), (b) desk; (c) a build |
 | Contest message types (#225) | Needs a recording from a contest weekend | His recording |
 | WSJT-X 3.0.2 offline comparison | Offered by the Architect, not asked | A run |
@@ -441,7 +442,7 @@ The figures come from the reports named, and keep their limits. None is a promis
 
 | # | Option | Why it ranks here | Size known? | First step |
 |---|---|---|---|---|
-| 1 | **OSD with a CALL-CHECK gate** (#362): publish an OSD word only if every callsign in it was heard recently and the pair was seen | It is the only route that could make OSD usable. On the strong misses OSD finds up to 2.8× more, but on its own it gives about 347 false decodes a night (GATE-SEP ruling, `qa/rr-study/2026-12-12-1306-architect-ruling-gate-sep.md`). CALL-CHECK passed 0.01 % of known-false words and 97.0 % of known-real ones (`qa/rr-study/2026-12-12-1535-architect-to-qa-spec-call-check-and-shadow.md` §2a). **Limits:** the known-false words came from noise positions, and for START-CUT that kind of estimate was more than 10× too low. The gate also cannot pass a station on its first appearance | No | About 1 h: run CALL-CHECK over the kept STRONG-RESCUE and GATE-SEP words |
+| 1 | **OSD with a CALL-CHECK gate** (#362): publish an OSD word only if every callsign in it was heard recently and the pair was seen | **First step DONE (OSD-CC, 2026-12-12; §8): in between, waiting for the Product Owner.** The live gate passed no wrong text on 724 real-signal positions. It keeps only about 39 % of OSD's extras: 58–61 a night on isolated strong misses. The desk bounds false only to 3.1 to about 260 a night. **Options:** A file; **B (recommended)** one more desk hour over the G3/G4 positions plus a "no pair" variant, then C if the extra reaches about 100 a night; C build a correct native OSD with the gate, default OFF, one replay | Yes, small: about 60 a night on G5 | His choice of A / B / C |
 | 2 | **Extra bit metrics from WSJT-X 3.0.2:** a power metric (squared amplitudes), and a per-bit best of the 1-, 2- and 3-symbol metrics. Each would be one more BP attempt on a failed candidate | Two independent pointers: WSJT-X adopted these in 3.0, and STRONG-RESCUE found amplitude beating dB under BP (6 against 0, SR3). One BP attempt costs about 186 µs. To be re-derived from the method only, because WSJT-X is GPL (`qa/rr-study/2026-12-12-1627-architect-wsjtx-270-vs-302-ft8-decoder-review.md` §2 #3–#4) | No | A bound in the LATE-START style: CRC passes on failed candidates, plus a noise leg |
 | 3 | **Re-read FG-LOSS and TB-START's second phase** (#362 b) | Both were turned down partly on false counts judged by "no trace in WSJT-X". If CALL-CHECK finds those rows real, the price changes. The ceiling is small and is already known: about 0.12 pp for about +11 % CPU, and +0.197 pp for +5.8 % CPU (`docs/decoder-rebuild/plan.md` §0.4) | Yes, small | CALL-CHECK on the rows on disk |
 | 4 | **Candidate cap**: lean caps the first pass at 140 candidates (`ftz_decoder.c:62`; hard limit 256, `ftz_decoder.h:245`). WSJT-X uses 600 (1,000 in 3.0) | The two candidate searches differ, so the numbers cannot be compared directly. **Whether lean ever reaches 140 in a crowded cycle has not been checked.** If it never does, the item closes | No | Count capped cycles in replay logs |

@@ -87,4 +87,43 @@ Reading:
 | OC4 | F-CAND's passing words are mostly one-call (`CQ`) messages | 0.60 | H |
 | OC5 | some arm × G-LIVE row meets the §5 build line | 0.35 | H |
 
+## 7. Ruling, 2026-12-12 19:56Z (`date -u` 19:56:12Z, Architect)
+
+**QA's result:** `qa/rr-study/2026-12-12-1955-qa-to-architect-osd-cc-result.md`, `qa/sprint-osd-cc` `92f7ca10`. The harness is `1f40cb68` (HK-039 record) + `00c1838b`.
+
+**Ruled:**
+
+1. **Result ACCEPTED, with QA's three departures.** G5 is inside TW, so there is no double count. Only G5 and the noise positions have words on file, so everything is over 724 real-signal positions. The publish filter was rebuilt at `4efef424`. The control reproduced STRONG-RESCUE's ungated counts exactly.
+2. **The gate does what it was meant to do against wrong text.**
+   - Of OSD's 178 wrong two-call words found **on real signals**, the live gate passed **none** (QA §3).
+   - The only F-CAND words that passed any gate were CQ words with **exactly WSJT-X's text**, packed differently (QA §5). I accept QA's post-hoc reading: they are correct decodes, and STRONG-RESCUE's bit-level truth test counted them as false.
+   - So **no wrong text passed any gate, in any arm**. The half-real risk that §1 point 2 feared did not show in 724 positions.
+3. **The desk cannot bound the false rate tightly.** 0 in 724 positions gives an upper figure of about 260 a night on the pessimistic method (3 ÷ 724 × 62,510). The optimistic figure is 3.1 a night (1 noise word). The truth is somewhere between. Only a replay through lean's whole pipeline measures it, as it did for START-CUT.
+4. **The gate is expensive in true words.** It keeps about 39 % of OSD's extras, against about 79 % of ordinary matched rows. The pair test causes about three quarters of the loss, and first appearances most of the rest (QA §6).
+5. **The size is small.** The best row (amp OSD2, no cut, G-LIVE(60) or the whole night so far) gives **58–61 extra a night** on the isolated strong misses (G5), beyond what START-CUT already recovers. That is about 0.06 pp of WSJT-X's decodes, the same size as START-CUT's own G5 gain. G3/G4 and crowded rows are not counted, and could add some.
+6. **Against the §5 line:** the size is just at the line (about 60), and the gain-to-false ratio clears 2.8 : 1 only on the optimistic figure. As specified, this is the **"in between"** case, and it goes to the Captain.
+
+**What each choice leads to:**
+
+| option | what happens | cost |
+|---|---|---|
+| **A. File** | Option #1 is filed with this record: the gate rejects wrong text, but the gain is about 60 a night on G5 and the desk cannot bound the false rate | None |
+| **B. One more desk step** (about 1 h, no build) | Run the desk OSD over the 821 G3/G4 positions as well. That (a) counts the extra over **all** strong misses, not only the isolated ones, and (b) adds real-signal positions to F-CAND, so the pessimistic bound tightens from about 260 to about 120 a night if no wrong text passes. Also test the weaker rule "every call seen, no pair" on the same words, because it would win back much of the 61 % loss | QA time |
+| **C. Build** | A **correct** OSD in lean's native code (not the vendored one, #361) with the G-LIVE(60) gate, config key **default OFF**, unit tests, and one replay of `20261205_2153` with CALL-CHECK on its no-trace rows. He sets the default, as for T1-ROUND0 and START-CUT | The largest build of any open option: new native code, a Developer session, and CPU not yet measured in C |
+
+**My recommendation: B, then decide between A and C on its numbers.**
+- C is a real build for a gain that may be only about 60 a night. B costs an hour and shows whether the gain over all strong misses is meaningfully larger.
+- **The reading for B:** if the extra over G3+G4+G5 at G-LIVE (either pair rule) reaches **about 100 a night or more**, and no wrong text passes on the 1,545 positions, I recommend C. Otherwise A.
+  - The 100 is about the size of the 25-point BP b2 arm (72–74 G5) plus a margin. Below it, the build costs more than START-CUT's while bringing less.
+- A is a reasonable choice too, if he would rather not spend more on this route.
+
+**Ledger** (scored at ruling time):
+- OC1 MISS (38.9 %).
+- OC2 MISS: per word, 0.02 % in amp no cut, but 0.6 % in dB no cut, so it fails "every arm".
+- OC3 MISS (1.1 %, and none of it wrong text).
+- OC4 HIT.
+- OC5 MISS.
+
+**Dossier** (standing rule): §11 #1 and §8 updated in this branch.
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
