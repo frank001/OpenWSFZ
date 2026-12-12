@@ -333,8 +333,8 @@ internal sealed class DecodePump
 
     /// <summary>
     /// OSD-RESCUE (FR-173): the batch as the automatic QSO services, the spot uploader and the external reporting feed get it: without the ordered-statistics rows, so
-    /// that none can start a transmission or leave the station. The panel and ALL.TXT keep them. An emptied batch is still written (batch 1 is a cycle to the QSO
-    /// services). Returns <paramref name="batch"/> itself when there is nothing to drop.
+    /// that none can start a transmission or leave the station. The panel and ALL.TXT keep them. The decoder publishes them in their own trailing batch (which
+    /// never reaches these channels); this filter also holds if a batch is ever mixed. Returns <paramref name="batch"/> itself when there is nothing to drop.
     /// </summary>
     private static DecodeBatch WithoutOsd(DecodeBatch batch)
         => batch.Results.Any(r => r.OsdRescued) ? batch with { Results = batch.Results.Where(r => !r.OsdRescued).ToList() } : batch;
@@ -360,6 +360,10 @@ internal sealed class DecodePump
         await _d.AppendAllTxt(cycleStart, dialFreq, newResults);
 
         AdmitAndBroadcastFilterState(newVisible);
+
+        // OSD-RESCUE (FR-175): a batch of nothing but ordered-statistics rows exists only because of the setting, so no QSO service or feed hears of it at all,
+        // not even as an empty batch. (A batch emptied by noise suppression is still written, as ever.)
+        if (results.Count > 0 && results.All(r => r.OsdRescued)) return;
 
         var batch = new DecodeBatch(new DateTimeOffset(cycleStart, TimeSpan.Zero), visibleResults, batchNumber, KnownDial(dialFreq));
         var reported = WithoutOsd(ReferenceEquals(newVisible, visibleResults) ? batch : batch with { Results = newVisible });

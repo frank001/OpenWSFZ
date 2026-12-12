@@ -159,25 +159,59 @@ public sealed class OsdRescueDecoderTests
         all.Should().ContainSingle().Which.OsdRescued.Should().BeFalse();
     }
 
-    [Fact(DisplayName = "FR-172: a later non-OSD row of a published OSD word is not shown twice, but is heard")]
-    public async Task PublishedOsdWord_LaterRealRowIsHeard()
+    [Fact(DisplayName = "FR-175: an OSD text that another tier publishes later in the cycle is published once, by that tier, and is heard")]
+    public async Task LaterRealRow_ReplacesTheOsdRow()
     {
-        var (d, fake, _) = Build();
-        var all = new List<DecodeResult>();
-        Task Publish(int n, IReadOnlyList<DecodeResult> b) { all.AddRange(b); return Task.CompletedTask; }
+        var (d, fake, log) = Build();
+        var batches = new List<(int Number, IReadOnlyList<DecodeResult> Rows)>();
+        Task Publish(int n, IReadOnlyList<DecodeResult> b) { batches.Add((n, b)); return Task.CompletedTask; }
         fake.Cycles.Enqueue([Ordinary("CQ Q1ABC JO22")]);
         await d.DecodeStagedAsync(Pcm(), T0, null, Publish);
+        batches.Clear();
         fake.Cycles.Enqueue([Osd("CQ Q1ABC JO22"), Ordinary("CQ Q1ABC JO22", round: 1)]);
-        all.Clear();
         await d.DecodeStagedAsync(Pcm(), T0.AddMinutes(45), null, Publish);
 
-        all.Should().ContainSingle().Which.OsdRescued.Should().BeTrue();
+        batches.Select(b => b.Number).Should().Equal(1, 2);
+        batches[0].Rows.Should().BeEmpty("the OSD row is not in batch 1");
+        batches[1].Rows.Should().ContainSingle().Which.OsdRescued.Should().BeFalse();
+        log.LastLean.Should().Contain(" published=0 osd_gated_out=0 ");
 
-        // Heard at T0 + 45 min by the later real row, so still fresh 61 minutes after the first hearing.
-        all.Clear();
+        // Heard at T0 + 45 min by the real row, so still fresh 61 minutes after the first hearing.
+        batches.Clear();
         fake.Cycles.Enqueue([Osd("CQ Q1ABC JO22")]);
         await d.DecodeStagedAsync(Pcm(), T0.AddMinutes(61), null, Publish);
-        all.Should().ContainSingle();
+        batches.Select(b => b.Number).Should().Equal(1, 5);
+        batches[1].Rows.Should().ContainSingle().Which.OsdRescued.Should().BeTrue();
+    }
+
+    [Fact(DisplayName = "FR-175: with the setting on, batches 1 and 2 are those of the setting off; the OSD rows follow in a last batch of their own")]
+    public async Task OrdinaryBatches_AreUnchanged_OsdRowsComeLast()
+    {
+        async Task<List<(int Number, string Rows)>> Run(bool osd)
+        {
+            var (d, fake, _) = Build(osd);
+            var batches = new List<(int, string)>();
+            Task Publish(int n, IReadOnlyList<DecodeResult> b)
+            {
+                batches.Add((n, string.Join(";", b.Select(r => $"{r.Message}|{r.FreqHz}|{r.OsdRescued}"))));
+                return Task.CompletedTask;
+            }
+            fake.Cycles.Enqueue([Ordinary("CQ Q1ABC JO22"), Ordinary("CQ Q2DEF JO33")]);
+            await d.DecodeStagedAsync(Pcm(), T0, null, Publish);
+            // Native adds OSD rows inside round 0 only with the flag; the ordinary rows are the same. Q1ABC is also heard in THIS cycle, before the gate.
+            (string, byte, byte)[] ordinary = [Ordinary("CQ Q3GHI JO44"), Ordinary("Q1ABC Q3GHI -07"), Ordinary("Q2DEF Q3GHI -09", round: 1)];
+            fake.Cycles.Enqueue(osd ? [.. ordinary, Osd("CQ Q1ABC JO22"), Osd("CQ Q2DEF JO33")] : ordinary);   // after them: the fake numbers frequencies by position
+            await d.DecodeStagedAsync(Pcm(), T0.AddSeconds(15), null, Publish);
+            return batches;
+        }
+
+        var off = await Run(osd: false);
+        var on = await Run(osd: true);
+
+        on.Take(off.Count).Should().Equal(off);
+        on.Should().HaveCount(off.Count + 1);
+        on[^1].Number.Should().Be(5);
+        on[^1].Rows.Should().Contain("CQ Q1ABC JO22|").And.Contain("CQ Q2DEF JO33|").And.NotContain("|False");
     }
 
     [Fact(DisplayName = "FR-172: of an ordinary and an OSD row with the same text in one batch, the ordinary one is published, wherever it stands")]

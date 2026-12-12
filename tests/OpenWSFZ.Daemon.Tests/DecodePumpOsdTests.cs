@@ -27,12 +27,14 @@ public sealed class DecodePumpOsdTests
         public readonly Dictionary<string, Channel<DecodeBatch>> Feeds =
             new[] { "answerer", "caller", "hound", "external", "psk" }.ToDictionary(n => n, _ => Channel.CreateUnbounded<DecodeBatch>());
 
+        public Func<IReadOnlyList<DecodeResult>, IReadOnlyList<DecodeResult>> Suppress = r => r;
+
         public DecodePump Build(IReadOnlyList<DecodeResult> batch1, IReadOnlyList<DecodeResult> batch2) => new(new DecodePumpDependencies(
             CurrentDialFrequency:     () => Dial,
             FallbackDialFrequency:    () => 0.0,
             DeriveBand:               _ => "20m",
             DecodeStaged:             async (_, _, _, publish, _) => { await publish(1, batch1); if (batch2.Count > 0) await publish(2, batch2); },
-            ApplyNoiseSuppression:    r => r,
+            ApplyNoiseSuppression:    r => Suppress(r),
             PublishToPanel:           r => { Panel.AddRange(r); return Task.CompletedTask; },
             AppendAllTxt:             (_, _, r) => { AllTxt.AddRange(r); return Task.CompletedTask; },
             EnqueueArchive:           (_, _, _, _, _) => { },
@@ -61,37 +63,43 @@ public sealed class DecodePumpOsdTests
         await Task.CompletedTask;
     }
 
-    private static void AssertNoOsdRowReachedAFeed(Rig rig, int batches)
-    {
-        foreach (var name in rig.Feeds.Keys)
-        {
-            var got = rig.Drain(name);
-            got.Should().HaveCount(batches, "an emptied batch is still written ({0}): batch 1 is a cycle to the QSO services", name);
-            got.SelectMany(b => b.Results).Should().NotContain(r => r.OsdRescued, "{0} must never get a rescue row", name);
-        }
-    }
-
-    [Fact(DisplayName = "FR-173: batches 1 and 2: the panel and ALL.TXT keep the OSD rows, no QSO service, spot uploader or external feed gets one")]
-    public async Task StagedBatches_KeepOsdRowsAtHome()
-    {
-        var rig = new Rig();
-        await rig.Build([Plain, Rescued], [Rescued]).RunAsync(OneWindow(), CancellationToken.None);
-
-        rig.Panel.Should().Equal(Plain, Rescued, Rescued);
-        rig.AllTxt.Should().Equal(Plain, Rescued, Rescued);
-        AssertNoOsdRowReachedAFeed(rig, batches: 2);
-    }
-
-    [Fact(DisplayName = "FR-173: a batch with only OSD rows reaches the QSO services empty, on the first and on a later batch")]
-    public async Task OnlyOsdRows()
+    [Fact(DisplayName = "FR-175: the trailing batch of only OSD rows reaches the panel and ALL.TXT, and no QSO service or feed gets any batch for it")]
+    public async Task OsdOnlyBatch_ReachesNoFeed()
     {
         var rig = new Rig();
         var pump = rig.Build([], []);
+        await pump.PublishFirstAsync([Plain], new float[180_000], Cycle, Cycle, Dial);
+        foreach (var name in rig.Feeds.Keys) rig.Drain(name).Should().HaveCount(1);
 
-        await pump.PublishFirstAsync([Rescued], new float[180_000], Cycle, Cycle, Dial);
-        AssertNoOsdRowReachedAFeed(rig, batches: 1);
+        await pump.PublishSecondAsync([Rescued], Cycle, Dial, batchNumber: 5);
 
-        await pump.PublishSecondAsync([Rescued, Plain], Cycle, Dial);
-        AssertNoOsdRowReachedAFeed(rig, batches: 1);
+        rig.Panel.Should().Equal(Plain, Rescued);
+        rig.AllTxt.Should().Equal(Plain, Rescued);
+        foreach (var name in rig.Feeds.Keys) rig.Drain(name).Should().BeEmpty("{0} must receive exactly what it receives with the setting off", name);
+    }
+
+    [Fact(DisplayName = "FR-175: an ordinary batch that noise suppression empties is still written, as with the setting off")]
+    public async Task SuppressedOrdinaryBatch_IsStillWritten()
+    {
+        var rig = new Rig { Suppress = _ => [] };
+        await rig.Build([], []).PublishSecondAsync([Plain], Cycle, Dial);
+
+        foreach (var name in rig.Feeds.Keys) rig.Drain(name).Should().ContainSingle();
+    }
+
+    [Fact(DisplayName = "FR-173: a mixed batch keeps its OSD rows from every service and feed; the panel and ALL.TXT get them")]
+    public async Task MixedBatch_IsFiltered()
+    {
+        var rig = new Rig();
+        await rig.Build([Plain, Rescued], [Plain, Rescued]).RunAsync(OneWindow(), CancellationToken.None);
+
+        rig.Panel.Should().Equal(Plain, Rescued, Plain, Rescued);
+        rig.AllTxt.Should().Equal(Plain, Rescued, Plain, Rescued);
+        foreach (var name in rig.Feeds.Keys)
+        {
+            var got = rig.Drain(name);
+            got.Should().HaveCount(2);
+            got.SelectMany(b => b.Results).Should().Equal([Plain, Plain], "{0} must never get a rescue row", name);
+        }
     }
 }
