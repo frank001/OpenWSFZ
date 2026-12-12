@@ -127,6 +127,10 @@ Of WSJT-X's 95,635 decodes, 8,289 (8.67 pp) were WSJT-X-only:
   - The first sync block is absent (about 22 dB down, band noise normal) in 29 % of isolated strong misses, against 6 % of clean controls.
   - WSJT-X decodes them from the same audio, so this is a decoder lever.
   - Next, on the Captain's word: the LATE-START bound (zero the weights of the missing symbols; ceiling, blind rule, false decodes).
+- **LATE-START bound, 2026-12-12** (ruling `qa/rr-study/2026-12-12-1145-architect-ruling-late-start-bound.md`):
+  - A blind "zero the first 4–20 symbols and retry" recovers 54 of 724 isolated strong misses (about 0.06 pp), with no false decode in about 8,400 attempts.
+  - The false-decode rate at live scale is not bounded.
+  - Architect's recommendation: **filed, not built** (below the FG-LOSS and TB-START levers that were not built). A restricted variant (strong-sync candidates only) can be specified on the Captain's word.
 
 **Author:** Architect (AI-assisted), 2026-11-24T17:00Z
 **Requested by the Product Owner, 2026-11-24:** *"I want to rebuild the decoder and decoding phases from scratch using all the knowledge that we have gathered up to now. It needs to be leaner, decoding phases combined where possible. It has now become a CPU-heavy application and it should not be."*
