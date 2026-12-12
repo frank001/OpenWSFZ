@@ -21,6 +21,6 @@ QA's (k) on the Architect spec, checked in the code:
 
 ## Risks
 
-- **False decodes.** The desk figure is from random noise positions, not lean's candidates. The replay's no-trace count is the measurement; default off until the Captain decides.
+- **False decodes.** The desk figure is from random noise positions, not lean's candidates. The replay's no-trace count is the measurement; the Captain decided on 2026-12-12, after the replay and the CALL-CHECK and T-GRID checks: default on.
 - **A retried word can be a real neighbour** already decoded elsewhere; the existing de-duplication covers it (test T4).
 - **T2 can pass for the wrong reason** if tier A decodes the cut signal anyway: the flag-off half must show no decode.

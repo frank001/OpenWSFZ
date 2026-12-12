@@ -31,11 +31,16 @@ The lean decoder SHALL accept a new parameter flag `FTZ_FLAG_START_RETRY` (1024)
 
 ### Requirement: FR-168 The setting decoder.startCutRetry
 
-The configuration SHALL provide `decoder.startCutRetry` (boolean, default **false**): absent means false, a missing decoder section included; an explicit true or false round-trips through the configuration file and the configuration POST (an overlay); a change reaches the decoder before the next cycle. When true, the decoder SHALL set the flag at both round-0 call sites (the full cycle and the partial pass), whatever `decoder.coherentFallbackAudio` and `decoder.effort` are, since tier A runs in every mode. It has no Settings-page control.
+The configuration SHALL provide `decoder.startCutRetry` (boolean, default **true**): absent means true, a missing decoder section included; an explicit true or false round-trips through the configuration file and the configuration POST (an overlay); a change reaches the decoder before the next cycle. When true, the decoder SHALL set the flag at both round-0 call sites (the full cycle and the partial pass), whatever `decoder.coherentFallbackAudio` and `decoder.effort` are, since tier A runs in every mode. It has no Settings-page control.
 
 #### Scenario: Absent key
 
 - **WHEN** the configuration has no such key
+- **THEN** the flag is passed
+
+#### Scenario: Explicitly off
+
+- **WHEN** the configuration sets the key to false
 - **THEN** the flag is not passed
 
 #### Scenario: A change while running
