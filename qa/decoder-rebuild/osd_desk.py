@@ -56,6 +56,7 @@ class Code:
         mag = np.abs(llr)
         order = np.argsort(-mag, kind="stable").tolist()
         rows, syn, piv = self.reduce(order)
+        self.piv = piv                                                           # the most reliable basis of this call (GATE-SEP reads the OSD order from it)
         hard = llr > 0
         c0, s0 = 0, 0
         for i, col in enumerate(piv):
