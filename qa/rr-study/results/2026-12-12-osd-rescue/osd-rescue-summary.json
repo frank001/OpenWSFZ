@@ -1,0 +1,116 @@
+{
+ "OFF": {
+  "cycles": 2910,
+  "rows": 95563,
+  "process_cpu_s_per_cycle": 6.772,
+  "lean_cpu_s_per_cycle": 5.5,
+  "osd_cpu_s_per_cycle": 0.0,
+  "osd_wall_ms_median": 0.0,
+  "osd_wall_ms_p95": 0.0,
+  "osd_wall_ms_max": 0.0,
+  "decode_wall_ms_median": 800.1,
+  "decode_wall_ms_p95": 1021.3,
+  "decode_wall_ms_max": 1159.0,
+  "abandoned_cycles": 0,
+  "rounds_run": 7188,
+  "n_osd_attempts": 0,
+  "n_osd_crc": 0,
+  "n_osd_rows_before_gate": 0,
+  "n_osd_published": 0,
+  "osd_gated_out": 0
+ },
+ "ON": {
+  "cycles": 2910,
+  "rows": 96372,
+  "process_cpu_s_per_cycle": 6.853,
+  "lean_cpu_s_per_cycle": 5.571,
+  "osd_cpu_s_per_cycle": 0.0145,
+  "osd_wall_ms_median": 2.68,
+  "osd_wall_ms_p95": 4.07,
+  "osd_wall_ms_max": 5.38,
+  "decode_wall_ms_median": 818.0,
+  "decode_wall_ms_p95": 1022.6,
+  "decode_wall_ms_max": 1178.9,
+  "abandoned_cycles": 0,
+  "rounds_run": 7188,
+  "n_osd_attempts": 55709,
+  "n_osd_crc": 41327,
+  "n_osd_rows_before_gate": 25788,
+  "n_osd_published": 1583,
+  "osd_gated_out": 24205
+ },
+ "flag_off_against_START-CUT_ON_arm": {
+  "OFF_rows": 95563,
+  "before_rows": 95563,
+  "identical": 95563
+ },
+ "matched": {
+  "OFF": 88113,
+  "ON": 88656,
+  "gained": 575,
+  "lost": 32,
+  "net": 543,
+  "gained_by_WSJT-X_SNR": {
+   "-10..0 dB": 125,
+   "<= -10 dB": 385,
+   "> 0 dB": 65
+  },
+  "lost_by_WSJT-X_SNR": {
+   "<= -10 dB": 25,
+   "-10..0 dB": 5,
+   "> 0 dB": 2
+  }
+ },
+ "osd_rows": {
+  "published": 1583,
+  "matched_by_WSJT-X": 1221,
+  "matched_share_pct": 77.1,
+  "no_trace": 362,
+  "text_in_WSJT-X_but_already_counted": 0,
+  "by_batch": {
+   "1": 1583
+  },
+  "no_trace_by_type": {
+   "two-call": 300,
+   "one-call (CQ)": 62
+  },
+  "no_trace_by_our_SNR": {
+   "<= -10 dB": 312,
+   "-10..0 dB": 43,
+   "> 0 dB": 7
+  }
+ },
+ "no_trace_tests": {
+  "OSD_no_trace": {
+   "pair testable": 300,
+   "pair seen later": 222,
+   "rows": 362,
+   "passes neither": 43,
+   "has a grid": 221,
+   "grid consistent": 218,
+   "passes a test (pair later or grid consistent)": 319,
+   "grid: no other to compare": 2,
+   "grid DIFFERS": 1
+  },
+  "OSD_matched": {
+   "has a grid": 657,
+   "grid consistent": 656,
+   "rows": 1221,
+   "passes a test (pair later or grid consistent)": 1022,
+   "pair testable": 991,
+   "pair seen later": 709,
+   "passes neither": 199,
+   "grid: no other to compare": 1
+  },
+  "yardstick_2000_matched": {
+   "pair testable": 1419,
+   "pair seen later": 1061,
+   "has a grid": 1129,
+   "grid consistent": 1126,
+   "rows": 2000,
+   "passes a test (pair later or grid consistent)": 1697,
+   "passes neither": 303,
+   "grid: no other to compare": 3
+  }
+ }
+}
