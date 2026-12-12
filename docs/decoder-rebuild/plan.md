@@ -114,6 +114,16 @@ Of WSJT-X's 95,635 decodes, 8,289 (8.67 pp) were WSJT-X-only:
 - Angle 4 is **SPECCED** together with BIT-PROFILE: `qa/rr-study/2026-12-12-1031-architect-to-qa-spec-bit-profile-xc-reach.md`.
 - Angle 3 is unchanged.
 
+**Result 2026-12-12** (ruling `qa/rr-study/2026-12-12-1131-architect-ruling-bit-profile-xc-reach.md`):
+- **BIT-PROFILE (#347, stays open):** in isolated strong misses, the damage is time-limited in 45 % of rows, against 5 % by chance. The share rises with SNR, from 42 % to 83 %.
+  - It is not a weak bit metric (35 %), nor good bits failing in BP (3 %).
+  - The cause, fade or broadband burst, is not shown. Desk step F1 would show it, on the Captain's word.
+- **XC-REACH: angle 4 CLOSED.** 927 rows (0.97 pp):
+  - 388 not fed, by design (no chaining 228, hashed 160);
+  - 268 are below the detector's thresholds;
+  - 175 fall outside the window. Of these, the 0.6 s DT centre explains net 23 (≤ 0.02 pp): filed, not built.
+  - No lever is worth building now.
+
 **Author:** Architect (AI-assisted), 2026-11-24T17:00Z
 **Requested by the Product Owner, 2026-11-24:** *"I want to rebuild the decoder and decoding phases from scratch using all the knowledge that we have gathered up to now. It needs to be leaner, decoding phases combined where possible. It has now become a CPU-heavy application and it should not be."*
 
