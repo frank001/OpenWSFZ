@@ -48,6 +48,22 @@ He is right on the second point.
 - **If it looks like K-FALSE,** the drop stands on evidence that does not depend on WSJT-X.
 - U-XC and U-REST are read the same way, for the record.
 
+### 1a. Amendment, 2026-12-12 15:40Z (`date -u` 15:40:06Z), from the Captain's question
+
+**The Captain asked:** *"why 'within 5 minutes' and 'within 100 Hz'? If the station is heard anywhere at any freq and/or offset it must be real, yes?"*
+
+**Mostly yes.** A false decode from random bits carries a random 28-bit callsign. The chance that it hits one of the few thousand calls heard that night is negligible, so the windows only add noise. **Dropped.** The real weak points are two others, now handled:
+
+1. **A false decode can be half real.** A CRC-valid wrong word found near a real signal keeps the bits that were received well. So one callsign can be right while the rest (the other call, the report) is garbage. Therefore:
+   - **T-SEEN** (at any time, any frequency): **every** callsign field of the message must appear in another decode that night, by us or WSJT-X.
+   - **T-PAIR** (new): for a two-call message, both calls appear **together** in another decode that night (a real QSO is heard more than once).
+   - Report T-SHAPE, T-SEEN and T-PAIR, and use T-SEEN + T-PAIR for the estimate where the message has two calls.
+2. **U-XC cannot be judged by T-SEEN or T-PAIR at all.** A cross-cycle row is by construction an exact copy of a text decoded 30–90 s earlier, so a phantom repeat passes every "seen" test.
+   - **Report U-XC's pass rates for the record, marked "not discriminating by construction"**, and give no real-share estimate for it.
+   - Its false side is what Part 2 (shadow) measures. The "true repeat of a false seed" case falls back on the seed's own row: CALL-CHECK on U-REST covers the seeds.
+
+**One more limit to state:** K-FALSE is made of random words from noise positions, so it is **not** half real. It understates how often a real-candidate false decode passes T-SEEN. Report the estimate with that caution, and give the plain rates.
+
 ## 2. SHADOW replay (one replay, about 30 min)
 
 - The whole night `20261205_2153` on our capture, in order, with **today's decoder** (`main` `86dd31af`: T1-ROUND0 ON by default; no START-CUT) and the night's settings, with **`crossCyclePriorShadow` ON** (`Ft8Decoder.cs:269-276`; shadow detections are counted and logged, never published).
