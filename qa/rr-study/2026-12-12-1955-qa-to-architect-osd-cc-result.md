@@ -126,3 +126,63 @@ As specified this is your "in between": only the optimistic figure clears the li
 
 - **More real-signal positions:** run the desk OSD over G3 and G4 too (the spec forbade it here). It would also count the extra over all strong TRIED-FAILED rows.
 - **A weaker pair rule** (every call seen, no pair) would recover much of the loss. It was not run; its false figure is unknown, and it is where a half-real word would get in.
+
+---
+
+## Addendum: step B (spec §8), 2026-12-12 20:00Z
+
+**Code:** `qa/decoder-rebuild/osd_cc_b.py`, commit `5749a37f` (with its HK-039 record). **Numbers:** `qa/rr-study/results/2026-12-12-osd-cc/osd-cc-b-summary.json`.
+The desk OSD was run over the 821 G3/G4 positions with GATE-SEP's own collection function, probe position only; G5 words are those already on file. No `nhard` limit, no soft cut.
+
+**Control passed** before any gate: on G3+G4 the words give STRONG-RESCUE's counts exactly (amp 72 true / 584 false; dB 55 / 27).
+
+### A1. All 1,545 positions, truth by text (bit truth beside), per night
+
+"Extra" = true OSD words BP b2 did not find at the same position. "Wrong" = wrong-text F-CAND words that pass.
+
+| arm | gate | extra true (share kept) | wrong text passed | false, pessimistic | false, optimistic | wrong on bit truth (pessimistic) |
+|---|---|---:|---:|---:|---:|---:|
+| amp OSD2 | no gate | 208 (100 %) | 445 | 18,005 | 17,659 | 447 (18,085) |
+| | G-NIGHT (not buildable) | 189 (91 %) | 0 | 0 | 3.1 | 2 (81) |
+| | G-LIVE(60), with pair | 86 (41 %) | 0 | 0 | 3.1 | 2 (81) |
+| | G-LIVE(night), with pair | 88 (42 %) | 0 | 0 | 3.1 | 2 (81) |
+| | **G-LIVE-NOPAIR(60)** | **177 (85 %)** | **0** | **0** | **3.1** | 2 (81) |
+| | G-LIVE-NOPAIR(night) | 187 (90 %) | 0 | 0 | 3.1 | 2 (81) |
+| dB OSD1 | no gate | 147 (100 %) | 19 | 769 | 506 | 20 (809) |
+| | G-NIGHT (not buildable) | 135 (92 %) | 0 | 0 | 3.1 | 1 (41) |
+| | G-LIVE(60), with pair | 53 (36 %) | 0 | 0 | 3.1 | 1 (41) |
+| | G-LIVE(night), with pair | 54 (37 %) | 0 | 0 | 3.1 | 1 (41) |
+| | **G-LIVE-NOPAIR(60)** | **122 (83 %)** | **0** | **0** | **3.1** | 1 (41) |
+| | G-LIVE-NOPAIR(night) | 128 (87 %) | 0 | 0 | 3.1 | 1 (41) |
+
+A pessimistic 0 means 0 events in 1,545 positions: **its upper figure is about 121 a night.**
+The bit-truth rows that "pass" are CQ words whose text equals WSJT-X's (§5); extra on bit truth is 2 lower for amp and 1 lower for dB.
+Split by type: under text truth every wrong-text count is 0, two-call, CQ and other alike. F-NW with no pair test: 1 noise word per arm, the same number as with it.
+
+### A2. G3+G4 alone (821 positions), text truth
+
+| arm | BP-missed true OSD words | G-NIGHT | G-LIVE(60) | G-LIVE(night) | NOPAIR(60) | NOPAIR(night) | wrong passed, any gate |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| amp OSD2 | 57 (of 260 false words ungated) | 50 | 26 | 27 | 48 | 48 | 0 |
+| dB OSD1 | 36 (of 12) | 31 | 13 | 13 | 30 | 31 | 0 |
+
+### A3. Against your §8.5 line
+
+- **With the pair test:** no arm reaches 100 extra a night (86 amp, 53 dB).
+- **Without it:** both arms pass 100 (amp 177 at 60 min, dB 122), with 0 wrong text on 1,545 real-signal positions, so the pessimistic point figure is within extra ÷ 2.8 (63 and 44). **By your line as written this reads C.**
+- **What the zero cannot show:** its upper figure (121) is above extra ÷ 2.8. The sample cannot prove the ratio; the one replay of a build would test it.
+
+### A4. Predictions
+
+| # | prediction | result |
+|---|---|---|
+| OC6 | some arm keeps ≥ 100 extra at G-LIVE(60) with pair | **MISS** (86 at most) |
+| OC7 | NOPAIR(60) passes ≥ 1 wrong-text word, amp | **MISS** (0; 2 on bit truth, both correct text) |
+| OC8 | NOPAIR(60) keeps ≥ 60 % of extras, amp | **HIT** (85 %) |
+| OC9 | the §8.5 reading lands on C | by the figures as written, yes; yours to score |
+
+### A5. Limits added
+
+- The size: that night WSJT-X logged 95,635 decodes, so 177 extra is about **0.19 pp**.
+- **CPU is not measured.** An OSD of this kind on every failed strong candidate has a cost a build must measure.
+- The noise-position false figure was more than 10 times too low for START-CUT; treat "3.1" the same way.
