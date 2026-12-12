@@ -276,12 +276,24 @@ def main():
                        "per_night": {"extra_true": len(kept_x), "false_optimistic": round(nw_passed / len(nw) * RETRIES_A_NIGHT, 1),
                                      "false_optimistic_upper_if_zero": round(3 / len(nw) * RETRIES_A_NIGHT, 1) if not nw_passed else None,
                                      "false_pessimistic": round(len(passed) / len(g5) * RETRIES_A_NIGHT, 1)},
-                       "by_type": split, "F-CAND_passing_field_differs": dict(collections.Counter(differs(text[got[k][2]], wsx[g5[k]["i"]]["message"]) for k in passed))}
+                       "by_type": split, "F-CAND_passing_field_differs": dict(collections.Counter(differs(text[got[k][2]], wsx[g5[k]["i"]]["message"]) for k in passed)),
+                       # ADDED AFTER the first results (post hoc, not in the spec): "false" is decided on the 77 payload bits, but the same text can be packed more than one way
+                       "F-CAND_passing_with_the_same_text_as_WSJT-X": sum(AC.normalize_hash_tokens(text[got[k][2]]) == AC.normalize_hash_tokens(wsx[g5[k]["i"]]["message"]) for k in passed),
+                       "F-CAND_passing_same_text_and_call_fields": dict(collections.Counter(kind_of(text[got[k][2]]) for k in passed
+                                                                                          if text[got[k][2]] == wsx[g5[k]["i"]]["message"]))}
                 res["gates"][gate] = row
             live60 = [publish(r, metric, cut, "G-LIVE(60)") for r in g5]
             res["R-OSD-X_failing_G-LIVE(60)_because"] = dict(collections.Counter(
                 gates.why_not_live60(text[base[k][2]], g5[k]["stamp"]) for k in r_osd_x if live60[k][1] != 1))
             out["arms"][arm] = res
+
+    # post hoc: of ALL ungated F-CAND positions, how many carry WSJT-X's own text
+    for metric, _order in G.ARMS:
+        for cut_name, cut in (("no cut", 1.0), ("keep 50%", CUTS[metric])):
+            arm = "%s OSD%d %s" % (metric, dict(G.ARMS)[metric], cut_name)
+            base = [publish(r, metric, cut, "none") for r in g5]
+            out["arms"][arm]["F-CAND_same_text_as_WSJT-X"] = sum(p[0] == "OSD" and p[1] == 3 and AC.normalize_hash_tokens(text[p[2]]) == AC.normalize_hash_tokens(wsx[g5[k]["i"]]["message"])
+                                                                 for k, p in enumerate(base))
 
     out["K-REAL_reference_pass_pct"] = {gate: pct(sum(gates.passes(gate, r["message"], r["ts"]) for r in kreal), len(kreal)) for gate in GATES}
     json.dump(out, open(os.path.join(OUT, "osd-cc-summary.json"), "w"), indent=1)
