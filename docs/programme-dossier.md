@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Compiled | 2026-08-27 21:00Z — refreshed 2026-09-21 (§3a) — refreshed 2026-10-08 (new §3b; §1, §6, §7, §8, §9 touched) — **OSD fix landed 2026-10-09** (§1 point 7, §3b, §6, §7, §8, §9 touched; the other gaps listed in the QA to-do remain) |
+| Compiled | 2026-08-27 21:00Z — refreshed 2026-09-21 (§3a) — refreshed 2026-10-08 (new §3b; §1, §6, §7, §8, §9 touched) — **OSD fix landed 2026-10-09** (§1 point 7, §3b, §6, §7, §8, §9 touched; the other gaps listed in the QA to-do remain) — **2026-12-12 17:27Z: decoder options re-ranked (§1 point 8, §11 Tier 1 only). Every other section is still as of 2026-10-09 and predates the lean decoder** |
 | Native shim | `20260046` at compile; **`main` is now `20260060`** (the OSD sign fix, §3b; merged 2026-10-09, PR #221, and deployed on the station that day) |
 | Last full S1–S8 sweep in this document | `22b749c` (2026-08-27) — overall **PASS**; §3, §5 and §12 are **as of that sweep and were not re-measured** |
 | Open GitHub issues | 6 at compile → 8 at the first refresh → 16 at the 2026-10-08 one → **19** on 2026-10-09 (§7; #215 closed, #217 to #220 added) |
@@ -45,6 +45,14 @@ If you read nothing else, read this.
    correct OSD** that predates the fix. **The fix was merged 2026-10-09 (PR #221, shim `20260060`) with `osdNhardMax` 24, a small
    measured gain on replay (§3b), and is deployed on the station: a new data era starts at 2026-10-09 14:01:15Z.** The
    decode-improvement programme is the Captain's priority.
+
+8. **Since 2026-10-09 (not bridged section by section; read `docs/decoder-rebuild/plan.md` §0 and the git log):** the
+   decoder was rebuilt. The **lean** decoder became the default on 2026-11-26 (v1.1), and the classic decoder was
+   **removed** on 2026-11-29 (PR #316, v1.3). The Product Owner ruled on 2026-11-27 that lean is a new decoder, so
+   classic-era closures in §8 and §9 are a prior for it, not a ban. **WSJT-X is not an oracle** (Product Owner,
+   2026-12-12): a decode WSJT-X did not list is not therefore false; CALL-CHECK (every callsign seen again, plus the
+   pair) judges it. **The decode options still open on lean are ranked in §11 Tier 1.** §3–§10 and §12 describe the
+   classic decoder and its era. Treat them as history until someone refreshes them.
 
 > **Before proposing any work, read §8 (closed routes) and §9 (prohibitions).**
 > This programme has repeatedly re-derived conclusions that were already on disk, and has
@@ -397,12 +405,31 @@ Owed by the Product Owner. Work is blocked or ambiguous until each is answered.
 
 ## 11. Potential improvements
 
-### Tier 1 — moves the product
+### Tier 1 — moves the product (lean decoder; re-ranked by the Architect 2026-12-12 17:27Z, `main` `ebbddf02`)
 
-| Improvement | Prize | Cost / risk |
-|---|---|---|
-| **Close the near-neighbour exclusion zone** | Up to +12.1 pp S7, +8.3 pp S8 (as of 2026-08-27) — would pass the reference decoder on S8 | Mechanism unresolved; most remedies prohibited. *Updated 2026-09-21:* the one bounded arm was run and its candidate rejected on real audio; **the line is parked by the Product Owner** (§3a) |
-| **Coherent multi-symbol extraction** (the known architectural limb) | Bounded: `C-GAP-D` (2026-08-22) found extraction quality is not the route for the main gap (#3), so it may not be described as a treatment for it. Only a sensitivity case remains, and that is the Product Owner's call | **Built but not shippable** — no production call site, its own gate has not cleared, and the coherent extractor still failed its precondition in `THRESH-A` (2026-09-13) |
+The Architect's ranking, by likely gain against cost. **Nothing here has started, and each item needs the Product Owner's
+go.** The step shown is the first one. Each first step is desk work on data already on disk: no build, and no replay.
+The figures come from the reports named, and keep their limits. None is a promised gain.
+
+| # | Option | Why it ranks here | Size known? | First step |
+|---|---|---|---|---|
+| 1 | **OSD with a CALL-CHECK gate** (#362): publish an OSD word only if every callsign in it was heard recently and the pair was seen | It is the only route that could make OSD usable. On the strong misses OSD finds up to 2.8× more, but on its own it gives about 347 false decodes a night (GATE-SEP ruling, `qa/rr-study/2026-12-12-1306-architect-ruling-gate-sep.md`). CALL-CHECK passed 0.01 % of known-false words and 97.0 % of known-real ones (`qa/rr-study/2026-12-12-1535-architect-to-qa-spec-call-check-and-shadow.md` §2a). **Limits:** the known-false words came from noise positions, and for START-CUT that kind of estimate was more than 10× too low. The gate also cannot pass a station on its first appearance | No | About 1 h: run CALL-CHECK over the kept STRONG-RESCUE and GATE-SEP words |
+| 2 | **Extra bit metrics from WSJT-X 3.0.2:** a power metric (squared amplitudes), and a per-bit best of the 1-, 2- and 3-symbol metrics. Each would be one more BP attempt on a failed candidate | Two independent pointers: WSJT-X adopted these in 3.0, and STRONG-RESCUE found amplitude beating dB under BP (6 against 0, SR3). One BP attempt costs about 186 µs. To be re-derived from the method only, because WSJT-X is GPL (`qa/rr-study/2026-12-12-1627-architect-wsjtx-270-vs-302-ft8-decoder-review.md` §2 #3–#4) | No | A bound in the LATE-START style: CRC passes on failed candidates, plus a noise leg |
+| 3 | **Re-read FG-LOSS and TB-START's second phase** (#362 b) | Both were turned down partly on false counts judged by "no trace in WSJT-X". If CALL-CHECK finds those rows real, the price changes. The ceiling is small and is already known: about 0.12 pp for about +11 % CPU, and +0.197 pp for +5.8 % CPU (`docs/decoder-rebuild/plan.md` §0.4) | Yes, small | CALL-CHECK on the rows on disk |
+| 4 | **Candidate cap**: lean caps the first pass at 140 candidates (`ftz_decoder.c:62`; hard limit 256, `ftz_decoder.h:245`). WSJT-X uses 600 (1,000 in 3.0) | The two candidate searches differ, so the numbers cannot be compared directly. **Whether lean ever reaches 140 in a crowded cycle has not been checked.** If it never does, the item closes | No | Count capped cycles in replay logs |
+| 5 | **Wider DT search** (3.0.2's lag limit 10 → 13) | Fits BIT-PROFILE's 107 edge-of-square best points. The related DT-centre change was worth ≤ 0.02 pp (filed), so this is probably small | Probably small | Fold into #4's check |
+| 6 | **3.0.2's false-decode filter**: reject a standard message that fails to unpack, contains `/R` or starts with `TU; ` | Fewer false decodes, not more decodes. Lean's `IsPlausibleMessage` may already cover it (not checked) | No | 15 min code read |
+| 7 | **Contest message types** (#225: 0.2, 0.3/0.4, 0.6, 5) | No effect on a normal night. Needs a recording from a contest weekend | No | Wait for a contest weekend |
+| 8 | **CPU** (#348, parked, not requested) | Not a decode gain. A cheaper decoder would leave room to pay for #2–#4. Lean's figures predate FIT-COST and #328 | — | Re-measure on current `main` |
+
+**Shipped on lean:** PAYLOAD-FIT, XC-ROUND, FINE-GRID, T1-ROUND0, START-CUT (default ON since v1.18; #347 closed 2026-12-12).
+**Closed on lean; reopen only on new evidence:** K2 (Product Owner, 2026-11-29: "not by removing the WSJT-X-listed
+neighbours with tier B LLRs"), KNOWN-ERASURE, FIT-DEPTH, XC-REACH, the DT centre 0.6 → 0.7 s (filed), OSD without a
+discriminator (GATE-SEP), and the TB-START lottery (no estimator fix).
+
+*Superseded rows (classic era):* the "near-neighbour exclusion zone" and "coherent multi-symbol extraction" rows of the
+2026-10-09 version. They are in git history (`5fb9dc1b`). Coherent extraction later shipped as COH-FALLBACK (#253/#264),
+and the classic decoder they describe was removed.
 
 ### Tier 2 — product quality, independent of decode yield
 
