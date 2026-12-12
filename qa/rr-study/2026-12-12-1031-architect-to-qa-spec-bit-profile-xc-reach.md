@@ -157,6 +157,23 @@ Report counts by class, split by WSJT-X SNR bin and by the time gap (30 or 60 s)
   - So §2.3's "previous cycle" feed was wrong. The one replay is instead **the whole night in order** with `ICrossCyclePriorProbe` attached (managed, no `src/` change), about 40 min, checked row-identical against R-OWS.
   - §2.1's population adds **90 s** as its own column, beside 30 and 60 s.
 
+## 3b. Ruling on V0's stop, 2026-12-12 10:43Z (`date -u`, Architect)
+
+**V0 fired** (260/463 = 56 %) and the stop was honoured.
+- **Cause (QA):** lean runs its waterfall at time_osr 4 / freq_osr 4: a 1.5625 Hz / 0.04 s lattice (`Ft8Decoder.cs:245, :248` on `main` `86dd31af`). `ft8_extract_llrs_at` is fixed at 2×2, so it is not lean's metric.
+- This also corrects k2's lattice figures. Audio scaling was tested and ruled out.
+
+**Ruled:**
+1. **Instrument ADOPTED** for E, V0 and the magnitude rescue counts:
+   - the shipped DLL's test export `ftz_test_waterfall(4, 4, 3840)` (`native/ftz_decoder/ftz_decoder.h:307`; no native change) on `NormalisePcm(0.20)` audio;
+   - decode.c's `ft8_extract_symbol` ported to the harness;
+   - `ft8_ldpc_decode_llrs` (50 iterations, no OSD).
+   - On CW only (no target row read) it gives **V0 = 460/463 = 99.35 %**, with median E at the probe point = 0 and P95 = 18. That is the fidelity V0 asks for, so the port is validated by V0 itself.
+   - Rerun CW, NW and TW from scratch on it.
+2. **Best of 25 points on lean's lattice** (±2 steps = ±3.125 Hz / ±0.08 s), the literal wording. The best-of-N selection lowers E alike in every group (CW, NW, TW), so the classes and readings stay comparable. NW's P5 is the NOSIGNAL line and is measured with the same N.
+3. **E_coh:** `ft8_coherent_llr_at` cannot take lean's positions (it snaps to 2×2). Report it as its own best of 25 on that lattice, **descriptive only, with that limit stated**. It is not used in any class. **Ledger BP6 is VOID** (the instrument cannot measure it as specified).
+4. **Disclosure accepted:** the stopped run's TW E figures came from the wrong instrument, were never classed and are not used.
+
 ## 4. Predictions (blind; ledger section "BIT-PROFILE / XC-REACH")
 
 | # | prediction | P | class |
