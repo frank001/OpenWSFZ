@@ -32,6 +32,23 @@ Aggregates only. One night, one band. No bar; the Captain decides.
 - The floor tells us, from data on file, whether a version exists that meets his own T1-ROUND0 standard.
 - **As it stands (1.4 : 1), I do not recommend switching it ON.**
 
+## 2a. Desk count requested, 2026-12-12 15:15Z (`date -u` 15:15:48Z)
+
+**The Captain asked:** could our AP be behind the unverified rows, and would WSJT-X with AP on confirm some of them? He said *"yes, have QA do the 15-minute count"*, and noted that **nothing could be addressed to his station: it did not transmit during the run.**
+
+**So WSJT-X's AP could only ever confirm CQ messages.** "Addressed to us" is dropped.
+
+From the replay rows already on file (no new run), as counts:
+1. **OFF arm:** the ours-only no-trace rows split by the tier that published them (tier A, tier B, CQ-AP, QSO-AP, cross-cycle). This shows our AP's share of lean's ordinary unverified rows. Plus the same split of the matched rows, for scale.
+2. **ON arm's +162 no-trace:** how many are **CQ messages**. That is the most a WSJT-X-with-AP check could confirm.
+3. **FLOOR (§2):** gains against no-trace on **one scale (our SNR)**, for start-retry publishes at our SNR ≥ −15, −12 and −10 dB. State the uncounted tier-B effect.
+
+**What follows:**
+- If CQ-AP is a large share of (1): one replay with CQ-AP off (the Captain's go).
+- If (2) is large: the WSJT-X-with-AP offline check, labelled as a yes/no trace check, not as a reference.
+- If a floor in (3) reaches about 2.8 : 1 while keeping most of the +116 strong gains: a one-constant follow-up.
+- Otherwise: OFF-MERGE or DROP.
+
 ## 3. Ledger (scored at ruling time)
 
 | # | outcome |
