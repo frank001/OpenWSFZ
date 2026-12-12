@@ -7,6 +7,10 @@ Where do the bits of a found-but-failed strong signal go wrong? For the TRIED-FA
 diagnostic magnitude (ft8_extract_llrs_at) and coherent (ft8_coherent_llr_at) LLRs against the encoded WSJT-X codeword, with a decodable control (CW), a noise null (NW) and a
 matched-E uniform null for each row's burst measure.
 
+Instrument (section 3b, after the V0 stop): E, V0 and the magnitude rescue use lean's OWN spectrogram (ftz_test_waterfall at time_osr 4, freq_osr 4, 2-symbol window, on Ft8Decoder.NormalisePcm
+audio) with decode.c's ft8_extract_symbol ported here, because ft8_extract_llrs_at is fixed at the 2x2 grid and lean decodes on 4x4. The 25 points are on LEAN's lattice. E_coh stays on the
+2x2 lattice ft8_coherent_llr_at snaps to (its own best of 25; descriptive only, in no class).
+
 HK-037 / NFR-021: message text is read inside load_population() only; codewords (which ARE message content) and LLR vectors are never written. Everything written is numbers.
 No exception text is printed from code that holds a message (see encode_text).
 """
@@ -42,7 +46,11 @@ BNULL_DRAWS = 2000
 BURST_WINDOW, DATA_SYMS, N_BITS = 15, 58, 174
 EDGE_SYMS = 10
 MIN_E_PROFILE = 10
-STEP_HZ, STEP_S = 3.125, 0.08                                                     # the lattice (K_FREQ_OSR 2, K_TIME_OSR 2)
+TIME_OSR, FREQ_OSR, WINDOW_LEN = 4, 4, 3840                                       # Ft8Decoder.LeanTimeOsr / LeanFreqOsr; K_FREQ_OSR x 1920 samples
+SYMBOL_S, F_MIN_HZ, PCM_TARGET_RMS = 0.16, 140.0, 0.20                            # monitor config; Ft8Decoder.PcmNormalisationTargetRms
+STEP_HZ, STEP_S = 6.25 / FREQ_OSR, SYMBOL_S / TIME_OSR                            # lean's lattice: 1.5625 Hz, 0.04 s
+COH_STEP_HZ, COH_STEP_S = 3.125, 0.08                                             # the 2x2 lattice of ft8_coherent_llr_at
+WF_CAP = 40_000_000
 BP_ITERS, OSD_OFF = 50, -1                                                        # lean tier A: K_LDPC_ITERATIONS, no OSD (decode.c ftx_decode_candidate_tier_a)
 NW_F_LO, NW_F_HI = 200.0, 2950.0                                                  # inside the 140-3075 Hz waterfall with room for 8 tones
 GRAY = [0, 1, 3, 2, 5, 6, 4, 7]                                                   # kFT8_Gray_map: tone = GRAY[bits]
@@ -148,8 +156,8 @@ def lib():
         d = ct.CDLL(DLL)
         f32 = ct.POINTER(ct.c_float)
         d.ft8_encode_message.argtypes = [ct.c_char_p, ct.POINTER(ct.c_uint8), ct.c_int]
-        for fn in (d.ft8_extract_llrs_at, d.ft8_coherent_llr_at):
-            fn.argtypes = [f32, ct.c_int, ct.c_float, ct.c_float, f32]
+        d.ft8_coherent_llr_at.argtypes = [f32, ct.c_int, ct.c_float, ct.c_float, f32]
+        d.ftz_test_waterfall.argtypes = [f32, ct.c_int, ct.c_int, ct.c_int, ct.c_int, ct.POINTER(ct.c_uint8), ct.c_int, ct.POINTER(ct.c_int32)]
         d.ft8_ldpc_decode_llrs.argtypes = [f32, ct.c_int, ct.c_int, ct.POINTER(ct.c_uint8), ct.POINTER(ct.c_int), ct.POINTER(ct.c_int), ct.POINTER(ct.c_int)]
         _LIB = d
     return _LIB
@@ -167,6 +175,36 @@ def read_wav(stamp):
         pos += 8 + sz + (sz & 1)
     assert off is not None and n == 360000, "WAV assertion failed"
     return (np.frombuffer(b, dtype="<i2", count=180000, offset=off).astype(np.float32) / np.float32(32768.0)).copy()
+
+
+def waterfall(pcm):
+    """Lean's spectrogram [block, time_sub, freq_sub, bin] of the normalised cycle (decode.c reads it as value * 0.5 - 120 dB)."""
+    rms = float(np.sqrt(np.mean(pcm.astype(np.float64) ** 2)))
+    x = (pcm * np.float32(PCM_TARGET_RMS / rms)).astype(np.float32) if rms > 0 else pcm
+    buf = (ct.c_uint8 * WF_CAP)()
+    dims = (ct.c_int32 * 4)()
+    n = lib().ftz_test_waterfall(x.ctypes.data_as(ct.POINTER(ct.c_float)), 180000, TIME_OSR, FREQ_OSR, WINDOW_LEN, buf, WF_CAP, dims)
+    assert n > 0, "ftz_test_waterfall returned %d" % n
+    blocks, tosr, fosr, bins = dims
+    return np.frombuffer(buf, dtype=np.uint8, count=n).reshape(blocks, tosr, fosr, bins).copy()
+
+
+def extract(wf, f, t):
+    """decode.c ft8_extract_likelihood + ft8_extract_symbol at the lattice point nearest (f, t); None when the 8 tones leave the band."""
+    blocks, tosr, fosr, bins = wf.shape
+    fo, fs = divmod(int(round((f * SYMBOL_S - int(F_MIN_HZ * SYMBOL_S)) * fosr)), fosr)
+    to, ts = divmod(int(round(t / SYMBOL_S * tosr)), tosr)
+    if fo < 0 or fo + 7 >= bins:
+        return None
+    out = np.zeros(N_BITS, dtype=np.float32)
+    for k, sym in enumerate(DATA_POS):
+        blk = to + sym
+        if 0 <= blk < blocks:
+            v = wf[blk, ts, fs, [fo + g for g in GRAY]].astype(np.float32) * 0.5 - 120.0
+            out[3 * k + 0] = v[[4, 5, 6, 7]].max() - v[[0, 1, 2, 3]].max()
+            out[3 * k + 1] = v[[2, 3, 6, 7]].max() - v[[0, 1, 4, 5]].max()
+            out[3 * k + 2] = v[[1, 3, 5, 7]].max() - v[[0, 2, 4, 6]].max()
+    return out
 
 
 def llrs(fn, pcm, f, t):
@@ -218,7 +256,7 @@ def burst_null_p95(e, seed):
     return float(v[int(0.95 * (BNULL_DRAWS - 1))])
 
 
-def measure(pcm, row):
+def measure(pcm, wf, row):
     """All numbers for one row; row = dict(i, group, stamp, f, t, cws). Grid order: the probe point first, so ties keep the centre."""
     d = lib()
     steps = sorted(((df, dt) for df in range(-2, 3) for dt in range(-2, 3)), key=lambda x: (abs(x[0]) + abs(x[1]), x))
@@ -227,14 +265,14 @@ def measure(pcm, row):
     out = {"i": row["i"], "group": row["group"]}
     for df, dt in steps:
         f, t = row["f"] + df * STEP_HZ, row["t"] + dt * STEP_S
-        m = llrs(d.ft8_extract_llrs_at, pcm, f, t)
+        m = extract(wf, f, t)
         if m is not None:
             e = errors(m, cws)
             if (df, dt) == (0, 0):
                 out["E0"] = e[0]
             if best is None or e[0] < best[0]:
                 best = (e[0], e[1], e[2], m, df, dt, f, t)
-        c = llrs(d.ft8_coherent_llr_at, pcm, f, t)
+        c = llrs(d.ft8_coherent_llr_at, pcm, row["f"] + df * COH_STEP_HZ, row["t"] + dt * COH_STEP_S)
         if c is not None:
             ec = errors(c, cws)[0]
             if (df, dt) == (0, 0):
@@ -259,7 +297,7 @@ def measure(pcm, row):
     out["rescue_coh"] = int(ok_c and any(bits_c[:77] == list(c[:77]) for c in row["cws"]))
     out["rescue_coh_crc"] = int(ok_c)
     # V0: the magnitude vector AT the published position (not the best point) returns the message
-    m0 = llrs(d.ft8_extract_llrs_at, pcm, row["f"], row["t"])
+    m0 = extract(wf, row["f"], row["t"])
     ok0, b0 = ldpc(d, m0) if m0 is not None else (False, None)
     out["v0"] = int(ok0 and any(b0[:77] == list(c[:77]) for c in row["cws"]))
     return out
@@ -268,7 +306,8 @@ def measure(pcm, row):
 def work(item):
     stamp, rows = item
     pcm = read_wav(stamp)
-    return [measure(pcm, r) for r in rows]
+    wf = waterfall(pcm)
+    return [measure(pcm, wf, r) for r in rows]
 
 
 # ---------------------------------------------------------------- population (the only code that sees text)
