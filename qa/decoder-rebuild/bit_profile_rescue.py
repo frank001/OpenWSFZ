@@ -114,6 +114,7 @@ def run_arm(d, vecs, depth, truth, heard):
                 zero += 1
                 continue
             nh, ne = nhard_of(x, payload) if path == 1 else (0, 0)
+            assert nh <= NHARD_MAX, "my nhard count disagrees with the DLL's gate"
             key = tuple(payload)
             code = 1 if key in truth else 2 if key in heard else 3
             for k in want:
