@@ -19,7 +19,6 @@ namespace OpenWSFZ.Ft8.Interop;
 /// FINE-GRID: <paramref name="Thin"/> drops a candidate when an already kept, higher-scoring one lies within 6.25 Hz and 0.16 s (before the cap), and <paramref name="TimeOsr"/> /
 /// <paramref name="FreqOsr"/> set the search grid's oversampling (0 = today's 2; only 2 or 4 are valid, anything else is a native error). Lean only, all off by default; the classic decoder never reads them.
 /// T1-ROUND0 (FR-151): <paramref name="PrimaryUngated"/> carries <c>decoder.coherentFallbackPrimaryUngated</c>: round 0 also publishes a tier-B row whose F1b is above T1 (off by default; independent of the fallback audio mode).
-/// START-CUT (FR-167): <paramref name="StartRetry"/> carries <c>decoder.startCutRetry</c>: round 0 retries a strong candidate that failed tier A with the start of its message blanked (off by default).
 /// QSO-AP: <paramref name="QsoApMycall"/> and <paramref name="QsoApHiscall"/> are Pack28's four bytes of MyCall and HisCall (both set, or the QSO a-priori attempt is off); the daemon fills them from the QSO services' AP constraints, once per cycle.
 /// </summary>
 internal readonly record struct LeanCycleParams(
@@ -28,7 +27,7 @@ internal readonly record struct LeanCycleParams(
     bool NoTierB = false, bool WantResidual = false, bool SkipFits = false, int InjectErrorRound = 0,
     bool Probe = false, int ProbeCapacity = LeanProbe.MaxRows,
     bool Thin = false, int TimeOsr = 0, int FreqOsr = 0,
-    byte[]? QsoApMycall = null, byte[]? QsoApHiscall = null, bool PrimaryUngated = false, bool StartRetry = false)
+    byte[]? QsoApMycall = null, byte[]? QsoApHiscall = null, bool PrimaryUngated = false)
 {
     /// <summary>True when both callsigns are given (four bytes each): the native QSO-AP attempt runs.</summary>
     public bool QsoAp => QsoApMycall is { Length: 4 } && QsoApHiscall is { Length: 4 };
@@ -114,9 +113,6 @@ internal struct FtzParamsWire
 
     /// <summary><c>FTZ_FLAG_PRIMARY_UNGATED</c> (T1-ROUND0, FR-151).</summary>
     public const int FlagPrimaryUngated = 512;
-
-    /// <summary><c>FTZ_FLAG_START_RETRY</c> (START-CUT, FR-167).</summary>
-    public const int FlagStartRetry = 1024;
 
     /// <summary><c>FTZ_FLAG_RESIDUAL_CANDS</c>.</summary>
     public const int FlagResidualCandidates = 16;
@@ -214,8 +210,8 @@ internal struct FtzStatsWire
     public long UnpackWallUs, UnpackCpuUs;
     public long TotalWallUs, TotalCpuUs;
     public FtzRoundWire Round0, Round1, Round2, Round3;
-    // QSO-AP (shim 20260084): 32 bytes, 672 in all. NStartRetry (START-CUT, FR-169) took the block's reserved int.
-    public int NQsoAttempts, NQsoDecodes, NQsoMismatch, NStartRetry;
+    // QSO-AP (shim 20260084): 32 bytes, 672 in all.
+    public int NQsoAttempts, NQsoDecodes, NQsoMismatch, ReservedQso;
     public long QsoApWallUs, QsoApCpuUs;
 }
 
@@ -309,8 +305,6 @@ internal readonly record struct LeanCycleStats(
     public int RoundsRun { get; init; }
     /// <summary>Step 2c: residual tier-B rows published only because the ungating is on.</summary>
     public int Ungated { get; init; }
-    /// <summary>START-CUT (FR-169): published decodes that came from the round-0 retry.</summary>
-    public int StartRetryDecodes { get; init; }
     /// <summary>Step 2c: per round, index 0 (round 0) to 3; empty for a cycle that never reached the native call.</summary>
     public LeanRoundStats[] Rounds { get; init; } = [];
 
@@ -346,7 +340,7 @@ internal readonly record struct LeanCycleStats(
         CqApAttempts = s.NCqAttempts, CqApDecodes = s.NCqDecodes,
         QsoApAttempts = s.NQsoAttempts, QsoApDecodes = s.NQsoDecodes, QsoApMismatch = s.NQsoMismatch, QsoApWallUs = s.QsoApWallUs, QsoApCpuUs = s.QsoApCpuUs,
         TierBWallUs = s.TierBWallUs, TierBCpuUs = s.TierBCpuUs, CqApWallUs = s.CqApWallUs, CqApCpuUs = s.CqApCpuUs,
-        RoundsRun = s.NRounds, Ungated = s.NUngated, StartRetryDecodes = s.NStartRetry,
+        RoundsRun = s.NRounds, Ungated = s.NUngated,
         Rounds = [LeanRoundStats.From(in s.Round0), LeanRoundStats.From(in s.Round1), LeanRoundStats.From(in s.Round2), LeanRoundStats.From(in s.Round3)],
     };
 }

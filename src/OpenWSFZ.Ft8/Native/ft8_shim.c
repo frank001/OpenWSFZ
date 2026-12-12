@@ -1020,9 +1020,9 @@ static ftx_callsign_hash_interface_t s_hash_if = { cb_lookup_hash, cb_save_hash 
  *
  * The lean engine (#327, FR-131: the partial pass runs it between a save and a restore). Its statics are not decode state:
  * HSM-SCRATCH = a lock, a worker pool, per-worker scratch or a test seam; it carries nothing from one decode into the next.
- * HSM-SCRATCH g_ftz_call_lock ftz_decoder.c:122  the process-wide call lock
- * HSM-SCRATCH g_ftz_pool ftz_decoder.c:189  the worker pool (threads, rebuilt only when the thread count changes)
- * HSM-SCRATCH g_ftz_cf ftz_decoder.c:309  one coherent context per worker: scratch, each candidate sets its own carrier and reads only what it computed
+ * HSM-SCRATCH g_ftz_call_lock ftz_decoder.c:118  the process-wide call lock
+ * HSM-SCRATCH g_ftz_pool ftz_decoder.c:185  the worker pool (threads, rebuilt only when the thread count changes)
+ * HSM-SCRATCH g_ftz_cf ftz_decoder.c:305  one coherent context per worker: scratch, each candidate sets its own carrier and reads only what it computed
  * HSM-SCRATCH g_park subfeas_fit.c:129  test seam (ft8_subfeas_set_test_park): written only by a test
  * HSM-SCRATCH g_edge_fit subfeas_fit.c:135  test seam (#328, ft8_subfeas_set_edge_fit): written only by a test; each fit reads it once
  */

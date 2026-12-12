@@ -1,10 +1,4 @@
-=== CURRENT: START-CUT, round 0 retries a strong failed candidate with the start of its message blanked (FT8_SHIM_VERSION 20260092) ===
-
-Built 2026-12-12 on feat/start-cut-retry (from qa/sprint-bit-profile 49e96531, main 86dd31af), local, not pushed. Win-x64 DLL (MSVC, rebuild_shim.bat) and linux-x64 .so (WSL Debian, build_linux.sh; highest glibc needed GLIBC_2.35) rebuilt here; the osx-arm64 .dylib is rebuilt by CI only (expected).
-SHA-256: libft8.dll a05734937242b54f1501b64e60b0ad7751cf7d9d71dbe3ce9806c9cd804ff88c; libft8.so 20fd5c7c782ea9072f1d1ba5f9a804e2efc60633cff637b9a690205479baeb0c.
-What changed (native). ftz_decoder.h: FTZ_FLAG_START_RETRY = 1024, FTZ_START_RETRY_MIN_SCORE = 14, ftz_stats_t.n_start_retry (the former reserved int; size unchanged). ftz_decoder.c: after tier A fails on an eligible round-0 candidate the tier-A item retries it (patched/ft8/decode.c ftx_start_retry_llr: the first 3n LLR bits zeroed, n = 4..20 step 4, then the same guard, normalisation, BP and CRC; the all-zero word is not a result). Flag off: byte-identical to 20260091 (checked old DLL against new on 120 synthetic cycles with probe rows). Test exports ftz_start_retry_eligible and ftz_test_start_retry (rebuild_shim.bat /EXPORT).
-
-=== PREVIOUS: #343, the ARRL RTTY Roundup state/province multiplier is rendered (FT8_SHIM_VERSION 20260091) ===
+=== CURRENT: #343, the ARRL RTTY Roundup state/province multiplier is rendered (FT8_SHIM_VERSION 20260091) ===
 
 Built 2026-12-07 on feat/rtty-multiplier-343 (from qa/sprint-343-345 4f8770de, main 1fc5fefb), local, not pushed. Win-x64 DLL (MSVC, rebuild_shim.bat) and linux-x64 .so (WSL Debian, build_linux.sh; highest glibc needed GLIBC_2.35) rebuilt here; the osx-arm64 .dylib is rebuilt by CI only (expected).
 SHA-256: libft8.dll ca1c852e9d91733294a62832d8ca277e8897dcf44bc1808bff9f9e77f958f394; libft8.so beb04fba3927ecdd1944b6e151215d8d17593f3a746bb6e165c6804ea9ef2201.

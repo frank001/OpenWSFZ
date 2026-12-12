@@ -166,18 +166,6 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <summary>T1-ROUND0 (FR-151): whether the round-0 ungating is requested now (the read-back of <see cref="SetCoherentFallbackPrimaryUngated"/>).</summary>
     public bool CoherentFallbackPrimaryUngated => _coherentFallbackPrimaryUngated;
 
-    private volatile bool _startCutRetry;   // default false, here and in the configuration
-
-    /// <summary>
-    /// START-CUT (FR-168): sets <c>decoder.startCutRetry</c>. <c>true</c>: round 0 retries a strong candidate that failed tier A with the start of its message blanked. Tier A
-    /// runs in every fallback audio mode and effort, so the setting applies in all of them. Takes effect on the next cycle.
-    /// </summary>
-    public void SetStartCutRetry(bool enabled)
-        => _startCutRetry = enabled;
-
-    /// <summary>START-CUT (FR-168): whether the retry is requested now (the read-back of <see cref="SetStartCutRetry"/>).</summary>
-    public bool StartCutRetry => _startCutRetry;
-
     private volatile bool _coherentFallbackResidualCandidates;   // the object starts false; the daemon sets the configured value (default false) before the first cycle
 
     /// <summary>
@@ -699,7 +687,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             ResidualUngated: residualUngated, ResidualCandidates: residualCands,
             NoTierB: effort == DecoderEffort.Fast, WantResidual: xcOn, SkipFits: true,
             Thin: LeanThin, TimeOsr: LeanTimeOsr, FreqOsr: LeanFreqOsr,
-            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall, PrimaryUngated: primaryUngated, StartRetry: _startCutRetry);
+            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall, PrimaryUngated: primaryUngated);
 
         // Batch 1 leaves from the native call's round-0 hand-off: the callback (on the native call's thread) only completes this source with a copy; THIS flow publishes.
         var round0 = new TaskCompletionSource<LeanRound0>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -838,7 +826,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
 
         // HK-037 / NFR-021: the line carries counts and times only, never message text or a callsign.
         _logger?.LogInformation(
-            "Cycle {Time}: lean: candidates={Candidates} tierA={TierA} results={Results} threads={Threads} abandoned={Abandoned} error={Error}{StartRetry} " +
+            "Cycle {Time}: lean: candidates={Candidates} tierA={TierA} results={Results} threads={Threads} abandoned={Abandoned} error={Error} " +
             "tierB: eligible={BEligible} attempted={BAttempted} crc={BCrc} f1b={BF1b} gated={BGated} published={BPublished} edge={BEdge} skipped={BSkipped} " +
             "cqAp: attempts={CqAttempts} decodes={CqDecodes}{QsoAp} " +
             "wall_ms spectrogram={SpecWall:F1} candidates={CandWall:F1} tierA={TierAWall:F1} tierB={TierBWall:F1} cqAp={CqWall:F1} unpack={UnpackWall:F1} total={TotalWall:F1} " +
@@ -846,8 +834,6 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             "s3: rounds={RoundsRun} ungated={Ungated} fitSkipped={S3Skipped} wall_ms={S3Wall:F1} cpu_ms={S3Cpu:F1} fitCpu_ms={S3Fit:F1} searchCpu_ms={S3Search:F1} decodeCpu_ms={S3Decode:F1} otherCpu_ms={S3Other:F1}{RoundDetail} " +
             "effort={Effort} batches: b1={B1} b2={B2} b3={B3} xc={XcOutcome} xcDetected={XcDetected}{XcRound} fit_edge={FitEdge}.",
             timeStr, st.Candidates, st.TierADecodes, st.Results, st.Threads, st.Abandoned ? 1 : 0, st.Error,
-            // START-CUT (FR-169): present only on a cycle that asked for the retry (a flag-off cycle's line is unchanged).
-            request.StartRetry ? $" startRetry={st.StartRetryDecodes}" : "",
             st.TierBEligible, st.TierBAttempted, st.TierBCrcValid, st.TierBF1b, st.TierBGated, st.TierBPublished, st.TierBEdge, st.TierBSkipped,
             st.CqApAttempts, st.CqApDecodes,
             // QSO-AP: present only on a cycle where AP was armed (an unarmed cycle's line is unchanged); counts, never a callsign (HK-037 / NFR-021).
@@ -975,8 +961,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             ResidualUngated: _coherentFallbackResidualUngated && bothAudio, ResidualCandidates: _coherentFallbackResidualCandidates && bothAudio,
             NoTierB: effort == DecoderEffort.Fast, WantResidual: false, SkipFits: true,
             Thin: LeanThin, TimeOsr: LeanTimeOsr, FreqOsr: LeanFreqOsr,
-            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall, PrimaryUngated: _coherentFallbackPrimaryUngated && effort != DecoderEffort.Fast,
-            StartRetry: _startCutRetry);
+            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall, PrimaryUngated: _coherentFallbackPrimaryUngated && effort != DecoderEffort.Fast);
 
         // Save, decode and restore on one flow; the restore runs whatever the decode did.
         LeanCycleOutcome outcome = await Task.Run(() =>

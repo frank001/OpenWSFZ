@@ -219,8 +219,6 @@ link /DLL ^
   /EXPORT:ftz_dedup_select ^
   /EXPORT:ftz_text_replace_wins ^
   /EXPORT:ftz_fit_needed ^
-  /EXPORT:ftz_start_retry_eligible ^
-  /EXPORT:ftz_test_start_retry ^
   /EXPORT:ftz_test_thin ^
   /EXPORT:ftz_test_waterfall ^
   /EXPORT:ft8_subfeas_set_reference_mode ^
