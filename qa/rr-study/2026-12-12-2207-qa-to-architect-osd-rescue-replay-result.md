@@ -83,3 +83,31 @@ QA prefers **A**: one rule, and "the key on changes nothing but adds rows" becom
 ## 7. Limits
 
 One night, one band; strong round-0 candidates only; the seen store starts empty at the replay's start, so the first hour under-publishes; our capture, not live.
+
+---
+
+## 8. Re-run after amendment 2 (ON arm only; the Captain's go), 2026-12-12 23:03Z
+
+**Build:** `4e10eb00` (managed change only; same native libraries), reviewed APPROVED; sprint tip `1f9444dd`. Same night, harness and settings; the OFF arm is the first run's. Counts: `results/2026-12-12-osd-rescue/osd-rescue-summary-ON2.json`.
+
+| Check | Result |
+|---|---|
+| Non-OSD rows ON against OFF, row for row and batch for batch | **95,563 of 95,563 identical**, none extra, none missing |
+| OSD rows published (all in batch 5) | **855** |
+| Matched with WSJT-X, ON − OFF | **+575** (575 gained, **0 lost**), 88,113 → 88,688 |
+| Gains by WSJT-X SNR | above 0 dB 65; −10 to 0 dB 125; −10 dB or lower 385 |
+| OSD rows: matched / no trace | 575 (67.3 %) / 280 |
+| Abandoned cycles; rounds run | 0; 7,188 as with the key off |
+| Decoder CPU-s per cycle | 5.593 against 5.500 (+1.7 %); p95 1,028 against 1,021 ms. The pre-merge check overlapped part of this run, so the first run's +1.3 % is the cleaner figure |
+
+**Tests the gate did not use:**
+
+| | no-trace OSD rows | matched OSD rows | yardstick (2,000 matched rows) |
+|---|---:|---:|---:|
+| Pair seen later (of testable) | 173 of 241 (71.8 %) | 344 of 500 (68.8 %) | 1,042 of 1,389 (75.0 %) |
+| Grid consistent | 164 of 165 | 266 of 266 | 1,114 of 1,114 |
+| Passes either | 243 of 280 (86.8 %) | 454 of 575 (79.0 %) | 1,706 of 2,000 (85.3 %) |
+
+**Ratios:** with no-trace rows judged by these tests, (575 + 243) / 37 ≈ **22 : 1**; counting every no-trace row as false, 575 / 280 ≈ **2.1 : 1**, below the 2.8 of T1-ROUND0 (that way of counting is known to be pessimistic).
+
+The first run's flaw is gone: no decode is taken from the UDP feed, PSK Reporter or auto-QSO, and the 46 rows missing from the first ON arm are back.
