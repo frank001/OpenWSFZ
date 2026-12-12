@@ -86,6 +86,36 @@ Desk result (OSD-CC step B, QA 1955 report, addendum; ruling §9): on the 1,545 
   - CPU estimate, to be checked: 62,510 eligible candidates a night (STRONG-RESCUE result §4) × up to 6 attempts × the OSD time per attempt, spread over the night's cycles, against about 17 CPU-s per cycle (plan.md §0.3; older figure). At the desk's 2.1 ms per attempt (spec 1155 §5a (2)) that is at most about 790 CPU-s a night. A 10-hour night has about 2,400 cycles, so about 0.33 CPU-s per cycle, about 2 % (the night's real cycle count goes in the report). Real cycles have fewer than 6 attempts, and a C OSD should be faster. The replay measures it.
 - **Otherwise:** OFF stays the default, the code stays in, and the numbers go to him.
 
+## 4a. Amendment 1: QA's (k) review answered (2026-12-12 20:08Z, `date -u` 20:08:08Z, Architect)
+
+QA's review: `qa/rr-study/2026-12-12-2007-qa-k-review-osd-rescue-build.md` (`qa/sprint-osd-cc` `a8cf3762`). **All four points ACCEPTED.** K1 is a real validity error of mine. This section **overrides** §2 where they differ.
+
+**K1: an OSD result must not act inside native before the gate has passed it. Fix: QA's first option, "unacted on".**
+- **Why:** with the gate in managed code, native would already have used every OSD word, false ones included. Ungated, the desk arm was wrong on about 1 strong position in 4. So thousands of false words a night would do the following, whatever the gate said:
+  - write the callsign hash table (`cb_save_hash`, `ft8_shim.c:925`);
+  - enter payload and text de-duplication;
+  - count as decoded for fit-skip (`ftz_fit_needed`, `ftz_decoder.c:797`, `:1320`);
+  - be subtracted in rounds 1–3.
+- **Rule:** a tier-OSD result is **returned only**. Native must not do any of the following with it:
+  - **subtract** it, in any round;
+  - put it in native **payload or text de-duplication**. An OSD word whose payload equals another tier's result in the cycle is simply dropped (precedence A, B, QSO, CQ, OSD);
+  - **count** it as decoded for fit-skip;
+  - **write the hash table**: unpack it with a **lookup-only** callback. A hash it cannot resolve renders as `<...>`, and the gate then refuses it.
+- **Managed:** in `MapLeanRow` (`Ft8Decoder.cs:875-880`), a tier-OSD row is **not added to `seen` until it has passed the OSD-SEEN gate and `IsPlausibleMessage`**. A refused OSD row must never block a later row of the same text. When an OSD row and a non-OSD row share a text, the non-OSD row wins.
+- **Cost, accepted:** a true OSD word gives no knock-on gain (no subtraction to help its neighbours). The desk's +177 counted only the words themselves, so the estimate does not change.
+- **Not chosen:** gating natively with a seen-call list. It would need callsign text and a per-cycle list inside native, which is more code for a hobby project. It can be revisited if the replay shows the knock-on gain is worth it.
+
+**K2: run OSD only where every other tier failed. ACCEPTED.**
+- Eligibility becomes: round 0, sync score ≥ 14, and **no result from tier A, START-CUT, tier B, QSO-AP or CQ-AP** for that candidate.
+- So the OSD step runs **last in round 0**, after CQ-AP, over the candidates still without a result. It stops between candidates when the cycle's budget is spent, like tier B.
+- It covers the same rows with less CPU. §2.1's placement "after tier A and START-CUT" is replaced by this.
+
+**K3: not in the partial pass. ACCEPTED.** `FTZ_FLAG_OSD_RESCUE` is set only on the full-window lean call, never on the partial pass (decodes before the slot ends, #327). That pass was not measured.
+
+**K4: no outbound spots. ACCEPTED.** OSD rows are **never sent to PSK Reporter** or to any other public spot uploader. A false row would become a public spot under someone else's callsign. They are shown on screen and written to our own log like any decode, and they still do not reach auto-QSO (§2.2).
+
+**Unit tests:** §2.3 test 5 widens to "a published or refused OSD row adds nothing to the seen store, the XC prior store, the native de-dup sets, the hash table or the subtraction list". Add **test 7**: an OSD row is not handed to the spot uploader. Still unit tests only.
+
 ## 5. Predictions (blind; ledger "OSD-RESCUE")
 
 | # | prediction | P | class |
