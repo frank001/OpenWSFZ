@@ -178,7 +178,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <summary>START-CUT (FR-168): whether the retry is requested now (the read-back of <see cref="SetStartCutRetry"/>).</summary>
     public bool StartCutRetry => _startCutRetry;
 
-    private volatile bool _osdRescue;   // false (the configured default) until the daemon sets the configured value
+    private volatile bool _osdRescue;   // false until the daemon sets the configured value (default true) before the first cycle
 
     /// <summary>
     /// OSD-RESCUE (FR-174): sets <c>decoder.osdRescue</c>. <c>true</c>: round 0 of the full-window lean cycle also tries an ordered-statistics rescue, whose rows are

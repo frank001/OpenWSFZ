@@ -46,8 +46,8 @@ public sealed record DecoderConfig
         bool coherentFallbackPrimaryUngated = true,
         // START-CUT (FR-168): in the constructor with its default (true, the Captain's decision of 2026-12-12), for the same reason.
         bool startCutRetry = true,
-        // OSD-RESCUE (FR-174): in the constructor with its default (false), for the same reason as the fields above.
-        bool osdRescue = false,
+        // OSD-RESCUE (FR-174): in the constructor with its default (true, the Captain's decision of 2026-12-13), for the same reason as the fields above.
+        bool osdRescue = true,
         // CQ-AP: in the constructor with its default (false), for the same reason as the fields above.
         bool cqApEnabled = false,
         // COH-RES-CAND v2: in the constructor with its default (false), for the same reason as the fields above.
@@ -233,10 +233,11 @@ public sealed record DecoderConfig
     /// <summary>
     /// OSD-RESCUE (FR-174, #347): when <c>true</c>, last in round 0, a candidate with sync score 14 or above that nothing decoded is tried with an ordered-statistics
     /// decode. The word is published only if every callsign in it was heard in an earlier cycle within the last 60 minutes, and it is given to no automatic QSO
-    /// service, spot uploader or external feed. <b>Default <c>false</c></b>: an absent key reads <c>false</c> (as does a missing <c>decoder</c> section). Config file
+    /// service, spot uploader or external feed. <b>Default <c>true</c></b> (the Captain's decision of 2026-12-13, after two whole-night replays): an absent key reads <c>true</c> (as does a missing
+    /// <c>decoder</c> section), so an existing config file gets it ON on upgrade; an explicit <c>false</c> stays off. Config file
     /// and API only (no Settings-page control); the POST is an overlay. Read once per cycle; takes effect on the next cycle.
     /// </summary>
-    public bool OsdRescue { get; init; } = false;
+    public bool OsdRescue { get; init; } = true;
 
     /// <summary>
     /// CQ-AP: when <c>true</c>, a candidate whose normal decode attempt failed (the QSO-context AP attempt included) gets ONE more attempt, a CQ a-priori
