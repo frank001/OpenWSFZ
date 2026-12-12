@@ -360,7 +360,7 @@ public sealed class LeanEngineWiringTests
         fake.Requests.Select(r => r.PrimaryUngated).Should().Equal(false, true, true, true, false, false);
     }
 
-    [Fact(DisplayName = "FR-168: the lean cycle carries the start-cut retry when set, in every fallback audio mode and also with effort fast; the decoder starts off and a change reaches the next cycle")]
+    [Fact(DisplayName = "FR-168: the lean cycle carries the start-cut retry when set, in every fallback audio mode and also with effort fast; a bare decoder object starts off (the daemon sets the configured value, default true); a change reaches the next cycle")]
     public async Task Request_CarriesTheStartCutRetry_InEveryAudioModeAndEffort()
     {
         var fake = new LeanFake();

@@ -166,7 +166,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <summary>T1-ROUND0 (FR-151): whether the round-0 ungating is requested now (the read-back of <see cref="SetCoherentFallbackPrimaryUngated"/>).</summary>
     public bool CoherentFallbackPrimaryUngated => _coherentFallbackPrimaryUngated;
 
-    private volatile bool _startCutRetry;   // default false, here and in the configuration
+    private volatile bool _startCutRetry;   // false until the daemon sets the configured value (default true) before the first cycle
 
     /// <summary>
     /// START-CUT (FR-168): sets <c>decoder.startCutRetry</c>. <c>true</c>: round 0 retries a strong candidate that failed tier A with the start of its message blanked. Tier A

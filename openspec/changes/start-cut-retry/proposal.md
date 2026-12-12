@@ -1,4 +1,4 @@
-**User-facing:** yes (a new decoder setting, off by default; nothing changes unless the operator or the Captain turns it on)
+**User-facing:** yes (a new decoder setting, on by default since the Captain's decision of 2026-12-12; an explicit false turns it off)
 
 ## Why
 
@@ -8,12 +8,12 @@ Strong signals that lean finds but cannot decode (#347) are often missing their 
 
 - **Native.** A new flag `FTZ_FLAG_START_RETRY = 1024`. Round 0 only: a candidate with sync score at or above 14 on which tier A failed is retried with the first n data symbols' LLRs set to zero, n = 4, 8, 12, 16, 20. The first CRC-valid, non-all-zero word is that candidate's tier-A result.
 - **Count.** `n_start_retry` (published decodes only), in the lean stats and the lean log line.
-- **Config.** `decoder.startCutRetry` (bool, default **false**), reaching both round-0 call sites.
+- **Config.** `decoder.startCutRetry` (bool, default **true**, the Captain's decision of 2026-12-12), reaching both round-0 call sites.
 - Shim number bump, `VERSION` 1.17 to 1.18, FR-167 to FR-169.
 
 ## Out of scope
 
-OSD (not buildable as tested, GATE-SEP); the 25-point position search; residual rounds; changing T1, tier B, CQ-AP, QSO-AP or the cross-cycle stage; making the default true (the Captain's call after the replay).
+OSD (not buildable as tested, GATE-SEP); the 25-point position search; residual rounds; changing T1, tier B, CQ-AP, QSO-AP or the cross-cycle stage; any change to the native code for the default (made ON by the Captain on 2026-12-12, after the replay).
 
 ## Capabilities
 
