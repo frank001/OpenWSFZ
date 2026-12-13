@@ -497,7 +497,7 @@ internal static class Ft8LibInterop
     /// <remarks>
     /// OSD-WEAK, shim 20260094: new flag <c>FTZ_FLAG_OSD_WEAK</c>, a second 32-byte block at the end of <c>ftz_stats_t</c>, three test exports.
     /// </remarks>
-    private const int ExpectedShimVersion = 20260094;
+    private const int ExpectedShimVersion = 20260095;
 
     /// <summary>
     /// The native shim's actual loaded ABI version, as read once by the startup ABI
@@ -844,11 +844,13 @@ internal static class Ft8LibInterop
         var rounds = new byte[MaxResults];
         float[]? residual = request.WantResidual ? new float[PcmSampleCount] : null;
         GCHandle residualPin = default;
+        byte[]? origins = request.WantOrigin ? new byte[MaxResults] : null;
+        GCHandle originPin = default;
         FtzRound0Native? callback = null;   // kept alive (and referenced after the call) so the thunk the native side holds cannot be collected mid-call
 
         var parameters = new FtzParamsWire
         {
-            StructSize    = Marshal.SizeOf<FtzParamsWire>(),
+            StructSize    = request.StructSize > 0 ? request.StructSize : Marshal.SizeOf<FtzParamsWire>(),
             Threads       = request.Threads,
             MaxCandidates = request.MaxCandidates,
             Flags         = (request.CqAp ? FtzParamsWire.FlagCqAp : 0) | (request.BudgetMs.HasValue ? FtzParamsWire.FlagBudget : 0)
@@ -890,7 +892,7 @@ internal static class Ft8LibInterop
                         tierCopy[i] = tier;
                         copy[i] = new Ft8NativeResult { FreqHz = w.FreqHz, Dt = w.Dt, Snr = w.Snr, Message = w.Message, ApKind = LeanTier.ToApKind(tier) };
                     }
-                    onRound0(new LeanRound0(copy, tierCopy));
+                    onRound0(new LeanRound0(copy, tierCopy) { Origins = origins is null ? [] : origins[..n] });   // native has written them by now
                 }
                 catch
                 {
@@ -903,6 +905,11 @@ internal static class Ft8LibInterop
         {
             residualPin = GCHandle.Alloc(residual, GCHandleType.Pinned);
             parameters.OutResidual = residualPin.AddrOfPinnedObject();
+        }
+        if (origins is not null)
+        {
+            originPin = GCHandle.Alloc(origins, GCHandleType.Pinned);
+            parameters.OutOrigin = originPin.AddrOfPinnedObject();
         }
 
         // SUB-PROBE (test-only): the caller-sized row buffer, pinned for the call; read back after it. Never allocated unless asked.
@@ -928,6 +935,7 @@ internal static class Ft8LibInterop
         finally
         {
             if (residualPin.IsAllocated) residualPin.Free();
+            if (originPin.IsAllocated) originPin.Free();
             GC.KeepAlive(callback);
         }
         LeanProbeRow[] probeOut = [];
@@ -969,6 +977,7 @@ internal static class Ft8LibInterop
             Tiers = count == 0 ? [] : tiers[..count],
             Rounds = count == 0 ? [] : rounds[..count],
             Residual = stats.HasResidual != 0 ? residual : null,
+            Origins = origins is null || count == 0 ? [] : origins[..count],
             ProbeRows = probeOut,
             ProbeOverflow = probeOverflow,
         };

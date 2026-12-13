@@ -1257,6 +1257,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
     const int osd_rescue_on = (params->flags & FTZ_FLAG_OSD_RESCUE) != 0 && xc == NULL;  /* OSD-RESCUE (FR-170): round 0 of an ordinary cycle only */
     const int osd_weak_on   = (params->flags & FTZ_FLAG_OSD_WEAK) != 0 && !no_tier_b && xc == NULL;   /* OSD-WEAK (FR-176): likewise; tier B supplies its likelihoods */
     const int osd_on        = osd_rescue_on || osd_weak_on;                             /* the return-only OSD rows of either step */
+    uint8_t* const out_origin = params->out_origin;                                     /* PATH-LOG (FR-183): cap bytes, or NULL */
     const int inject_round = params->inject_error_round;
     /* FINE-GRID: validated before anything is allocated. 0 = today's value (thin off, osr 2/2). */
     if ((params->thin != 0 && params->thin != 1)
@@ -1403,6 +1404,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
     FT8Result*       ores = NULL;      /* the OSD rows                        */
     FT8Result*       hres = NULL;      /* the hand-off copy: round 0 + OSD    */
     uint8_t*         htiers = NULL;
+    uint8_t*         ores_org = NULL;  /* PATH-LOG: the FTZ_ORIGIN_* of each row of ores */
     int              n_osd = 0;        /* rows in ores                        */
     int              n_round0 = 0;     /* results[] of round 0                */
     uint8_t*         w_el = NULL;        /* OSD-WEAK: allocated only with its flag */
@@ -1448,7 +1450,8 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
         ores   = (FT8Result*)calloc((size_t)alloc_c, sizeof(FT8Result));
         hres   = (FT8Result*)calloc((size_t)rcap + (size_t)alloc_c, sizeof(FT8Result));
         htiers = (uint8_t*)calloc((size_t)rcap + (size_t)alloc_c, 1);
-        if (o_el == NULL || o_at == NULL || o_ok == NULL || omsgs == NULL || ohits == NULL || ores == NULL || hres == NULL || htiers == NULL)
+        ores_org = (uint8_t*)calloc((size_t)alloc_c, 1);
+        if (ores_org == NULL || o_el == NULL || o_at == NULL || o_ok == NULL || omsgs == NULL || ohits == NULL || ores == NULL || hres == NULL || htiers == NULL)
         {
             rc = FTZ_ERR_NOMEM;
             goto done;
@@ -2100,6 +2103,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
             if (hits[k].retried) st->n_start_retry++;                           /* FR-169: published decodes only */
             if (out_tiers  != NULL) out_tiers[slot]  = (uint8_t)hits[k].tier;
             if (out_rounds != NULL) out_rounds[slot] = (uint8_t)prow;
+            if (out_origin != NULL) out_origin[slot] = (uint8_t)(hits[k].retried ? FTZ_ORIGIN_START_CUT : FTZ_ORIGIN_NONE);   /* PATH-LOG (FR-183) */
             if (replace_slot < 0)
             {
                 nres++;
@@ -2153,6 +2157,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
                 text[FTX_MAX_MESSAGE_LENGTH] = '\0';
                 uint8_t tones[FT8_NN];
                 ft8_encode(msg.payload, tones);
+                ores_org[n_osd] = (uint8_t)(k < n_rescue_hits ? FTZ_ORIGIN_OSD_RESCUE : FTZ_ORIGIN_OSD_WEAK);   /* PATH-LOG: the sort above keeps the two blocks apart */
                 FT8Result* r = &ores[n_osd++];
                 r->freq_hz = (int)roundf(ohits[k].freq_hz);
                 r->dt      = ohits[k].dt;
@@ -2194,6 +2199,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
                 memcpy(hres, results, (size_t)nres * sizeof(FT8Result));
                 memcpy(hres + nres, ores, (size_t)n_add * sizeof(FT8Result));
                 if (out_tiers != NULL) { memcpy(htiers, out_tiers, (size_t)nres); memset(htiers + nres, FTZ_TIER_OSD, (size_t)n_add); }
+                if (out_origin != NULL) memcpy(out_origin + nres, ores_org, (size_t)n_add);   /* for the hand-off; later rounds overwrite, the rows are placed again at done: */
                 if (ftz_call_round0(r0cb, r0ctx, nres + n_add, hres, out_tiers != NULL ? htiers : NULL)) { rc = FTZ_ERR_FAULT; goto done; }
             }
             else if (ftz_call_round0(r0cb, r0ctx, nres, results, out_tiers)) { rc = FTZ_ERR_FAULT; goto done; }
@@ -2215,6 +2221,7 @@ done:
             memcpy(results + n_round0, ores, (size_t)n_add * sizeof(FT8Result));
             if (out_tiers  != NULL) { memmove(out_tiers  + n_round0 + n_add, out_tiers  + n_round0, tail); memset(out_tiers  + n_round0, FTZ_TIER_OSD, (size_t)n_add); }
             if (out_rounds != NULL) { memmove(out_rounds + n_round0 + n_add, out_rounds + n_round0, tail); memset(out_rounds + n_round0, 0, (size_t)n_add); }
+            if (out_origin != NULL) { memmove(out_origin + n_round0 + n_add, out_origin + n_round0, tail); memcpy(out_origin + n_round0, ores_org, (size_t)n_add); }
             st->n_results = total + n_add;
             st->n_osd_rows = n_add;
             if (rc >= 0) rc += n_add;
@@ -2229,7 +2236,7 @@ done:
     free(cands); free(msgs); free(cmsgs); free(ok_a); free(a_rt); free(res_retried); free(b_el); free(b_st); free(b_ed); free(b_v3); free(c_el); free(c_at); free(c_ok); free(qmsgs); free(q_el); free(q_at); free(q_ok); free(q_mis);
     free(pos_f); free(pos_t); free(b_fr); free(b_dt); free(b_snr); free(b_pl); free(known); free(hits); free(drop); free(texts); free(seen_payloads);
     free(res_pl); free(res_score); free(res_tier); free(res_ungated); free(res_h12); free(sel_pl); free(sel_sc); free(fit_ix); free(sub_hz); free(fail_hz);
-    free(o_el); free(o_at); free(o_ok); free(omsgs); free(ohits); free(ores); free(hres); free(htiers);
+    free(o_el); free(o_at); free(o_ok); free(omsgs); free(ohits); free(ores); free(ores_org); free(hres); free(htiers);
     free(w_el); free(w_at); free(w_ok); free(wmsgs); free(w_llr);
     free(thin_buf); free(pr_row); free(pr_out); free(pr_gate); free(pstat); free(res_cidx); free(sub_rows); free(sub_before); free(low_buf);
     free(resid); free(xa_re); free(xa_im);
@@ -2262,7 +2269,7 @@ static int ftz_entry(const float* pcm, int n, const ftz_params_t* params, const 
     {
         size_t have = (size_t)params->struct_size < sizeof(p) ? (size_t)params->struct_size : sizeof(p);
         memcpy(&p, params, have);
-        if ((size_t)params->struct_size < sizeof(p)) p.flags &= ~FTZ_FLAG_QSO_AP;   /* a caller built before params version 8 has no ap_mycall / ap_hiscall: the flag reads off */
+        if ((size_t)params->struct_size < offsetof(ftz_params_t, out_origin)) p.flags &= ~FTZ_FLAG_QSO_AP;   /* a caller built before params version 8 has no ap_mycall / ap_hiscall: the flag reads off */
         p.struct_size = (int32_t)sizeof(p);
     }
 

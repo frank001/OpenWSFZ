@@ -331,7 +331,9 @@ var decodeEventBus = new DecodeEventBus(appScope);
 var decodeFilterEventBus = new DecodeFilterEventBus(appScope);
 // AllTxtWriter no longer holds a reference to ICatState; the caller (decode pump) supplies
 // the snapshotted dial frequency for each cycle (defect: dial-freq-snapshot, FR-032).
-var allTxtWriter = new AllTxtWriter(configStore, loggerFactory.CreateLogger<AllTxtWriter>());
+// PATH-LOG (FR-183): decode-paths.csv beside ALL.TXT. ALL.TXT's writer feeds it what it writes; the pump feeds it what the decoder withheld.
+var decodePathLog = new DecodePathLogWriter(configStore, loggerFactory.CreateLogger<DecodePathLogWriter>());
+var allTxtWriter = new AllTxtWriter(configStore, loggerFactory.CreateLogger<AllTxtWriter>(), decodePathLog);
 
 // Channel 1: CycleFramer → (float[] Pcm, DateTime CycleStart, double? DialFrequencyMHz) windows → decode pump
 // CycleFramer records the cycle-start timestamp AND the dial frequency snapshot at window-open
@@ -976,6 +978,7 @@ app.Lifetime.ApplicationStarted.Register(() =>
     {
         PskReporterChannel = pskReporterChannel.Writer,
         HoundChannel       = qsoHoundChannel.Writer,
+        LogWithheld        = (cycleStart, dialFreq) => decodePathLog.AppendWithheldAsync(cycleStart, dialFreq, ft8Decoder.TakeWithheld()),
         // FR-131: the partial pass shares the pump's sinks and its decode gate.
         Partial = new PartialPassDependencies(
             Decode:     (pcm, captured, cycleStart, band, budgetMs, ct) => ft8Decoder.DecodePartialAsync(pcm, captured, cycleStart, band, budgetMs, ct),

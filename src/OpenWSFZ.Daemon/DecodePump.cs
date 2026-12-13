@@ -38,6 +38,12 @@ internal sealed record DecodePumpDependencies(
     public ChannelWriter<DecodeBatch>? HoundChannel { get; init; }
 
     /// <summary>
+    /// PATH-LOG (FR-183): takes what the decoder withheld from the cycle just decoded and logs it, with the cycle's start and dial frequency. <c>null</c> (the default;
+    /// every existing caller): nothing is taken. Called after the cycle's last batch, inside the decode gate.
+    /// </summary>
+    public Func<DateTime, double, Task>? LogWithheld { get; init; }
+
+    /// <summary>
     /// decodes-before-slot-end (FR-131): the partial pass, or <c>null</c> (the default; every existing caller): then there is no pass, no gate wait of
     /// consequence, no filter and no <c>partial:</c> line, and the pump is the pre-change pump, call for call.
     /// </summary>
@@ -156,6 +162,8 @@ internal sealed class DecodePump
                             ? PublishFirstAsync(batch, pcmWindow, cycleStart, windowClosedUtc, dialFreq)
                             : batch.Count > 0 ? PublishSecondAsync(batch, cycleStart, dialFreq, batchNumber) : Task.CompletedTask,
                         stoppingToken);
+                    if (_d.LogWithheld is { } logWithheld)
+                        await logWithheld(cycleStart, dialFreq);
                 }
                 finally
                 {

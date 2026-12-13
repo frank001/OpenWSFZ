@@ -93,6 +93,26 @@ public sealed class LeanEngineQsoApNativeTests(ITestOutputHelper output) : IDisp
         => Ft8LibInterop.DecodeLeanCycle(pcm, new LeanCycleParams(threads, Rounds: true, Probe: probe,
             QsoApMycall: my is null ? null : Ft8CallsignPacker.Pack28(my), QsoApHiscall: his is null ? null : Ft8CallsignPacker.Pack28(his)));
 
+    [Fact(DisplayName = "QSO-AP: a caller built against params version 8 (104 bytes) keeps the flag; one built against version 7 (96 bytes) has it read as off")]
+    public void OlderParamsSize_KeepsQsoApFromVersion8()
+    {
+        float[] pcm = Synthesise(Directed, -20.0, 1, BaseHz);
+        byte[] saved = SaveHashState();
+        LeanCycleOutcome Run(int structSize)
+        {
+            Ft8LibInterop.HashStateRestore(saved);
+            return Ft8LibInterop.DecodeLeanCycle(pcm, new LeanCycleParams(2, Rounds: true, StructSize: structSize,
+                QsoApMycall: Ft8CallsignPacker.Pack28(MyCall), QsoApHiscall: Ft8CallsignPacker.Pack28(HisCall)));
+        }
+        var whole = Run(0);
+        var version8 = Run(104);
+        var version7 = Run(96);
+
+        whole.Stats.QsoApAttempts.Should().BeGreaterThan(0);
+        version8.Stats.QsoApAttempts.Should().Be(whole.Stats.QsoApAttempts);
+        version7.Stats.QsoApAttempts.Should().Be(0);
+    }
+
     private static string Serialise(LeanCycleOutcome o)
         => string.Join("\n", o.Results.Select((r, i) => $"{r.FreqHz}|{BitConverter.SingleToInt32Bits(r.Dt):X8}|{r.Snr}|{r.Message}|{o.Tiers[i]}|{o.Rounds[i]}|{r.ApKind}"))
          + "\n--\n" + string.Join("\n", o.ProbeRows.Select(r => $"{r.Kind}|{r.Round}|{r.FreqHz:R}|{r.TimeS:R}|{r.Score}|{r.Kept}|{r.Outcome}|{r.CqCode}|{r.CqUnsat}"));
