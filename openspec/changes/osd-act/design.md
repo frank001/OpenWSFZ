@@ -19,7 +19,7 @@ The build must classify rows exactly as the desk count did (`qa/rr-study/bit-met
 
 **D6. Channels.** Actionable OSD rows go to PSK Reporter and external reporting, including when the batch is nothing but such rows. Answerer, caller and hound channels get no OSD row and no OSD-only batch, not even an empty one (`DecodePump.WithoutOsd` and the early return at `:366`). Unconfirmed rows go to no channel.
 
-**D7. Panel.** An unconfirmed row carries a visible tag and a tooltip, its double-click does nothing, and the phone action sheet offers no answer action for it. Actionable OSD rows are unmarked and behave as any row. The `engage-decode` API is not changed.
+**D7. Panel.** An unconfirmed row carries a visible tag and a tooltip, its double-click does nothing, the single click that selects a responder in calling mode (`web/js/main.js:1318`, `postTxSelectResponder`) does nothing, and the phone action sheet offers no answer or select action for it: every manual engage path in the panel refuses it. Actionable OSD rows are unmarked and behave as any row. The `engage-decode` API is not changed.
 
 **D8. Setting.** `decoder.osdShowUnconfirmed`, bool, default false (absent reads false), config file and API only, POST an overlay, read once per cycle.
 

@@ -7,7 +7,7 @@
 ## 2. Daemon and web
 
 - [ ] 2.1 Channels in `DecodePump` (D6).
-- [ ] 2.2 Panel mark, tooltip, double-click and action-sheet block (D7).
+- [ ] 2.2 Panel mark, tooltip, and the block on double-click, responder click and action sheet (D7).
 - [ ] 2.3 `REQUIREMENTS.md`: FR-179 to FR-181, FR-173 and FR-175 amended, history row; `README.md`; `VERSION` 1.21.
 
 ## 3. Tests
@@ -18,7 +18,7 @@
 - [ ] 3.4 An OSD row never enters either store.
 - [ ] 3.5 Actionable row reaches PSK and external reporting, not the automatic services (no OSD-only batch either).
 - [ ] 3.6 Default: a failing row is nowhere and is counted.
-- [ ] 3.7 Setting on: marked in the panel, in ALL.TXT, in no channel, double-click and sheet do nothing (web test).
+- [ ] 3.7 Setting on: marked in the panel, in ALL.TXT, in no channel, double-click, responder click and sheet do nothing (web test).
 - [ ] 3.8 Both OSD keys off: byte-identical published output on the OSD-RESCUE fixtures.
 
 ## 4. QA
