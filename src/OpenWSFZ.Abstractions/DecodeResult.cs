@@ -90,6 +90,18 @@ public sealed record DecodeResult(
     [JsonIgnore]
     public bool OsdInQso { get; init; }
 
+    /// <summary>PATH-LOG (FR-183): the decode path that made the row. <b>Not serialised</b>, as none of the three members below is: only the path log reads them.</summary>
+    [JsonIgnore]
+    public DecodePath DecodedBy { get; init; }
+
+    /// <summary>PATH-LOG (FR-183): the lean round the row was found in, or <c>null</c> where none applies (template, partial pass).</summary>
+    [JsonIgnore]
+    public int? DecodeRound { get; init; }
+
+    /// <summary>PATH-LOG (FR-183): <c>true</c> for a row of the partial pass, made before the slot ended (FR-131).</summary>
+    [JsonIgnore]
+    public bool PartialPass { get; init; }
+
     /// <summary>
     /// OSD-ACT (FR-181): <c>true</c> only for an ordered-statistics row that failed the live test and is shown because <c>decoder.osdShowUnconfirmed</c> is on. The
     /// panel marks it and lets nothing start from it. Serialised (<c>osdUnconfirmed</c>) only when true, so every other row is as before; ALL.TXT keeps its format.

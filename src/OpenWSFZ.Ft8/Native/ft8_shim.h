@@ -930,8 +930,10 @@ extern "C" {
  *              decoded and on which tier B ran V3's belief propagation without a CRC-valid word gets one order-2 OSD of those V3 likelihoods; a CRC-valid, non-zero word is
  *              a tier FTZ_TIER_OSD row at tier B's refined frequency and time. ftz_stats_t gains a 32-byte block at its end (736 bytes). Test exports ftz_osd_weak_eligible,
  *              ftz_test_osd_weak, ftz_test_payload_from_codeword, ftz_test_v3_llr. Flag off: as 20260093.
+*   20260095 - PATH-LOG (FR-183): ftz_params_t gains out_origin (params version 9, 112 bytes): NULL, or cap bytes that receive per result whether it came from the start-cut
+ *              retry, the OSD rescue or OSD-WEAK (FTZ_ORIGIN_*). Written only; no decode, tier or result changes. No new export.
 */
-#define FT8_SHIM_VERSION 20260094
+#define FT8_SHIM_VERSION 20260095
 
 /* One decoded FT8 message. sizeof(FT8Result) == 48. */
 typedef struct

@@ -22,6 +22,8 @@ namespace OpenWSFZ.Ft8.Interop;
 /// START-CUT (FR-167): <paramref name="StartRetry"/> carries <c>decoder.startCutRetry</c>: round 0 retries a strong candidate that failed tier A with the start of its message blanked (off by default).
 /// OSD-RESCUE (FR-170): <paramref name="OsdRescue"/> carries <c>decoder.osdRescue</c>: last in round 0, strong candidates nothing decoded get the ordered-statistics rescue; its rows are tier <see cref="LeanTier.Osd"/> (off by default).
 /// OSD-WEAK (FR-176): <paramref name="OsdWeak"/> carries <c>decoder.osdWeak</c>: after the rescue, weak candidates nothing decoded get one ordered-statistics decode of tier B's likelihoods; same tier <see cref="LeanTier.Osd"/> (off unless asked here; the setting itself defaults to on).
+/// PATH-LOG: <paramref name="WantOrigin"/> asks for <see cref="LeanCycleOutcome.Origins"/> (and <see cref="LeanRound0.Origins"/>); off, native gets no buffer.
+/// <paramref name="StructSize"/> is a TEST HOOK: the params size native is told, as a caller built against an older params version would (0 = the whole struct).
 /// QSO-AP: <paramref name="QsoApMycall"/> and <paramref name="QsoApHiscall"/> are Pack28's four bytes of MyCall and HisCall (both set, or the QSO a-priori attempt is off); the daemon fills them from the QSO services' AP constraints, once per cycle.
 /// </summary>
 internal readonly record struct LeanCycleParams(
@@ -30,7 +32,8 @@ internal readonly record struct LeanCycleParams(
     bool NoTierB = false, bool WantResidual = false, bool SkipFits = false, int InjectErrorRound = 0,
     bool Probe = false, int ProbeCapacity = LeanProbe.MaxRows,
     bool Thin = false, int TimeOsr = 0, int FreqOsr = 0,
-    byte[]? QsoApMycall = null, byte[]? QsoApHiscall = null, bool PrimaryUngated = false, bool StartRetry = false, bool OsdRescue = false, bool OsdWeak = false)
+    byte[]? QsoApMycall = null, byte[]? QsoApHiscall = null, bool PrimaryUngated = false, bool StartRetry = false, bool OsdRescue = false, bool OsdWeak = false,
+    bool WantOrigin = false, int StructSize = 0)
 {
     /// <summary>True when both callsigns are given (four bytes each): the native QSO-AP attempt runs.</summary>
     public bool QsoAp => QsoApMycall is { Length: 4 } && QsoApHiscall is { Length: 4 };
@@ -56,6 +59,15 @@ internal static class LeanTier
 
     /// <summary>The provenance tag a tier carries on a published decode.</summary>
     public static ApKind ToApKind(byte tier) => tier == CqAp ? ApKind.Cq : tier == Qso ? ApKind.Qso : ApKind.None;
+}
+
+/// <summary>What the tier does not say about a lean result (the native <c>FTZ_ORIGIN_*</c> values, PATH-LOG).</summary>
+internal static class LeanOrigin
+{
+    public const byte None = 0;
+    public const byte StartCut = 1;
+    public const byte OsdRescue = 2;
+    public const byte OsdWeak = 3;
 }
 
 /// <summary>
@@ -89,6 +101,8 @@ internal struct FtzParamsWire
     // QSO-AP (params version 8): Pack28's four bytes of MyCall and HisCall, MSB-first, each read as one little-endian word (so the bytes sit in memory in order). 104 bytes in all.
     public uint ApMycall;
     public uint ApHiscall;
+    // PATH-LOG (params version 9): NULL, or one byte per result (LeanOrigin). 112 bytes in all.
+    public IntPtr OutOrigin;
 
     /// <summary><c>FTZ_FLAG_QSO_AP</c>.</summary>
     public const int FlagQsoAp = 256;
@@ -399,6 +413,9 @@ internal readonly record struct LeanCycleOutcome(Ft8NativeResult[] Results, Lean
     /// <summary>The round (0 to 3) in which each result was found, index-aligned with <see cref="Results"/>; empty means every result is round 0.</summary>
     public byte[] Rounds { get; init; } = [];
 
+    /// <summary>PATH-LOG: the <see cref="LeanOrigin"/> of each result, index-aligned with <see cref="Results"/>; empty unless <see cref="LeanCycleParams.WantOrigin"/> was set.</summary>
+    public byte[] Origins { get; init; } = [];
+
     /// <summary>
     /// Step 2d: the residual buffer as of the last subtraction made (180 000 samples, the conditioned audio less every fitted signal), or <c>null</c> when the cycle
     /// subtracted nothing, a fit round was stopped, or none was asked for. Results found in the last round are NOT subtracted from it.
@@ -416,4 +433,8 @@ internal readonly record struct LeanCycleOutcome(Ft8NativeResult[] Results, Lean
 /// Step 2d: what the native engine hands over right after round 0 is unpacked, before round 1 starts: round 0's results and their tiers. It is a copy; the native
 /// call goes on while the consumer holds it.
 /// </summary>
-internal sealed record LeanRound0(Ft8NativeResult[] Results, byte[] Tiers);
+internal sealed record LeanRound0(Ft8NativeResult[] Results, byte[] Tiers)
+{
+    /// <summary>PATH-LOG: the <see cref="LeanOrigin"/> of each result; empty unless <see cref="LeanCycleParams.WantOrigin"/> was set.</summary>
+    public byte[] Origins { get; init; } = [];
+}

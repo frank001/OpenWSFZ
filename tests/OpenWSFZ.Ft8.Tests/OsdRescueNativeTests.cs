@@ -67,9 +67,9 @@ public sealed class OsdRescueNativeTests : IDisposable
         return Ft8Decoder.NormalisePcm(pcm, 0.20f);
     }
 
-    private static float[] DamagedCycle() => Noisy(SnrDb, Frame(1500.0, damaged: true));
+    internal static float[] DamagedCycle() => Noisy(SnrDb, Frame(1500.0, damaged: true));
 
-    private static float[] IntactCycle() => Noisy(SnrDb, Frame(1500.0, damaged: false));
+    internal static float[] IntactCycle() => Noisy(SnrDb, Frame(1500.0, damaged: false));
 
     private static LeanCycleOutcome Lean(float[] pcm, bool osd, int threads = 2, int? budgetMs = null)
         => Ft8LibInterop.DecodeLeanCycle(pcm, new LeanCycleParams(threads, BudgetMs: budgetMs, NoTierB: true, StartRetry: true, OsdRescue: osd));

@@ -52,9 +52,9 @@ public sealed class OsdWeakNativeTests : IDisposable
         return Ft8Decoder.NormalisePcm(pcm, 0.20f);
     }
 
-    private static float[] WeakCycle() => Cycle(WeakSnrDb, WeakSeed);
+    internal static float[] WeakCycle() => Cycle(WeakSnrDb, WeakSeed);
 
-    private static float[] StrongCycle() => Cycle(StrongSnrDb, 1);
+    internal static float[] StrongCycle() => Cycle(StrongSnrDb, 1);
 
     private static LeanCycleOutcome Lean(float[] pcm, bool weak, bool rescue = false, int threads = 2, bool noTierB = false, int? budgetMs = null)
         => Ft8LibInterop.DecodeLeanCycle(pcm, new LeanCycleParams(threads, BudgetMs: budgetMs, Rounds: true, NoTierB: noTierB, Thin: Ft8Decoder.LeanThin,

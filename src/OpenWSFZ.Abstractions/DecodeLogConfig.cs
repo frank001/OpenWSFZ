@@ -17,8 +17,9 @@ public sealed record DecodeLogConfig
 
     /// <summary>Deserialization constructor (parameter defaults mirror the initialisers).</summary>
     [JsonConstructor]
-    public DecodeLogConfig(bool enabled = false, string path = "ALL.TXT", double dialFrequencyMHz = 0.0)
+    public DecodeLogConfig(bool enabled = false, string path = "ALL.TXT", double dialFrequencyMHz = 0.0, bool pathLog = true)
     {
+        PathLog          = pathLog;
         Enabled          = enabled;
         Path             = path;
         DialFrequencyMHz = dialFrequencyMHz;
@@ -40,4 +41,10 @@ public sealed record DecodeLogConfig
     /// Default: <c>0.0</c> (unconfigured; will appear as "0.000" in the log).
     /// </summary>
     public double DialFrequencyMHz { get; init; } = 0.0;
+
+    /// <summary>
+    /// PATH-LOG (FR-183): with the decode log on, also write which decode path made each row to <c>decode-paths.csv</c> in the same folder.
+    /// Default: <c>true</c>. No UI control.
+    /// </summary>
+    public bool   PathLog          { get; init; } = true;
 }

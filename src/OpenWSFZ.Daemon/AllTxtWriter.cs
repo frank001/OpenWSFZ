@@ -32,13 +32,19 @@ public sealed class AllTxtWriter
 {
     private readonly IConfigStore          _configStore;
     private readonly ILogger<AllTxtWriter> _logger;
+    private readonly DecodePathLogWriter?  _pathLog;
 
     /// <param name="configStore">Provides enabled/path config for the decode log.</param>
     /// <param name="logger">Logger for write-failure warnings.</param>
     public AllTxtWriter(
         IConfigStore           configStore,
         ILogger<AllTxtWriter>  logger)
+        : this(configStore, logger, pathLog: null) { }
+
+    /// <summary>As above, with the path log (FR-183) fed from every list this writer writes.</summary>
+    internal AllTxtWriter(IConfigStore configStore, ILogger<AllTxtWriter> logger, DecodePathLogWriter? pathLog)
     {
+        _pathLog     = pathLog;
         _configStore = configStore;
         _logger      = logger;
     }
@@ -82,23 +88,23 @@ public sealed class AllTxtWriter
                 Directory.CreateDirectory(dir);
 
             // Open in append mode (create if absent), write all lines, close (D2).
-            await using var writer = new StreamWriter(path, append: true, System.Text.Encoding.ASCII)
+            await using (var writer = new StreamWriter(path, append: true, System.Text.Encoding.ASCII)
             {
                 NewLine = "\r\n"
-            };
-
-            string date = cycleUtc.ToString("yyMMdd");
-
-            foreach (var result in results)
+            })
             {
-                // "17:29:30" → "172930"
-                string timePart = result.Time.Replace(":", "", StringComparison.Ordinal);
-                string timestamp = $"{date}_{timePart}";
-
-                // D5: exact WSJT-X column layout.
-                string line = $"{timestamp}     {dialMhz:F3} Rx FT8 {result.Snr,6} {result.Dt,4:F1} {result.FreqHz,4} {result.Message}";
-                await writer.WriteLineAsync(line);
+                foreach (var result in results)
+                {
+                    // D5: exact WSJT-X column layout.
+                    string line = $"{DecodeLogFormat.Timestamp(cycleUtc, result.Time)}     {DecodeLogFormat.Dial(dialMhz)} Rx FT8 " +
+                        $"{result.Snr,6} {DecodeLogFormat.Dt(result.Dt),4} {result.FreqHz,4} {result.Message}";
+                    await writer.WriteLineAsync(line);
+                }
             }
+
+            // FR-183: the same list, after its lines are on disk. The path writer keeps its own failures to itself.
+            if (_pathLog is not null)
+                await _pathLog.AppendShownAsync(cycleUtc, dialMhz, results);
         }
         catch (IOException ex)
         {
