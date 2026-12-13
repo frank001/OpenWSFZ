@@ -20,6 +20,9 @@ public sealed class DecodePumpOsdTests
     private static readonly DecodeResult Plain = new("12:00:00", -10, 0.2, 1500, "CQ Q1ABC JO22");
     private static readonly DecodeResult Rescued = new("12:00:00", -18, 0.2, 2100, "CQ Q2DEF JO33") { OsdRescued = true };
 
+    private static readonly DecodeResult Actionable = Rescued with { Message = "CQ Q3GHI JO44", OsdActionable = true };
+    private static readonly DecodeResult Unconfirmed = Rescued with { Message = "Q1ABC Q2DEF -05", OsdUnconfirmed = true };
+
     private sealed class Rig
     {
         public readonly List<DecodeResult> Panel = [];
@@ -76,6 +79,61 @@ public sealed class DecodePumpOsdTests
         rig.Panel.Should().Equal(Plain, Rescued);
         rig.AllTxt.Should().Equal(Plain, Rescued);
         foreach (var name in rig.Feeds.Keys) rig.Drain(name).Should().BeEmpty("{0} must receive exactly what it receives with the setting off", name);
+    }
+
+    [Fact(DisplayName = "FR-180: a batch of OSD rows with an actionable one reaches the spot uploader and the external feed, without the unconfirmed row, and no QSO service at all")]
+    public async Task ActionableBatch_ReachesReportingOnly()
+    {
+        var rig = new Rig();
+
+        await rig.Build([], []).PublishSecondAsync([Actionable, Unconfirmed], Cycle, Dial, batchNumber: 5);
+
+        rig.Panel.Should().Equal(Actionable, Unconfirmed);
+        rig.AllTxt.Should().Equal(Actionable, Unconfirmed);
+        foreach (var name in new[] { "answerer", "caller", "hound" }) rig.Drain(name).Should().BeEmpty("{0} gets no OSD row and no OSD-only batch", name);
+        foreach (var name in new[] { "external", "psk" }) rig.Drain(name).Should().ContainSingle().Which.Results.Should().Equal(Actionable);
+    }
+
+    [Fact(DisplayName = "FR-180: a batch of only unconfirmed rows reaches the panel and ALL.TXT and no channel")]
+    public async Task UnconfirmedBatch_ReachesNoChannel()
+    {
+        var rig = new Rig();
+
+        await rig.Build([], []).PublishSecondAsync([Unconfirmed], Cycle, Dial, batchNumber: 5);
+
+        rig.Panel.Should().Equal(Unconfirmed);
+        rig.AllTxt.Should().Equal(Unconfirmed);
+        foreach (var name in rig.Feeds.Keys) rig.Drain(name).Should().BeEmpty();
+    }
+
+    [Fact(DisplayName = "FR-180: in a mixed batch, on either publish path, the services get the ordinary rows and reporting also the actionable one")]
+    public async Task MixedBatch_ByKind()
+    {
+        var rig = new Rig();
+        await rig.Build([Plain, Actionable, Unconfirmed], [Plain, Actionable, Unconfirmed]).RunAsync(OneWindow(), CancellationToken.None);
+
+        foreach (var name in new[] { "answerer", "caller", "hound" })
+            rig.Drain(name).SelectMany(b => b.Results).Should().Equal([Plain, Plain], "{0} must never get an OSD row", name);
+        foreach (var name in new[] { "external", "psk" })
+            rig.Drain(name).SelectMany(b => b.Results).Should().Equal(Plain, Actionable, Plain, Actionable);
+    }
+
+    [Fact(DisplayName = "FR-182: only a row marked as the QSO partner's reaches the answerer and caller, alone or in a mixed batch; Hound gets none")]
+    public async Task PartnerRow_ReachesTheEngagedServicesOnly()
+    {
+        var partner = Actionable with { Message = "Q9ME Q9PARTNER -05", OsdInQso = true };
+        var rig = new Rig();
+        var pump = rig.Build([], []);
+
+        await pump.PublishSecondAsync([partner, Actionable, Unconfirmed], Cycle, Dial, batchNumber: 5);
+
+        foreach (var name in new[] { "answerer", "caller" }) rig.Drain(name).Should().ContainSingle().Which.Results.Should().Equal(partner);
+        rig.Drain("hound").Should().BeEmpty();
+        foreach (var name in new[] { "external", "psk" }) rig.Drain(name).Should().ContainSingle().Which.Results.Should().Equal(partner, Actionable);
+
+        await pump.PublishFirstAsync([Plain, partner, Actionable], new float[180_000], Cycle, Cycle, Dial);
+        foreach (var name in new[] { "answerer", "caller" }) rig.Drain(name).Should().ContainSingle().Which.Results.Should().Equal(Plain, partner);
+        rig.Drain("hound").Should().ContainSingle().Which.Results.Should().Equal(Plain);
     }
 
     [Fact(DisplayName = "FR-175: an ordinary batch that noise suppression empties is still written, as with the setting off")]

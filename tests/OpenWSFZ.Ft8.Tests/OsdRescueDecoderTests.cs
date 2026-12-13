@@ -259,7 +259,7 @@ public sealed class OsdRescueDecoderTests
 
         batches[^1].Number.Should().Be(Ft8Decoder.LeanBatchOsd);
         batches[^1].Rows.Should().ContainSingle().Which.OsdRescued.Should().BeTrue();
-        log.LastLean.Should().Contain("osd attempts=0 crc=0 published=1 osd_gated_out=1 osdw attempts=0 crc=0 ")
+        log.LastLean.Should().Contain("osd attempts=0 crc=0 published=1 osd_gated_out=1 osd_act=1 osd_unconfirmed=0 osd_qso=0 osdw attempts=0 crc=0 ")
             .And.Contain(" osdw=0.0 ").And.NotContain(" osd=0.0 ", "the rescue's time is printed only when the rescue is on");
     }
 

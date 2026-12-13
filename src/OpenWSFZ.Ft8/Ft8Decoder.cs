@@ -206,6 +206,21 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <summary>OSD-RESCUE (FR-172): the callsigns heard, fed every cycle so that the gate is warm when the setting is turned on.</summary>
     private readonly OsdSeenGate _osdSeen = new();
 
+    /// <summary>OSD-ACT (FR-179): the pairs and grids heard, fed every cycle at the same point and from the same rows as the gate.</summary>
+    private readonly OsdActTest _osdAct = new();
+
+    private volatile bool _osdShowUnconfirmed;
+
+    /// <summary>
+    /// OSD-ACT (FR-181): sets <c>decoder.osdShowUnconfirmed</c>. <c>false</c> (the default): an ordered-statistics row that fails the live test is not published at all,
+    /// only counted. <c>true</c>: it is published marked <see cref="DecodeResult.OsdUnconfirmed"/>. Takes effect on the next cycle.
+    /// </summary>
+    public void SetOsdShowUnconfirmed(bool enabled)
+        => _osdShowUnconfirmed = enabled;
+
+    /// <summary>OSD-ACT (FR-181): the read-back of <see cref="SetOsdShowUnconfirmed"/>.</summary>
+    public bool OsdShowUnconfirmed => _osdShowUnconfirmed;
+
     private volatile bool _coherentFallbackResidualCandidates;   // the object starts false; the daemon sets the configured value (default false) before the first cycle
 
     /// <summary>
@@ -702,6 +717,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         // OSD-RESCUE (FR-175): ordered-statistics rows are not mapped with their batch; they are gated after every other stage of the cycle and published last, so
         // that every other row is exactly what it is with the setting off. "heard" collects the cycle's ordinary published texts and is recorded only AFTER that gating.
         var heard = new List<string>();
+        bool showUnconfirmed = _osdShowUnconfirmed;   // OSD-ACT: read once per cycle
         List<DecodeResult> MapLean(
             Ft8NativeResult[] results, byte[] tiers, int lo, int hi, int xcBatch, int? pathOverride = null, bool crossCycle = false)
         {
@@ -874,7 +890,9 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         }
         // OSD-RESCUE (FR-172, FR-175): now that every other stage has published, gate the ordered-statistics rows (round-0 rows native returned and did nothing else with).
         // A text any other tier published in the cycle is not published again; a refused row is remembered nowhere; an OSD row is never a prior and never "heard".
-        int osdRows = 0, osdGatedOut = 0;
+        // OSD-ACT (FR-179, FR-180): of those past the gate, only a row that passes the live test is actionable; the rest are not published unless the operator asks to
+        // see them, and then carry the mark. A row left out here leaves no trace: it is not mapped, so it is not in the cycle's texts either.
+        int osdRows = 0, osdGatedOut = 0, osdActionable = 0, osdUnconfirmed = 0, osdQso = 0;
         var osdBatch = new List<DecodeResult>();
         for (int ri = 0; ri < outcome.Results.Length && ri < outcome.Tiers.Length; ri++)
         {
@@ -886,12 +904,23 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
                 osdGatedOut++;
                 continue;
             }
+            // FR-182: a row addressed to us from the partner of the QSO in progress is actionable whatever the live test says: the engagement is the evidence.
+            bool inQso = IsFromEngagedPartner(msg, qsoAp);
+            bool actionable = inQso || _osdAct.IsActionable(msg, cycleStart);
+            if (!actionable && !showUnconfirmed)
+            {
+                osdUnconfirmed++;
+                continue;
+            }
             var row = MapLeanRow(outcome.Results[ri], LeanTier.Osd, seen, timeStr, currentBand, pathOverride: null);
             if (row is null) continue;
             osdRows++;
-            osdBatch.Add(row);
+            if (actionable) osdActionable++; else osdUnconfirmed++;
+            if (inQso) osdQso++;
+            osdBatch.Add(row with { OsdActionable = actionable, OsdUnconfirmed = !actionable, OsdInQso = inQso });
         }
         _osdSeen.Record(heard, cycleStart);   // after the gating: a call heard this cycle must not hide that it was also heard before
+        _osdAct.Record(heard, cycleStart);    // likewise: a row is judged on earlier cycles only
         if (osdBatch.Count > 0)
         {
             mappedTotal += osdBatch.Count;
@@ -905,7 +934,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         // "osd" are the rescue's (0 when only OSD-WEAK is on); published= / osd_gated_out= count the rows of BOTH steps, which share the tier and the gate.
         var osdInvariant = System.Globalization.CultureInfo.InvariantCulture;
         string osdCounts = !(request.OsdRescue || request.OsdWeak) ? ""
-            : $" osd attempts={st.OsdAttempts} crc={st.OsdCrcValid} published={osdRows} osd_gated_out={osdGatedOut}"
+            : $" osd attempts={st.OsdAttempts} crc={st.OsdCrcValid} published={osdRows} osd_gated_out={osdGatedOut} osd_act={osdActionable} osd_unconfirmed={osdUnconfirmed} osd_qso={osdQso}"
               + (request.OsdWeak ? $" osdw attempts={st.OsdWeakAttempts} crc={st.OsdWeakCrcValid}" : "");
         string osdCpu = (request.OsdRescue ? string.Create(osdInvariant, $" osd={st.OsdCpuUs / 1000.0:F1}") : "")
             + (request.OsdWeak ? string.Create(osdInvariant, $" osdw={st.OsdWeakCpuUs / 1000.0:F1}") : "");
@@ -941,6 +970,25 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             "Cycle {Time}: {Count} decode(s) found, elapsed={Elapsed} ms.",
             timeStr, mappedTotal, sw.ElapsedMilliseconds);
         return rest;
+    }
+
+    /// <summary>
+    /// OSD-ACT (FR-182): whether <paramref name="message"/> is addressed to us from the partner of the QSO in progress: two readable call fields, the first our call and the
+    /// second the partner's, compared as the packed 28-bit values the QSO services armed the decoder with. The services arm them only while engaged with a partner and
+    /// clear them on every return to idle, so a bare CQ has none; <c>null</c> (idle, calling CQ, or a call that does not pack) means no.
+    /// </summary>
+    internal static bool IsFromEngagedPartner(string message, Ft8ApConstraints? engaged)
+    {
+        if (engaged is not { MycallBits.Length: >= 4, HiscallBits.Length: >= 4 }) return false;
+        var (calls, hashed) = OsdSeenGate.Fields(message);
+        if (hashed || calls.Count != 2) return false;
+        return Packs(calls[0], engaged.MycallBits) && Packs(calls[1], engaged.HiscallBits);
+
+        static bool Packs(string call, byte[] bits)
+        {
+            byte[] packed = Ft8CallsignPacker.Pack28(call);
+            return packed.Length >= 4 && packed.AsSpan(0, 4).SequenceEqual(bits.AsSpan(0, 4));
+        }
     }
 
     /// <summary>

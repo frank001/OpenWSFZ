@@ -1334,6 +1334,26 @@ select#dial-freq {
 .fox-worked-badge { font-weight: 600; color: var(--color-muted); }
 .hound-notice-line2 { display: block; }
 
+/* ── Decode table — unconfirmed rescue rows (FR-181) ───────────────────── */
+/* Dimmed italic text and a warning-coloured "unconf" tag: visible at a glance, and the tag carries the
+   meaning in words. Such a row has no click or double-click. */
+#decodes-table tr.decode-unconfirmed td {
+  color: var(--color-muted);
+  font-style: italic;
+}
+.unconfirmed-badge {
+  display: inline-block;
+  margin-right: 0.35em;
+  padding: 0 0.3em;
+  border: 1px solid var(--color-warning);
+  border-radius: 3px;
+  color: var(--color-warning);
+  font-size: 0.72em;
+  font-style: normal;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
 /* ── Decode table — rows addressed to the operator ──────────────────────── */
 /* Subdued red marks any decoded row whose message contains the operator's   */
 /* callsign as a token, alerting the operator to activity directed at them.  */

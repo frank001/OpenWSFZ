@@ -740,6 +740,10 @@ public sealed class QsoCallerService : BackgroundService, IQsoController
 
         var tx = _configStore.Current.Tx ?? new TxConfig();
 
+        // FR-182: an ordered-statistics row is acted on only from the partner of the QSO in progress: none while calling CQ (no partner yet), so none records a
+        // responder or starts a QSO.
+        batch = QsoMessageParsing.OnlyPartnerOsdRows(batch, _callerState is CallerState.Idle or CallerState.TxCq or CallerState.WaitAnswer ? null : _partner, tx.Callsign ?? "");
+
         // late-batches-in-qso: a supplementary batch never takes the cycle paths below (no retry, no skip guard,
         // no CQ repeat, no pending responder).
         if (batch.BatchNumber > 1)

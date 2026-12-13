@@ -50,6 +50,8 @@ public sealed record DecoderConfig
         bool osdRescue = true,
         // OSD-WEAK (FR-177): in the constructor with its default (true, the Captain's "Default ON" of 2026-12-13), for the same reason as the fields above.
         bool osdWeak = true,
+        // OSD-ACT (FR-181): in the constructor with its default (false, the Captain's lean to hiding them), for the same reason as the fields above.
+        bool osdShowUnconfirmed = false,
         // CQ-AP: in the constructor with its default (false), for the same reason as the fields above.
         bool cqApEnabled = false,
         // COH-RES-CAND v2: in the constructor with its default (false), for the same reason as the fields above.
@@ -78,6 +80,7 @@ public sealed record DecoderConfig
         StartCutRetry = startCutRetry;
         OsdRescue = osdRescue;
         OsdWeak = osdWeak;
+        OsdShowUnconfirmed = osdShowUnconfirmed;
         CqApEnabled = cqApEnabled;
         CoherentFallbackResidualCandidates = coherentFallbackResidualCandidates;
         CrossCyclePrior = crossCyclePrior;
@@ -251,6 +254,13 @@ public sealed record DecoderConfig
     /// control); the POST is an overlay. Read once per cycle; takes effect on the next cycle.
     /// </summary>
     public bool OsdWeak { get; init; } = true;
+
+    /// <summary>
+    /// OSD-ACT (FR-181): an ordered-statistics row is actionable only when the live test passes (FR-179). <c>false</c>, the default (an absent key reads <c>false</c>, as
+    /// does a missing <c>decoder</c> section): a row that fails is not shown, logged or sent anywhere, only counted. <c>true</c>: it is shown in the panel with a mark,
+    /// written to ALL.TXT, sent nowhere and not selectable. Config file and API only (no Settings-page control); the POST is an overlay. Read once per cycle.
+    /// </summary>
+    public bool OsdShowUnconfirmed { get; init; }
 
     /// <summary>
     /// CQ-AP: when <c>true</c>, a candidate whose normal decode attempt failed (the QSO-context AP attempt included) gets ONE more attempt, a CQ a-priori

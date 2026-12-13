@@ -91,6 +91,17 @@ export function foxRowTitle(cls) {
   return 'DXpedition Fox (FT8 DXpedition mode). Double-click to call it; Hound mode switches on for this call and off again when it ends.';
 }
 
+/** OSD-ACT (FR-181): the tag on a row that failed the live test, and its tooltip. */
+export const UNCONFIRMED_TAG = 'unconf';
+export const UNCONFIRMED_TITLE =
+  'Unconfirmed: a weak-signal rescue decode that nothing heard earlier backs up, so it may be wrong. It is not sent anywhere and cannot be answered or selected.';
+
+/**
+ * OSD-ACT (FR-181): whether a decode is one the operator may see but not act on (the daemon's `osdUnconfirmed`, sent only when true).
+ * @param {{osdUnconfirmed?: boolean}|null|undefined} decode
+ */
+export const isUnconfirmedRow = (decode) => decode?.osdUnconfirmed === true;
+
 /** The tooltip of the "worked" tag (design D5a). */
 export const WORKED_TAG_TITLE =
   'Already in your log on this band. A Fox counts one QSO per band; calling it again takes a slot from another Hound.';

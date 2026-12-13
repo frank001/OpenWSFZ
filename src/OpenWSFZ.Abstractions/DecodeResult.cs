@@ -70,9 +70,30 @@ public sealed record DecodeResult(
     public ApKind ApKind { get; init; }
 
     /// <summary>
-    /// OSD-RESCUE (FR-173): <c>true</c> for a row the ordered-statistics rescue made and the gate let through. Such a row is shown and logged like any decode, but is
-    /// given to no automatic QSO service, spot uploader or external reporting feed. <b>Not serialised</b> (the decode panel, ALL.TXT and the UDP datagrams are unchanged).
+    /// OSD-RESCUE (FR-173): <c>true</c> for a row an ordered-statistics step made and the gate let through. Such a row is given to no automatic QSO service, whatever
+    /// else it is; the spot uploader and the external reporting feed get it only when it is <see cref="OsdActionable"/>. <b>Not serialised</b>.
     /// </summary>
     [JsonIgnore]
     public bool OsdRescued { get; init; }
+
+    /// <summary>
+    /// OSD-ACT (FR-179, FR-180): <c>true</c> for an ordered-statistics row that passed the live test: it goes to the spot uploader and the external reporting feed.
+    /// <b>Not serialised</b>.
+    /// </summary>
+    [JsonIgnore]
+    public bool OsdActionable { get; init; }
+
+    /// <summary>
+    /// OSD-ACT (FR-182): <c>true</c> for an ordinary-rule exception: an ordered-statistics row addressed to us from the partner of the QSO in progress when it was
+    /// decoded. It is the only kind of ordered-statistics row the service running a QSO is given, and that service checks the partner again. <b>Not serialised</b>.
+    /// </summary>
+    [JsonIgnore]
+    public bool OsdInQso { get; init; }
+
+    /// <summary>
+    /// OSD-ACT (FR-181): <c>true</c> only for an ordered-statistics row that failed the live test and is shown because <c>decoder.osdShowUnconfirmed</c> is on. The
+    /// panel marks it and lets nothing start from it. Serialised (<c>osdUnconfirmed</c>) only when true, so every other row is as before; ALL.TXT keeps its format.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OsdUnconfirmed { get; init; }
 }
