@@ -8,6 +8,8 @@
 Positions come from BIT-METRICS's probe.jsonl. W-AMP = ftz_test_osd_rescue (shipped library) on amp LLRs built from the shipped library's own waterfall;
 W-COH = ftz_test_osd (shipped library) on the V3 LLRs that the REF library's ft8_coherent_fallback_sets_at returns.
 The gate is replayed causally as OsdSeenGate does it, then IsPlausibleMessage. No build, no replay, no src/ or native/ change.
+TEXTS: the REF library predates the DXpedition (0.1) and RTTY Roundup (3) message types the shipped decoder unpacks (shim 20260089/91), so words of those two
+types get their text from the shipped decoder itself: each payload is synthesised as a clean signal and decoded by ftz_decode_cycle. No build.
 HK-037 / NFR-021: texts are written only under _qa-scratch/gate-wide (outside git) and read by code only; stdout and the committed JSON carry counts.
 """
 from __future__ import annotations
@@ -118,6 +120,59 @@ def osd_word(llr):
     return a91
 
 
+# ------------------------------------------------------------------------------------------------------------------ the shipped decoder's text for a payload
+COSTAS = (3, 1, 4, 0, 6, 5, 2)
+SYNTH_F0, SYNTH_DF, SYNTH_PER_CYCLE, SYNTH_AMP, SYNTH_NOISE, SYNTH_START = 300.0, 150.0, 16, 0.05, 0.001, 6000
+
+
+def msg_type(a91):
+    """(i3, n3) of a payload, as ftx_message_get_type reads them."""
+    return (a91[9] >> 3) & 7, ((a91[8] << 2) & 4) | ((a91[9] >> 6) & 3)
+
+
+def shipped_only_type(a91):
+    i3, n3 = msg_type(a91)
+    return i3 == 3 or (i3 == 0 and n3 == 1)
+
+
+def tones_of(a91, gen):
+    bits = [(a91[i // 8] >> (7 - i % 8)) & 1 for i in range(77)]
+    cw = BP.codeword_from_payload(bits, gen)
+    data = [BP.GRAY[cw[i] * 4 + cw[i + 1] * 2 + cw[i + 2]] for i in range(0, 174, 3)]
+    return list(COSTAS) + data[:29] + list(COSTAS) + data[29:] + list(COSTAS)
+
+
+def synth(signals, gen):
+    """[(a91, freq)] -> one clean 15 s cycle, continuous-phase 8-FSK, with a faint seeded noise floor."""
+    pcm = np.random.default_rng(1).normal(0.0, SYNTH_NOISE, 180000)
+    for a91, f0 in signals:
+        freqs = np.repeat([f0 + 6.25 * t for t in tones_of(a91, gen)], 1920)
+        pcm[SYNTH_START:SYNTH_START + len(freqs)] += SYNTH_AMP * np.sin(2 * np.pi * np.cumsum(freqs) / 12000.0)
+    pcm = pcm.astype(np.float32)
+    return np.ascontiguousarray(pcm * np.float32(BP.PCM_TARGET_RMS / np.sqrt(np.mean(pcm.astype(np.float64) ** 2))), dtype=np.float32)
+
+
+def shipped_texts(payloads):
+    """{a91: the shipped decoder's text, or None when it returns none even for the payload alone}."""
+    gen, dec = BP.load_generator(), S.Shipped(8)
+    out = {}
+
+    def decode(group):
+        results, _c, _s = dec.decode(synth([(a, SYNTH_F0 + SYNTH_DF * i) for i, a in enumerate(group)], gen))
+        for i, a in enumerate(group):
+            near = [r["m"] for r in results if abs(r["f"] - (SYNTH_F0 + SYNTH_DF * i)) <= 3]
+            if near:
+                out[a] = near[0]
+
+    todo = sorted(set(payloads))
+    for k in range(0, len(todo), SYNTH_PER_CYCLE):
+        decode(todo[k:k + SYNTH_PER_CYCLE])
+    for a in [a for a in todo if a not in out]:
+        decode([a])
+        out.setdefault(a, None)
+    return out
+
+
 def sets_at(pcm, f, t):
     res = B1.SetsResult()
     raw = (C.c_double * (5 * 174))()
@@ -138,7 +193,7 @@ def work(task):
         llr = BPR.extract(wf, True, f, t)
         a91 = None if llr is None else amp_word(llr)
         if a91 is not None:
-            recs.append({"arm": "AMP", "pos": pos, "stamp": stamp, "cf": f, "ct": t, "f": f, "t": t, "m": S.unpack(a91)})
+            recs.append({"arm": "AMP", "pos": pos, "stamp": stamp, "cf": f, "ct": t, "f": f, "t": t, "m": S.unpack(a91), "p": a91.hex()})
 
     for f, t, score in strong:
         amp("S", f, t, score)
@@ -148,13 +203,14 @@ def work(task):
         res, v3 = sets_at(pcm, f, t)
         a91 = osd_word(v3)
         if a91 is not None:
-            recs.append({"arm": "COH", "pos": "W", "stamp": stamp, "cf": f, "ct": t, "f": float(f + res.est_df_hz), "t": float(t + res.est_dt_s), "m": S.unpack(a91)})
+            recs.append({"arm": "COH", "pos": "W", "stamp": stamp, "cf": f, "ct": t, "f": float(f + res.est_df_hz), "t": float(t + res.est_dt_s), "m": S.unpack(a91), "p": a91.hex()})
     for f, t, _score in b6:
         res, v3 = sets_at(pcm, f, t)
         if res.walk_set == 0:
             n["VSIGN positions"] += 1
             a91 = osd_word(v3)
             walk = bytes(res.walk_a91)
+            n["VSIGN no word"] += a91 is None
             n["VSIGN same"] += a91 is not None and a91[:9] == walk[:9] and (a91[9] & 0xF8) == (walk[9] & 0xF8)    # the 77 payload bits
     n.update({"P-WEAK": len(weak), "P-STRONG": len(strong), "B6": len(b6)})
     return recs, n
@@ -171,14 +227,27 @@ def run(a):
     if a.cycles and a.cycles < len(cycles):
         cycles = sorted(random.Random(S.SEED_CYCLES).sample(cycles, a.cycles))
     tasks = [(st, *positions(probe[st])) for st in cycles]
-    total = collections.Counter()
-    with open(os.path.join(OUT, "words.jsonl"), "w", encoding="utf-8") as fh, ProcessPoolExecutor(a.workers) as ex:
+    total, words = collections.Counter(), []
+    with ProcessPoolExecutor(a.workers) as ex:
         for i, (recs, n) in enumerate(ex.map(work, tasks, chunksize=1)):
-            fh.writelines(json.dumps(r) + "\n" for r in recs)
+            words += recs
             total.update(n)
             if i % 200 == 199:
-                fh.flush()
                 print(f"  {i + 1}/{len(tasks)} cycles  {time.time() - t0:.0f} s", flush=True)
+    # texts for the two types the reference library cannot render, from the shipped decoder; a sample of the other types checks the route
+    new_types = [bytes.fromhex(r["p"]) for r in words if shipped_only_type(bytes.fromhex(r["p"]))]
+    control = {bytes.fromhex(r["p"]): r["m"] for r in words if r["m"] is not None and msg_type(bytes.fromhex(r["p"]))[0] in (1, 2, 4) and "<" not in r["m"]}
+    sample = random.Random(S.SEED_CYCLES).sample(sorted(control), min(200, len(control)))
+    texts = shipped_texts(new_types + sample)
+    same = sum(texts[p] is not None and S.norm(texts[p]) == S.norm(control[p]) for p in sample)
+    for r in words:
+        p = bytes.fromhex(r["p"])
+        if shipped_only_type(p):
+            r["m"] = texts[p]
+    total.update({"shipped-only type words": len(new_types), "shipped-only type payloads without text": sum(texts[p] is None for p in set(new_types)),
+                  "route control": len(sample), "route control same text": same})
+    with open(os.path.join(OUT, "words.jsonl"), "w", encoding="utf-8") as fh:
+        fh.writelines(json.dumps(r) + "\n" for r in words)
     if len(cycles) == info["cycles"]:
         assert (total["P-WEAK"], total["P-STRONG"], total["B6"]) == (N_WEAK, N_STRONG, N_B6), dict(total)
     out = {"cycles": len(cycles), "cycles_in_night": info["cycles"], "counts": dict(total), "delta_s": info["delta_s"], "wall_s": round(time.time() - t0, 1), "workers": a.workers,
@@ -282,6 +351,8 @@ def report(a):
               "Cplus_pass": len(tier4 & strong_words) / len(tier4) >= C_PLUS_MIN,
               "Vsign_positions": n_vs, "Vsign_same_word": n.get("VSIGN same", 0), "Vsign_share": round(n.get("VSIGN same", 0) / max(1, n_vs), 4),
               "Vsign_pass": n.get("VSIGN same", 0) / max(1, n_vs) >= V_SIGN_MIN,
+              "Vsign_no_word": n.get("VSIGN no word", 0), "Vsign_other_word": n_vs - n.get("VSIGN same", 0) - n.get("VSIGN no word", 0),
+              "route_control": n.get("route control", 0), "route_control_same_text": n.get("route control same text", 0),
               "Cgate_replayed_published": len(live_like), "Cgate_live_published": LIVE_PUBLISHED, "Cgate_live_gated_out": LIVE_GATED_OUT,
               "Cgate_ratio": round(len(live_like) / LIVE_PUBLISHED, 4), "Cgate_pass": abs(len(live_like) / LIVE_PUBLISHED - 1) <= C_GATE_TOL}
     if full:
