@@ -2,7 +2,7 @@
 """SEARCH-PROBE (ruling 2026-12-13-1143 section 2, the Product Owner's "proceed"): does a higher candidate cap or a lower score threshold find the messages we miss?
 
   python bm_search.py stage1                 # the 105 cycles of the 108 MISS-109 rows, arms base / CAP / THR / BOTH
-  python bm_search.py stage2 --arm NAME      # the whole night, base against one arm (only if Stage 1 gives >= 30 new matched)
+  python bm_search.py stage2 --arms BOTH,B8  # the whole night, base against the named arms
 
 The shipped library (pinned), the live flags and the daemon's time budget; only ftz_params_t.min_score and .max_candidates differ between arms. No build.
 A zero leaves the engine's default: base passes (0, 0). max_candidates is passed only by the CAP arms (an explicit 140 would also cut the residual rounds' cap from 200);
@@ -27,9 +27,10 @@ sys.path.insert(0, HERE)
 import bm_miss109 as M  # noqa: E402
 
 R, S = M.R, M.S
-ARMS = {"base": (0, 0), "CAP": (256, 0), "THR": (0, 7), "BOTH": (256, 7)}      # (max_candidates, min_score); 0 = the engine's default
+ARMS = {"base": (0, 0), "CAP": (256, 0), "THR": (0, 7), "BOTH": (256, 7), "B8": (256, 8)}      # (max_candidates, min_score); 0 = the engine's default
 BUDGET_MS, FLAG_BUDGET = 13000 - 250, 2                                         # Ft8Decoder.SubtractionCycleBudget - CoherentFallbackPublishReserve
 T_NEAR, F_AT, F_WIDE = 0.16, 2.0, 10.0
+STAGE1_ARMS = ("base", "CAP", "THR", "BOTH")
 assert BUDGET_MS == 12750
 
 
@@ -114,6 +115,7 @@ def analyse(run, arms, night, stamps):
         out[a] = {"new_matched": new_m, "new_not_wsjtx": len(new_o), "lost_matched": lost_m, "lost_not_wsjtx": lost_o, "net_matched": new_m - lost_m,
                   "matched_published_total": sum(matched(st, n, f) for st in stamps for n, (f, _m) in published(run[a][st]).items()), "new_OSD_tier_rows_not_counted": osd_new,
                   "cpu_ms_per_cycle_mean": round(statistics.fmean(cpu), 1), "cpu_ms_per_cycle_median": round(statistics.median(cpu), 1),
+                  "cpu_ms_per_cycle_p95": round(sorted(cpu)[int(0.95 * (len(cpu) - 1))], 1),
                   "wall_ms_median": round(statistics.median(wall), 1), "wall_ms_p95": round(wall[int(0.95 * (len(wall) - 1))], 1), "wall_ms_max": round(wall[-1], 1),
                   "abandoned_cycles": sum(run[a][st]["abandoned"] for st in stamps), "cycles_round0_count_ge_140": sum(len(run[a][st]["cands"]) >= 140 for st in stamps),
                   "cycles_round0_count_ge_256": sum(len(run[a][st]["cands"]) >= 256 for st in stamps)}
@@ -177,12 +179,12 @@ def stage1(a):
     rows, none, words, delta, near = miss_rows(night)
     stamps = sorted({r[0] for r in rows})
     assert (len(rows), len(stamps)) == (108, 105), (len(rows), len(stamps))
-    run = decode_cycles(stamps, list(ARMS), a.threads)
+    run = decode_cycles(stamps, list(STAGE1_ARMS), a.threads)
     json.dump(run, open(os.path.join(S.OUT, "search_stage1_run.json"), "w"))
-    table, used = analyse(run, list(ARMS), night, stamps)
+    table, used = analyse(run, list(STAGE1_ARMS), night, stamps)
     ok, _ = R.plausible(sorted({m for x in run for st in run[x] for _f, _d, _t, m in run[x][st]["results"]}))
     live = {st: {S.norm(r["message"]) for r in night["ow"].get(st, [])} for st in stamps}
-    for arm in ARMS:
+    for arm in STAGE1_ARMS:
         got = 0
         for st, f, dt, _snr in rows:
             want = words[(st, f, dt)]
@@ -200,20 +202,21 @@ def stage1(a):
 def stage2(a):
     night = S.read_night()
     stamps = S.cycle_list()
-    arms = ["base", a.arm]
+    arms = ["base"] + a.arms.split(",")
+    assert len(arms) > 1 and all(x in ARMS for x in arms)
     run = decode_cycles(stamps, arms, a.threads)
-    json.dump(run, open(os.path.join(S.OUT, f"search_stage2_{a.arm}_run.json"), "w"))
+    json.dump(run, open(os.path.join(S.OUT, f"search_stage2_run.json"), "w"))
     table, used = analyse(run, arms, night, stamps)
     out = {"cycles": len(stamps), "arms": table, "filter_assemblies_sha256": used, "shipped_sha256": S.sha(S.SHIPPED), "shipped_pin": S.SHIPPED_PIN,
            "script_sha256": S.sha(os.path.abspath(__file__))}
-    json.dump(out, open(os.path.join(S.OUT, f"search_stage2_{a.arm}.json"), "w"), indent=1)
+    json.dump(out, open(os.path.join(S.OUT, f"search_stage2.json"), "w"), indent=1)
     print(json.dumps(out, indent=1))
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("mode", choices=["stage1", "stage2"])
-    ap.add_argument("--arm", choices=[k for k in ARMS if k != "base"])
+    ap.add_argument("--arms", default="BOTH,B8")
     ap.add_argument("--threads", type=int, default=8)
     a = ap.parse_args()
     (stage1 if a.mode == "stage1" else stage2)(a)
