@@ -1,0 +1,106 @@
+# Architect to QA: GATE-WIDE, a correct OSD behind the call-check gate on WEAK failed candidates (desk, #362's live-gate idea)
+
+**Stamped:** 2026-12-13 14:33Z (`date -u` 14:33:57Z, when drafting began). **To: QA.**
+- **Desk only**, on files already kept plus offline native calls. **No `src/` or `native/` change, no build, no replay.**
+- Branch `arch/362-call-check` (docs only; #362's comment is the source of this idea).
+
+**The Captain, 2026-12-13:** *"what about 'use the callsign check as a live publish gate for more aggressive decoding'. why did you stop?"*, then *"yes, spec GATE-WIDE for qa"*. I had filed the idea as done because OSD-RESCUE shipped. OSD-RESCUE is its narrowest case: strong candidates only (sync score ≥ 14, `ftz_decoder.h:50`).
+
+🔴 **NFR-021 / HK-037:** aggregates only. Text and calls stay in the reading function. Working files go under `D:\Projects\claude\_qa-scratch\gate-wide\` and are kept.
+🔴 **HK-039:** a review record for the harness before it runs.
+🟢 **Under 2 h** (§7). The Captain's "spec it for qa" asks for the spec; QA asks him before running, as for TB-RECHECK.
+
+## 0. Why here (HK-018: what is on disk)
+
+- **The gate helps only where false decodes, not CPU, are the limit.** TB-RECHECK (today, spec `2026-12-13-1355` §10) found the tier-B retries limited by CPU (+23–46 %, false 2–3). Tier B's own F1b gate is already open in round 0 (T1-ROUND0, `ftz_decoder.c:913-927`). **OSD is the stage that makes many CRC-valid words cheaply, most of them false when ungated**, so it is the stage the gate can unlock.
+- **The night's instrument is the one TB-RECHECK used:** `_qa-scratch\bit-metrics\probe.jsonl`, live night `20261212_2351`, all 2,439 cycles, shipped library `75c07885…` with flags 3805 (OSD-RESCUE on). Round-0 failed positions where tier B ran without a CRC-valid word (P-OWS): **213,110**. Of them, **190,440 have sync score < 14** (my count from `probe.jsonl`), where OSD has never run. The other **22,670** are ≥ 14, where OSD-RESCUE already runs.
+- **The probe's results carry OSD's own words:** 10,488 tier-4 rows (OSD-RESCUE before the managed gate). That makes an exact positive control possible (C+).
+- **No correct OSD has been tried on weak candidates.** Every older OSD figure read the broken vendored OSD (#361; dossier §8); never cite them.
+
+## 1. Positions
+
+- **P-WEAK (headline):** P-OWS with sync score < 14. **190,440.**
+- **P-STRONG (control and gate reach):** the round-0 candidates OSD-RESCUE already treats on this night (score ≥ 14, no tier decoded). QA names how they are read from `probe.jsonl`.
+
+## 2. Arms (each is what a build would do; two only)
+
+| arm | at P-WEAK | build it would mean |
+|---|---|---|
+| **W-AMP** | OSD-RESCUE's own path: amp-metric LLRs, start variants none/4/8/12/16/20, BP then order-2 OSD, first CRC-valid word (`ftz_test_osd_rescue`, `ftz_decoder.h:331-335`; amp LLRs as `qa/decoder-rebuild/bit_profile_rescue.py:61-80`) | lower OSD-RESCUE's score floor (a constant, `FTZ_START_RETRY_MIN_SCORE`) |
+| **W-COH** | order-2 OSD (`ftz_test_osd`) on **tier B's V3 LLRs** at the same position (the `raw` LLR block `ft8_coherent_fallback_sets_at` already returns, reference `0ef023d5…`) | one OSD on LLRs tier B has already computed; no new front end |
+
+Each CRC-valid word then goes through `IsPlausibleMessage` and **the shipped gate, OSD-SEEN**, replayed causally (spec `2026-12-12-2005` §2.2):
+- every callsign field appears in the **seen store** with a last-seen time in an **earlier cycle, at most 60 min ago**; no pair test; a hashed `<...>` field or no call field means refused;
+- **seen store = the probe run's published results of earlier cycles, tier OSD excluded.** The probe has no cross-cycle stage, so the shipped rule "no XC rows in the store" holds by construction. It starts empty at the night's first cycle, as the daemon does.
+
+## 3. Checks, first (mechanical; a failure stops the run and goes to me)
+
+- **C+ (the OSD path is today's):** W-AMP run at P-STRONG reproduces the probe's tier-4 words: same payload at the same candidate for **≥ 99 %** of the 10,488. Judgement bar: anything lower means the harness is not the shipped OSD.
+- **V-SIGN (W-COH's LLRs are fed the right way round):** on the `b_code` 6 positions where V3 itself won the walk (`walk_set` = 0), `ftz_test_osd` on V3's LLRs returns V3's own word in **≥ 99 %**. A confident, correct LLR vector must come back unchanged; failure means a sign or order error.
+- **C-GATE (the replayed gate is the shipped one):** at P-STRONG, the replayed gate's published count against the live night's `osd ... published=` total (468, `Ft8Decoder.cs:907` log line), within **±10 %**. Judgement bar: the probe's store differs from live in the managed stages (QSO-AP, XC); the size of that difference is what this reports.
+
+## 4. What counts (TB-RECHECK's rules, with the one change the gate forces)
+
+Once per (cycle, message), hashed calls normalised:
+- **OLD:** in our published set of that cycle (live `ALL.TXT` ∪ probe results). Counted, no gain.
+- **NEW-W:** NEW and equal to a WSJT-X message of that cycle within ±10 Hz. Real.
+- **NEW-NW:** NEW, not in WSJT-X's log for that cycle.
+
+🔴 **The circularity, and how it is avoided:** the gate already demands that every call was heard, so **T-SEEN cannot judge a word the gate let through**: it would pass by construction. NEW-NW rows that passed the gate are judged **only by tests the gate does not use**:
+- **T-PAIR** (two-call rows): both calls together in another decode that night, at any time, in the pool = WSJT-X's `ALL.TXT` + the probe's non-OSD results; the row's own cycle and same-text copies excluded.
+- **T-GRID** (rows with a grid): the grid equals one the same call sent elsewhere that night.
+- **NEW-NW-pass:** passes every test that applies. **NEW-NW-fail:** fails one. **NEW-NW-NJ (not judgeable):** a one-call row with no grid. Counted, and left out of both G and F.
+- **Half-real subset:** NEW-NW-pass within ±10 Hz / ±0.16 s of a WSJT-X decode with **different** text. Out of G, counted (as TB-RECHECK amendment 1).
+- **K-REAL for T-PAIR:** the night's two-call matched rows, seeded 2,000, same pool. It is reported so the reader sees how often a real pair fails.
+
+**Per arm, after the gate:** **G** = NEW-W + NEW-NW-pass (half-real out); **F** = NEW-NW-fail; G in pp of the night's 50,524 WSJT-X rows; G : F; NJ.
+**Ungated, beside it** (to show what the gate does): the same counts before the gate. Here T-SEEN may judge, because the gate has not filtered on it.
+
+## 5. The gate's reach (the second question)
+
+At **P-STRONG**, the words the replayed gate **refused** (live: 9,742 `osd_gated_out` on this night):
+- how many are **NEW-W** (real messages lost to the gate);
+- how many are NEW-NW whose calls **are** heard later that night (T-SEEN at any time): the "first appearance" blind spot;
+- how many are hashed or have no call field.
+
+The same split at P-WEAK for both arms.
+
+## 6. CPU
+
+- **Per attempt, native, single process, 500 P-WEAK positions:** W-AMP = amp LLR build + the variants it actually runs; W-COH = `ftz_test_osd` only (in a build, tier B's LLRs are already there).
+- **Per cycle:** attempts a cycle × that, as CPU-s, and as a share of the **shipped median of 3.22 CPU-s a cycle** (TB-RECHECK §3, same probe run). State the denominator.
+
+## 7. Run size
+
+W-COH needs one `sets_at` call per P-WEAK position to get the LLRs (8.5 ms; about 27 CPU-min) plus an OSD each. W-AMP is up to 6 × (BP + OSD) per position. Both are a few CPU-ms per attempt. That is roughly 1–1.5 h of single-core CPU in total, **about 10–15 minutes on 14 workers**, plus C+ on 22,670 positions.
+
+## 8. Reading line (pre-registered now; frames the report and gates nothing; the Captain decides)
+
+A **build spec** for an arm follows (default OFF, unit tests, one replay) only if both hold **after the gate**:
+- **(i) G ≥ 0.26 pp** of the night's WSJT-X rows (about 131). Source: TB-RECHECK §7 (i), itself TB-START §5b / K2-LLR-LAB §4 (i), kept unchanged so today's two desk studies read on one scale.
+- **(ii) G : F ≥ 2.8 : 1.** Source: the Captain's T1-ROUND0 standard (`2026-12-12-1535` §2a item 4).
+- **NJ is reported beside it.** If NJ is larger than G, I say so in the ruling. A line that is met only because the unjudgeable rows were left out is not a clean pass.
+
+**CPU is reported for his decision, not part of the line.** Precedents: OSD-RESCUE shipped at about +1.3 %; T1-ROUND0 at +1.3 %; the TB-RECHECK retries were turned down at +23 % and +46 % (also under size).
+
+**If neither arm meets the line,** the live-gate idea is measured for OSD on weak candidates and closes there. The remaining routes (order-3 OSD on strong candidates; wider AP hypotheses) go to the Captain as ideas, not specs. **If one does,** it goes to him with G, F, NJ and CPU. **If both do,** I recommend the one with the larger G per CPU-s.
+
+**Limits, stated now:** round 0 only; one night, one band, v1.19; the seen store is a probe stand-in for live (C-GATE measures the gap); T-PAIR and T-GRID cannot judge one-call rows without a grid (NJ); a half-real word that keeps both calls and the grid passes.
+
+## 9. Predictions (blind; ledger "GATE-WIDE" at the ruling)
+
+| # | prediction | P | class |
+|---|---|---:|:---:|
+| GW1 | C+ and V-SIGN both hold | 0.80 | C |
+| GW2 | W-AMP meets the §8 line | 0.25 | H |
+| GW3 | W-COH meets the §8 line | 0.25 | H |
+| GW4 | ungated F is at least 10 × gated F, in both arms (the gate removes ≥ 90 % of the false) | 0.70 | C |
+| GW5 | at P-STRONG, ≥ 10 % of the gate-refused words are NEW-W | 0.35 | C |
+
+Reasoning for GW2 / GW3: weak candidates are mostly noise or crowded, so OSD will make many CRC-valid words. The gate removes most of the false ones but also most of the first appearances. On the strong slice, 468 published from about 10,000 words is a 5 % yield, and weak positions should yield less per attempt while having 8 × as many attempts. I expect G near the line, not well over it. (My ledger bias is towards "there is a lever"; GW2 and GW3 are set below even odds on purpose.)
+
+## 10. Output
+
+One report To: Architect in `qa/rr-study/`, aggregates under `qa/rr-study/results/2026-12-13-gate-wide/`, harness beside `tb_recheck.py`. It rides the next sprint PR. The dossier §11 gets a row with the ruling (written by whoever writes the ruling).
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
