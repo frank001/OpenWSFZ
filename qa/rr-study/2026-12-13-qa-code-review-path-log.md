@@ -1,7 +1,7 @@
 # QA code review: PATH-LOG, `feat/path-log`
 
-Reviewed-commit: c39c2c8c
-Verdict: RETURNED (two required changes, both native)
+Reviewed-commit: 6cbcc4d69a2e85dc208e3682d9e8c296bf7dfc90
+Verdict: APPROVED (first pass c39c2c8c RETURNED with the two items below; both fixed in 6cbcc4d6)
 
 ## Required
 
@@ -17,4 +17,4 @@ Then rebuild both binaries and update `libft8.version.txt`.
 - `shown` rows written inside `AllTxtWriter`; withheld rows after the cycle's last batch; one warning per failed append; invariant formats shared with ALL.TXT.
 - Test 3.1 through the pump with constructed rows.
 
-Not yet run: `pre_merge_check` (after the fix).
+Re-review of `6cbcc4d6`: both fixes as asked, the new test fails on the old binary (Developer's report), committed binary SHA-256 values match the report. `pre_merge_check` follows on the merged head.
