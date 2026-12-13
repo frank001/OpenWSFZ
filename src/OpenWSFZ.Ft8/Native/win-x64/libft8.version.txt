@@ -1,7 +1,7 @@
 === CURRENT: OSD-WEAK, one ordered-statistics decode of tier B's likelihoods at weak failed candidates (FT8_SHIM_VERSION 20260094) ===
 
 Built 2026-12-13 on feat/osd-weak (from qa/tb-recheck cb10a5e4), local, not pushed. Win-x64 DLL (MSVC, rebuild_shim.bat) and linux-x64 .so (WSL Debian, build_linux.sh; highest glibc needed GLIBC_2.35) rebuilt here; the osx-arm64 .dylib is rebuilt by CI only (expected).
-SHA-256: libft8.dll 409851e400dab26c9df95c9093cea0881b881726cc75e1f081715584318106ab; libft8.so 6b527b35284818800f2de56b7da85b166db096c8d6eea9eaa9a88d568aa92f72.
+SHA-256: libft8.dll 409851e400dab26c9df95c9093cea0881b881726cc75e1f081715584318106ab; libft8.so 7348cd24a9793d66746e805b158f31af183392f720422f2d014a33e6862c4cea (the .so rebuilt after ftz_test_v3_llr was added: the first one, 6b527b35, was built before it).
 What changed (native). ftz_decoder.h: FTZ_FLAG_OSD_WEAK = 4096, a second 32-byte block at the end of ftz_stats_t (736 bytes: n_osdw_attempts, n_osdw_crc, two spares, osdw_wall_us, osdw_cpu_us). ftz_decoder.c: tier B hands V3's raw LLRs to a per-candidate buffer (flag only); after the rescue, round 0 runs one order-2 OSD on them at candidates below score 14 that nothing decoded; rows share the rescue's tier and return path, at tier B's refined frequency and time. Flag off: identical to 20260093 (checked old DLL against new on 120 synthetic cycles, three flag sets, 587 rows). Test exports ftz_osd_weak_eligible, ftz_test_osd_weak, ftz_test_payload_from_codeword, ftz_test_v3_llr (rebuild_shim.bat /EXPORT).
 
 === PREVIOUS: OSD-RESCUE, an ordered-statistics rescue of strong failed candidates, returned only (FT8_SHIM_VERSION 20260093) ===
