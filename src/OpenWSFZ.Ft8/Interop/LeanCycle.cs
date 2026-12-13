@@ -21,6 +21,7 @@ namespace OpenWSFZ.Ft8.Interop;
 /// T1-ROUND0 (FR-151): <paramref name="PrimaryUngated"/> carries <c>decoder.coherentFallbackPrimaryUngated</c>: round 0 also publishes a tier-B row whose F1b is above T1 (off by default; independent of the fallback audio mode).
 /// START-CUT (FR-167): <paramref name="StartRetry"/> carries <c>decoder.startCutRetry</c>: round 0 retries a strong candidate that failed tier A with the start of its message blanked (off by default).
 /// OSD-RESCUE (FR-170): <paramref name="OsdRescue"/> carries <c>decoder.osdRescue</c>: last in round 0, strong candidates nothing decoded get the ordered-statistics rescue; its rows are tier <see cref="LeanTier.Osd"/> (off by default).
+/// OSD-WEAK (FR-176): <paramref name="OsdWeak"/> carries <c>decoder.osdWeak</c>: after the rescue, weak candidates nothing decoded get one ordered-statistics decode of tier B's likelihoods; same tier <see cref="LeanTier.Osd"/> (off unless asked here; the setting itself defaults to on).
 /// QSO-AP: <paramref name="QsoApMycall"/> and <paramref name="QsoApHiscall"/> are Pack28's four bytes of MyCall and HisCall (both set, or the QSO a-priori attempt is off); the daemon fills them from the QSO services' AP constraints, once per cycle.
 /// </summary>
 internal readonly record struct LeanCycleParams(
@@ -29,7 +30,7 @@ internal readonly record struct LeanCycleParams(
     bool NoTierB = false, bool WantResidual = false, bool SkipFits = false, int InjectErrorRound = 0,
     bool Probe = false, int ProbeCapacity = LeanProbe.MaxRows,
     bool Thin = false, int TimeOsr = 0, int FreqOsr = 0,
-    byte[]? QsoApMycall = null, byte[]? QsoApHiscall = null, bool PrimaryUngated = false, bool StartRetry = false, bool OsdRescue = false)
+    byte[]? QsoApMycall = null, byte[]? QsoApHiscall = null, bool PrimaryUngated = false, bool StartRetry = false, bool OsdRescue = false, bool OsdWeak = false)
 {
     /// <summary>True when both callsigns are given (four bytes each): the native QSO-AP attempt runs.</summary>
     public bool QsoAp => QsoApMycall is { Length: 4 } && QsoApHiscall is { Length: 4 };
@@ -124,6 +125,8 @@ internal struct FtzParamsWire
 
     /// <summary><c>FTZ_FLAG_OSD_RESCUE</c> (OSD-RESCUE, FR-170).</summary>
     public const int FlagOsdRescue = 2048;
+    /// <summary><c>FTZ_FLAG_OSD_WEAK</c> (OSD-WEAK, FR-176).</summary>
+    public const int FlagOsdWeak = 4096;
 
     /// <summary><c>FTZ_FLAG_RESIDUAL_CANDS</c>.</summary>
     public const int FlagResidualCandidates = 16;
@@ -227,6 +230,9 @@ internal struct FtzStatsWire
     // OSD-RESCUE (shim 20260093): 32 bytes, 704 in all.
     public int NOsdAttempts, NOsdCrc, NOsdRows, ReservedOsd;
     public long OsdWallUs, OsdCpuUs;
+    // OSD-WEAK (shim 20260094): 32 bytes, 736 in all.
+    public int NOsdwAttempts, NOsdwCrc, ReservedOsdw0, ReservedOsdw1;
+    public long OsdwWallUs, OsdwCpuUs;
 }
 
 /// <summary>
@@ -331,6 +337,14 @@ internal readonly record struct LeanCycleStats(
     public long OsdWallUs { get; init; }
     /// <summary>OSD-RESCUE CPU time summed over the workers, microseconds (included in the total).</summary>
     public long OsdCpuUs { get; init; }
+    /// <summary>OSD-WEAK (FR-177): candidates tried.</summary>
+    public int OsdWeakAttempts { get; init; }
+    /// <summary>OSD-WEAK: of those, candidates that gave a CRC-valid word.</summary>
+    public int OsdWeakCrcValid { get; init; }
+    /// <summary>OSD-WEAK wall time, microseconds.</summary>
+    public long OsdWeakWallUs { get; init; }
+    /// <summary>OSD-WEAK CPU time summed over the workers, microseconds (included in the total).</summary>
+    public long OsdWeakCpuUs { get; init; }
     /// <summary>Step 2c: per round, index 0 (round 0) to 3; empty for a cycle that never reached the native call.</summary>
     public LeanRoundStats[] Rounds { get; init; } = [];
 
@@ -368,6 +382,7 @@ internal readonly record struct LeanCycleStats(
         TierBWallUs = s.TierBWallUs, TierBCpuUs = s.TierBCpuUs, CqApWallUs = s.CqApWallUs, CqApCpuUs = s.CqApCpuUs,
         RoundsRun = s.NRounds, Ungated = s.NUngated, StartRetryDecodes = s.NStartRetry,
         OsdAttempts = s.NOsdAttempts, OsdCrcValid = s.NOsdCrc, OsdRows = s.NOsdRows, OsdWallUs = s.OsdWallUs, OsdCpuUs = s.OsdCpuUs,
+        OsdWeakAttempts = s.NOsdwAttempts, OsdWeakCrcValid = s.NOsdwCrc, OsdWeakWallUs = s.OsdwWallUs, OsdWeakCpuUs = s.OsdwCpuUs,
         Rounds = [LeanRoundStats.From(in s.Round0), LeanRoundStats.From(in s.Round1), LeanRoundStats.From(in s.Round2), LeanRoundStats.From(in s.Round3)],
     };
 }

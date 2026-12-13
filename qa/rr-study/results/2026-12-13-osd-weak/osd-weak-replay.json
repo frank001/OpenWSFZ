@@ -1,0 +1,94 @@
+{
+ "OFF": {
+  "cycles": 2439,
+  "rows": 50929,
+  "decoder_cpu_s_per_cycle_median": 3.562,
+  "decoder_cpu_s_per_cycle_p95": 6.516,
+  "decoder_cpu_s_per_cycle_mean": 3.666,
+  "process_cpu_s_per_cycle": 4.458,
+  "decode_wall_ms_median": 582.7,
+  "decode_wall_ms_p95": 913.8,
+  "decode_wall_ms_max": 1133.0,
+  "osdw_cpu_ms_median": 0.0,
+  "osdw_cpu_ms_p95": 0.0,
+  "osdw_cpu_ms_max": 0.0,
+  "abandoned_cycles": 0,
+  "osdw_attempts": 0,
+  "osdw_crc": 0,
+  "osd_published": 481,
+  "osd_gated_out": 9699
+ },
+ "ON": {
+  "cycles": 2439,
+  "rows": 51285,
+  "decoder_cpu_s_per_cycle_median": 3.562,
+  "decoder_cpu_s_per_cycle_p95": 6.625,
+  "decoder_cpu_s_per_cycle_mean": 3.728,
+  "process_cpu_s_per_cycle": 4.534,
+  "decode_wall_ms_median": 592.7,
+  "decode_wall_ms_p95": 945.3,
+  "decode_wall_ms_max": 1169.6,
+  "osdw_cpu_ms_median": 0.0,
+  "osdw_cpu_ms_p95": 0.0,
+  "osdw_cpu_ms_max": 234.38,
+  "abandoned_cycles": 0,
+  "osdw_attempts": 190392,
+  "osdw_crc": 43311,
+  "osd_published": 837,
+  "osd_gated_out": 33495
+ },
+ "wsjtx_rows": 50524,
+ "1_non_OSD_rows": {
+  "OFF": 50448,
+  "ON": 50448,
+  "identical": 50448,
+  "only_OFF": 0,
+  "only_ON": 0
+ },
+ "3_lost_rows": {
+  "total": 0
+ },
+ "2_new_rows": {
+  "rows": 356,
+  "rows_tier_OSD": 356,
+  "matched": 151,
+  "in_WSJTX_beyond_10Hz": 0,
+  "unlisted_pass": 145,
+  "unlisted_fail": 53,
+  "unlisted_nj": 7,
+  "unlisted_half_real_window_pass": 1,
+  "unlisted_half_real_window_fail": 0,
+  "unlisted_half_real_window_nj": 0,
+  "G": 295,
+  "F": 53,
+  "G_to_F": 5.57,
+  "G_pp_of_wsjtx": 0.5839,
+  "unlisted_pass_rate": 0.7323,
+  "matched_by_wsjtx_snr": {
+   "<-18": 29,
+   "-18..-16": 22,
+   "-15..-13": 37,
+   "-12..-7": 33,
+   ">=-6": 30
+  },
+  "desk_round0_probe_gate": {
+   "G": 244,
+   "matched": 120,
+   "F": 51
+  }
+ },
+ "faithfulness": {
+  "new_rows": 356,
+  "among_desk_W_COH_words": 343
+ },
+ "5_osd_gated_out": {
+  "OFF": 9699,
+  "ON": 33495
+ },
+ "K_REAL_pair": {
+  "rows": 2000,
+  "pass": 1903
+ },
+ "dt_offset_s": 0.7,
+ "library_sha256": "409851e400dab26c9df95c9093cea0881b881726cc75e1f081715584318106ab"
+}

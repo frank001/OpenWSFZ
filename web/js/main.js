@@ -32,7 +32,7 @@ import { normaliseLinesPerRow }                                            from 
 import { createCycleTimer }                                                  from './cycleTimer.js';
 import { UNFILTERED_DECODE_FILTER }                                          from './decodeFilter.js';
 import { classifyDecodeRow, applyDecodeRowClasses, foxRowTitle, showWorkedTag,
-         WORKED_TAG_TITLE }                                                    from './decodeRowClasses.js';
+         WORKED_TAG_TITLE, isUnconfirmedRow, UNCONFIRMED_TAG, UNCONFIRMED_TITLE } from './decodeRowClasses.js';
 import { isRowVisible, normaliseFilterText, readCallsignFilter, writeCallsignFilter,
          callsignFilterTooltip }                                              from './callsignFilter.js';
 import { shouldCaptureDecode, buildTranscriptEntry, pushTranscriptEntry,
@@ -931,7 +931,7 @@ decodesBody.addEventListener('click', (ev) => {
   ev.preventDefault();
   const tr = /** @type {HTMLElement} */ (ev.target)?.closest?.('tr');
   const r  = /** @type {any} */ (tr)?.__decode;
-  if (!tr || !r) return;
+  if (!tr || !r || isUnconfirmedRow(r)) return;   // FR-181: no sheet, so no Answer or Select
   const sheetClass = classifyDecodeRow(r.message, decodeRowContext());
   const actions = rowSheetActions(sheetClass, houndModeKind({ houndActive: currentTxRole === 'hound', clickStarted: currentHoundClickStarted }));
   if (actions.length === 0) return;   // a row with no action gets no sheet
@@ -1231,6 +1231,19 @@ function decorateFoxRow(tr, cell, r, cls) {
   if (cls.foxCallable) tr.style.cursor = 'pointer';
 }
 
+/**
+ * FR-181: marks an unconfirmed row with text as well as colour. No handler is attached to such a row, so neither a click nor a double-click starts anything.
+ * @param {HTMLTableRowElement} tr @param {HTMLTableCellElement} cell
+ */
+function decorateUnconfirmedRow(tr, cell) {
+  const badge = document.createElement('span');
+  badge.className = 'unconfirmed-badge';
+  badge.textContent = UNCONFIRMED_TAG;
+  cell.prepend(badge);
+  tr.classList.add('decode-unconfirmed');
+  tr.title = UNCONFIRMED_TITLE;
+}
+
 function handleDecodes(results) {
   if (!results || results.length === 0) return;
 
@@ -1298,6 +1311,12 @@ function handleDecodes(results) {
     // The highlight classes come from decodeRowClasses.js,.
     // Highlight any row addressed to the operator's callsign in red (any token matches our callsign).
     const rowClass = classifyDecodeRow(r.message, decodeRowContext());
+    // FR-181: an unconfirmed row is shown, marked, and nothing else: no highlight that invites a click, no cursor, no click or double-click handler.
+    if (isUnconfirmedRow(r)) {
+      decorateUnconfirmedRow(tr, messageCell);
+      decodesBody.prepend(tr);
+      continue;
+    }
     applyDecodeRowClasses(tr, rowClass);
     if (rowClass.cq) tr.style.cursor = 'pointer';
     if (rowClass.fox) decorateFoxRow(tr, messageCell, r, rowClass);   // FR-160, FR-163

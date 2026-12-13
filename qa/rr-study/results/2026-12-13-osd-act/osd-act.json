@@ -1,0 +1,248 @@
+{
+ "rows_on_disk": {
+  "OFF": 50929,
+  "ON": 51285
+ },
+ "cross_cycle_rows_left_out_of_store": 3684,
+ "store_rows": 46764,
+ "tiers": {
+  "RESCUE": {
+   "rows": 481,
+   "by_class": {
+    "REAL-W": 331,
+    "U-PASS": 133,
+    "U-FAIL": 14,
+    "NJ": 3
+   },
+   "ACT": {
+    "applies_to": 481,
+    "passed": 234,
+    "passed_by_class": {
+     "REAL-W": 167,
+     "U-PASS": 67,
+     "U-FAIL": 0,
+     "NJ": 0
+    }
+   },
+   "L-PAIR": {
+    "applies_to": 404,
+    "passed": 176,
+    "passed_by_class": {
+     "REAL-W": 131,
+     "U-PASS": 45,
+     "U-FAIL": 0,
+     "NJ": 0
+    }
+   },
+   "L-PAIR-ANY": {
+    "applies_to": 404,
+    "passed": 177,
+    "passed_by_class": {
+     "REAL-W": 131,
+     "U-PASS": 46,
+     "U-FAIL": 0,
+     "NJ": 0
+    }
+   },
+   "L-GRID": {
+    "applies_to": 241,
+    "passed": 227,
+    "passed_by_class": {
+     "REAL-W": 148,
+     "U-PASS": 72,
+     "U-FAIL": 7,
+     "NJ": 0
+    }
+   },
+   "not_ACT_by_class": {
+    "REAL-W": 164,
+    "U-PASS": 66,
+    "U-FAIL": 14,
+    "NJ": 3
+   },
+   "ACT_half_real_window": 0,
+   "REAL-W_share_all": 0.6881,
+   "REAL-W_share_ACT": 0.7137
+  },
+  "WEAK": {
+   "rows": 356,
+   "by_class": {
+    "REAL-W": 151,
+    "U-PASS": 145,
+    "U-FAIL": 53,
+    "NJ": 7
+   },
+   "ACT": {
+    "applies_to": 356,
+    "passed": 174,
+    "passed_by_class": {
+     "REAL-W": 82,
+     "U-PASS": 92,
+     "U-FAIL": 0,
+     "NJ": 0
+    }
+   },
+   "L-PAIR": {
+    "applies_to": 284,
+    "passed": 118,
+    "passed_by_class": {
+     "REAL-W": 57,
+     "U-PASS": 61,
+     "U-FAIL": 0,
+     "NJ": 0
+    }
+   },
+   "L-PAIR-ANY": {
+    "applies_to": 284,
+    "passed": 118,
+    "passed_by_class": {
+     "REAL-W": 57,
+     "U-PASS": 61,
+     "U-FAIL": 0,
+     "NJ": 0
+    }
+   },
+   "L-GRID": {
+    "applies_to": 175,
+    "passed": 156,
+    "passed_by_class": {
+     "REAL-W": 62,
+     "U-PASS": 74,
+     "U-FAIL": 20,
+     "NJ": 0
+    }
+   },
+   "not_ACT_by_class": {
+    "REAL-W": 69,
+    "U-PASS": 53,
+    "U-FAIL": 53,
+    "NJ": 7
+   },
+   "ACT_half_real_window": 0,
+   "REAL-W_share_all": 0.4242,
+   "REAL-W_share_ACT": 0.4713
+  }
+ },
+ "pooled": {
+  "rows": 837,
+  "by_class": {
+   "REAL-W": 482,
+   "U-PASS": 278,
+   "U-FAIL": 67,
+   "NJ": 10
+  },
+  "ACT": {
+   "applies_to": 837,
+   "passed": 408,
+   "passed_by_class": {
+    "REAL-W": 249,
+    "U-PASS": 159,
+    "U-FAIL": 0,
+    "NJ": 0
+   }
+  },
+  "L-PAIR": {
+   "applies_to": 688,
+   "passed": 294,
+   "passed_by_class": {
+    "REAL-W": 188,
+    "U-PASS": 106,
+    "U-FAIL": 0,
+    "NJ": 0
+   }
+  },
+  "L-PAIR-ANY": {
+   "applies_to": 688,
+   "passed": 295,
+   "passed_by_class": {
+    "REAL-W": 188,
+    "U-PASS": 107,
+    "U-FAIL": 0,
+    "NJ": 0
+   }
+  },
+  "L-GRID": {
+   "applies_to": 416,
+   "passed": 383,
+   "passed_by_class": {
+    "REAL-W": 210,
+    "U-PASS": 146,
+    "U-FAIL": 27,
+    "NJ": 0
+   }
+  },
+  "not_ACT_by_class": {
+   "REAL-W": 233,
+   "U-PASS": 119,
+   "U-FAIL": 67,
+   "NJ": 10
+  },
+  "ACT_half_real_window": 0,
+  "REAL-W_share_all": 0.5759,
+  "REAL-W_share_ACT": 0.6103
+ },
+ "yardstick_ordinary_matched": {
+  "population": 46991,
+  "all": {
+   "rows": 2000,
+   "ACT": {
+    "applies_to": 2000,
+    "passed": 1476
+   },
+   "L-PAIR": {
+    "applies_to": 1438,
+    "passed": 1002
+   },
+   "L-PAIR-ANY": {
+    "applies_to": 1438,
+    "passed": 1005
+   },
+   "L-GRID": {
+    "applies_to": 1116,
+    "passed": 1059
+   },
+   "no_test_applies": 74
+  },
+  "two_call": {
+   "rows": 1438,
+   "ACT": {
+    "applies_to": 1438,
+    "passed": 1001
+   },
+   "L-PAIR": {
+    "applies_to": 1438,
+    "passed": 1002
+   },
+   "L-PAIR-ANY": {
+    "applies_to": 1438,
+    "passed": 1005
+   },
+   "L-GRID": {
+    "applies_to": 628,
+    "passed": 584
+   },
+   "no_test_applies": 0
+  },
+  "other": {
+   "rows": 562,
+   "ACT": {
+    "applies_to": 562,
+    "passed": 475
+   },
+   "L-PAIR": {
+    "applies_to": 0,
+    "passed": 0
+   },
+   "L-PAIR-ANY": {
+    "applies_to": 0,
+    "passed": 0
+   },
+   "L-GRID": {
+    "applies_to": 488,
+    "passed": 475
+   },
+   "no_test_applies": 74
+  }
+ },
+ "dt_offset_s": 0.7
+}

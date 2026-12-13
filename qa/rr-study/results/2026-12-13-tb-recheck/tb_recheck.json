@@ -1,0 +1,192 @@
+{
+ "info": {
+  "cycles": 2439,
+  "cycles_in_night": 2439,
+  "positions": {
+   "P-OWS": 213110,
+   "C+": 3777,
+   "noise": 20000
+  },
+  "calls": {
+   "P C0": 213110,
+   "P P2": 213110,
+   "P FG": 425907,
+   "P C+": 3777,
+   "N P2": 20000,
+   "N FG": 39999
+  },
+  "delta_s": 0.6999999284744263,
+  "wall_s": 774.7,
+  "workers": 14,
+  "ref_sha256": "0ef023d55a381db9da5ccd209d4b720f1b902ed1e1e55b9c8ea6cfd114d1d77b",
+  "probe_sha256": "5eb4af3a8c272ff666eabe73e476a6b2de91c6917174e8ba1979974415ddab61",
+  "words_sha256": "7b9c71f6a53a88c3ca61fab6958a18aeead99f58792d4ea6f37733d2797bacf3",
+  "script_sha256": {
+   "tb_recheck.py": "ffabea0aa79818ef7227b96fea3e7c81ddf84305fae560b69d1edf18f681c2ed",
+   "bm_study.py": "6d97112e13b8b9c97573c1b3fb0491ab99ef53febd83bfc8ddc667c01aa1807f",
+   "bm_report.py": "a74964b91c872df9749d3b8c32ade7809f38ef63a174f782a0ac1ecf57acedd8"
+  }
+ },
+ "checks": {
+  "C1_C0_walk_words": 0,
+  "C1_positions": 213110,
+  "C1_share": 0.0,
+  "C1_pass": true,
+  "Cplus_walk_words": 3777,
+  "Cplus_positions": 3777,
+  "Cplus_share": 1.0,
+  "Cplus_pass": true,
+  "Cplus_word_in_probe_results_of_cycle": 3769,
+  "C2_live_ALL_TXT_rows": 51077,
+  "C2_live_ALL_TXT_sha256": "b5ad490ddd6889b45ccf1650313e6121200db14e5e881b0ef8e68399c153e7f1"
+ },
+ "filter_assemblies_sha256": [
+  [
+   "OpenWSFZ.Ft8.dll",
+   "83cbc28cb0ea7db734013e3fd90acdafd74214134cad313d60759036d2cfe3f1"
+  ],
+  [
+   "OpenWSFZ.Abstractions.dll",
+   "6ae8a14be128b4b46a82dbc52150f2b95288b22dd6cf0624ac16a2e08bdac70c"
+  ]
+ ],
+ "K_REAL": {
+  "rows": 2000,
+  "matched_population": 47410,
+  "pass": 1916,
+  "fail": 84,
+  "not_testable": 0,
+  "pass_share_of_testable": 0.958,
+  "t_grid": {
+   "with_grid": 1082,
+   "no_other_grid": 4,
+   "testable": 1078,
+   "match": 1078
+  }
+ },
+ "P2": {
+  "calls": 213110,
+  "walk_words": 481,
+  "unpack_refused": 0,
+  "after_F1b": 428,
+  "after_filter": 416,
+  "messages": 416,
+  "OLD": 324,
+  "NEW_W": 63,
+  "NEW_NW_pass": 27,
+  "NEW_NW_fail": 2,
+  "NEW_NW_not_testable": 0,
+  "NEW_in_WSJTX_beyond_10Hz": 0,
+  "NEW_NW_half_real_subset_pass": 0,
+  "NEW_NW_half_real_subset_fail": 0,
+  "NEW_NW_half_real_subset_not_testable": 0,
+  "G": 90,
+  "G_with_half_real": 90,
+  "F": 2,
+  "G_pp": 0.1781,
+  "G_with_half_real_pp": 0.1781,
+  "G_to_F": 45.0,
+  "size_pass": false,
+  "ratio_pass": true,
+  "NEW_W_by_wsjtx_snr": {
+   "<-18": 6,
+   "-18..-16": 12,
+   "-15..-13": 20,
+   "-12..-7": 17,
+   ">=-6": 8
+  },
+  "t_grid_NEW_NW": {
+   "with_grid": 14,
+   "no_other_grid": 0,
+   "testable": 14,
+   "match": 14
+  },
+  "line_met": false
+ },
+ "FG": {
+  "calls": 425907,
+  "walk_words": 646,
+  "unpack_refused": 0,
+  "after_F1b": 532,
+  "after_filter": 521,
+  "messages": 519,
+  "OLD": 403,
+  "NEW_W": 78,
+  "NEW_NW_pass": 35,
+  "NEW_NW_fail": 3,
+  "NEW_NW_not_testable": 0,
+  "NEW_in_WSJTX_beyond_10Hz": 0,
+  "NEW_NW_half_real_subset_pass": 0,
+  "NEW_NW_half_real_subset_fail": 0,
+  "NEW_NW_half_real_subset_not_testable": 0,
+  "G": 113,
+  "G_with_half_real": 113,
+  "F": 3,
+  "G_pp": 0.2237,
+  "G_with_half_real_pp": 0.2237,
+  "G_to_F": 37.67,
+  "size_pass": false,
+  "ratio_pass": true,
+  "NEW_W_by_wsjtx_snr": {
+   "<-18": 8,
+   "-18..-16": 13,
+   "-15..-13": 24,
+   "-12..-7": 25,
+   ">=-6": 8
+  },
+  "t_grid_NEW_NW": {
+   "with_grid": 24,
+   "no_other_grid": 0,
+   "testable": 24,
+   "match": 24
+  },
+  "line_met": false
+ },
+ "C0_table": {
+  "calls": 213110,
+  "walk_words": 0,
+  "unpack_refused": 0,
+  "after_F1b": 0,
+  "after_filter": 0
+ },
+ "overlap_G": {
+  "both": 73,
+  "P2_only": 17,
+  "FG_only": 40
+ },
+ "wsjtx_rows": 50524,
+ "noise_context_only": {
+  "positions": 20000,
+  "three_over_n": 0.00015,
+  "P2": {
+   "calls": 20000,
+   "walk_words": 2,
+   "after_F1b": 2,
+   "after_filter": 2
+  },
+  "FG": {
+   "calls": 39999,
+   "walk_words": 3,
+   "after_F1b": 3,
+   "after_filter": 3
+  }
+ },
+ "cpu": {
+  "per_call_ms": 8.537,
+  "shipped_cpu_s_per_cycle_median": 3.219,
+  "shipped_cpu_s_per_cycle_mean": 3.41,
+  "denominator": "shipped v1.19 library, probe run on this night (BIT-METRICS), total_cpu_us per cycle",
+  "P2": {
+   "calls_per_cycle": 87.38,
+   "cpu_s_per_cycle": 0.746,
+   "share_of_median": 0.2317,
+   "share_of_mean": 0.2187
+  },
+  "FG": {
+   "calls_per_cycle": 174.62,
+   "cpu_s_per_cycle": 1.491,
+   "share_of_median": 0.4631,
+   "share_of_mean": 0.4372
+  }
+ }
+}

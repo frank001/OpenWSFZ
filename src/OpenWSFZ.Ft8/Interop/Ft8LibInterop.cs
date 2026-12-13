@@ -494,7 +494,10 @@ internal static class Ft8LibInterop
     /// <remarks>
     /// OSD-RESCUE, shim 20260093: new flag <c>FTZ_FLAG_OSD_RESCUE</c> and tier <c>FTZ_TIER_OSD</c>, a 32-byte block at the end of <c>ftz_stats_t</c>, two test exports.
     /// </remarks>
-    private const int ExpectedShimVersion = 20260093;
+    /// <remarks>
+    /// OSD-WEAK, shim 20260094: new flag <c>FTZ_FLAG_OSD_WEAK</c>, a second 32-byte block at the end of <c>ftz_stats_t</c>, three test exports.
+    /// </remarks>
+    private const int ExpectedShimVersion = 20260094;
 
     /// <summary>
     /// The native shim's actual loaded ABI version, as read once by the startup ABI
@@ -854,6 +857,7 @@ internal static class Ft8LibInterop
                           | (request.PrimaryUngated ? FtzParamsWire.FlagPrimaryUngated : 0)
                           | (request.StartRetry ? FtzParamsWire.FlagStartRetry : 0)
                           | (request.OsdRescue ? FtzParamsWire.FlagOsdRescue : 0)
+                          | (request.OsdWeak ? FtzParamsWire.FlagOsdWeak : 0)
                           | (request.ResidualCandidates ? FtzParamsWire.FlagResidualCandidates : 0)
                           | (request.NoTierB ? FtzParamsWire.FlagNoTierB : 0)
                           | (request.SkipFits ? FtzParamsWire.FlagSkipFits : 0)
@@ -1267,6 +1271,56 @@ internal static class Ft8LibInterop
         EnsureInitialized();
         var payload = new byte[10];
         return (NativeFtzTestOsdRescue(llr174, maxIterations, payload), payload);
+    }
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_osd_weak_eligible", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzOsdWeakEligible(int flagOn, int round, int decoded, int v3NoCrc, int score);
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_test_osd_weak", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzTestOsdWeak([In] float[] llr174, [In, Out] byte[] payload10);
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_test_payload_from_codeword", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzTestPayloadFromCodeword([In] byte[] codeword174, [In, Out] byte[] payload10);
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_test_v3_llr", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzTestV3Llr([In] float[] pcm, float freqHz, float timeS, [In, Out] float[] llr174, [In, Out] byte[] payload10);
+
+    /// <summary>OSD-WEAK (FR-176, test export): the V3 likelihoods tier B holds at a coarse position, and V3's word, or <c>null</c> when V3 did not decode there.</summary>
+    internal static (float[] Llr, byte[] Payload)? LeanV3Llr(float[] pcm, float freqHz, float timeS)
+    {
+        ArgumentNullException.ThrowIfNull(pcm);
+        if (pcm.Length != 180_000) throw new ArgumentException("A full 15 s window.", nameof(pcm));
+        EnsureInitialized();
+        var llr = new float[174];
+        var payload = new byte[10];
+        return NativeFtzTestV3Llr(pcm, freqHz, timeS, llr, payload) == 1 ? (llr, payload) : null;
+    }
+
+    /// <summary>OSD-WEAK (FR-176, test export): the cycle's own eligibility rule.</summary>
+    internal static bool LeanOsdWeakEligible(bool flagOn, int round, bool decoded, bool v3NoCrc, int score)
+    {
+        EnsureInitialized();
+        return NativeFtzOsdWeakEligible(flagOn ? 1 : 0, round, decoded ? 1 : 0, v3NoCrc ? 1 : 0, score) != 0;
+    }
+
+    /// <summary>OSD-WEAK (FR-176, test export): one order-2 OSD and the CRC-14 and non-zero checks on a 174-LLR vector; the 10-byte payload, or <c>null</c>.</summary>
+    internal static byte[]? LeanOsdWeak(float[] llr174)
+    {
+        ArgumentNullException.ThrowIfNull(llr174);
+        if (llr174.Length != 174) throw new ArgumentException("Exactly 174 likelihoods.", nameof(llr174));
+        EnsureInitialized();
+        var payload = new byte[10];
+        return NativeFtzTestOsdWeak(llr174, payload) != 0 ? payload : null;
+    }
+
+    /// <summary>OSD-WEAK (FR-176, test export): the CRC-14 and non-zero checks on a codeword (one byte per bit); the 10-byte payload, or <c>null</c>.</summary>
+    internal static byte[]? LeanPayloadFromCodeword(byte[] codeword174)
+    {
+        ArgumentNullException.ThrowIfNull(codeword174);
+        if (codeword174.Length != 174) throw new ArgumentException("Exactly 174 bits.", nameof(codeword174));
+        EnsureInitialized();
+        var payload = new byte[10];
+        return NativeFtzTestPayloadFromCodeword(codeword174, payload) != 0 ? payload : null;
     }
 
     /// <summary>START-CUT (FR-167, test export): whether a candidate with sync score <paramref name="score"/> in <paramref name="round"/> is retried.</summary>

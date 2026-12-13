@@ -709,6 +709,9 @@ public sealed class QsoAnswererService : BackgroundService, IQsoController
             return;
         }
 
+        // FR-182: an ordered-statistics row is acted on only from the partner of the QSO in progress. Before anything below records or reads the batch.
+        batch = QsoMessageParsing.OnlyPartnerOsdRows(batch, _state == QsoState.Idle ? null : _partner, tx.Callsign ?? "");
+
         // FR-132: a wake-up for a reply that has already been sent, replaced or aborted does nothing.
         if (batch.IsReplyWakeUp && !HasQueuedReply) return;
 

@@ -385,6 +385,7 @@ typedef struct
     uint8_t*               b_eligible;      /* set before the job (main thread)                                                    */
     uint8_t*               b_state;         /* FTZ_B_*                                                                             */
     uint8_t*               b_edge;
+    uint8_t*               b_v3;            /* 1 when V3's belief propagation ran (r.c3_ran)                                       */
     uint8_t                (*b_payload)[FTZ_PAYLOAD_BYTES];
     float*                 b_freq;          /* published position: anchor + estimate                                               */
     float*                 b_dt;
@@ -405,6 +406,11 @@ typedef struct
     uint8_t*               o_ok;
     ftx_message_t*         o_msgs;
     const uint8_t*         o_eligible;      /* set before the job                                                                  */
+    float*                 w_llr;           /* OSD-WEAK: NULL unless the flag is on in round 0; FTX_LDPC_N of V3's raw LLRs per candidate, as tier B left them */
+    uint8_t*               w_attempted;
+    uint8_t*               w_ok;
+    ftx_message_t*         w_msgs;
+    const uint8_t*         w_eligible;      /* set before the job                                                                  */
 } ftz_cycle_t;
 
 static int ftz_deadline_passed(const ftz_cycle_t* c)
@@ -477,7 +483,9 @@ static void ftz_tier_b_item(void* vctx, int i, int worker)
     FT8CohFallbackResult r;
     cf_walk_info_t wi;
     const double f0 = (double)c->pos_freq[i], t0 = (double)c->pos_dt[i];
-    cf_process_one(ctx, c->pcm_full, f0, t0, FT8_COH_FLAG_SKIP_F1B, &r, NULL, &wi);
+    /* OSD-WEAK: cf_run_bp copies V3's raw LLRs here before BP; the later sets of the walk pass NULL, so the buffer holds V3 only. */
+    float* llr_out = c->w_llr != NULL ? c->w_llr + (size_t)i * FTX_LDPC_N : NULL;
+    cf_process_one(ctx, c->pcm_full, f0, t0, FT8_COH_FLAG_SKIP_F1B, &r, llr_out, &wi);
     c->b_state[i] = FTZ_B_NO_CRC;
     if (c->pstat != NULL)                                  /* SUB-PROBE */
     {
@@ -485,6 +493,7 @@ static void ftz_tier_b_item(void* vctx, int i, int worker)
         p->b_c3 = r.c3_ran ? 1 : 0; p->b_rc = r.bp_rc; p->b_crc = r.bp_crc_ok ? 1 : 0; p->b_err = r.bp_ldpc_errors;
     }
     c->b_edge[i]  = r.edge ? 1u : 0u;
+    c->b_v3[i]    = r.c3_ran ? 1u : 0u;
     c->b_freq[i]  = (float)(f0 + r.est_df_hz);
     c->b_dt[i]    = (float)(t0 + r.est_dt_s);
     if (!(r.c3_ran && r.bp_rc == 0 && r.bp_crc_ok)) return;
@@ -578,6 +587,22 @@ static int ftz_payload_nonzero(const uint8_t* p)
     return any != 0;
 }
 
+/* A codeword (one byte per bit) to a payload: 1 when its CRC-14 holds and the word is not all zero. */
+static int ftz_payload_from_codeword(const uint8_t* plain174, ftx_message_t* message)
+{
+    uint8_t a91[FTX_LDPC_K_BYTES];
+    memset(a91, 0, sizeof(a91));                             /* MSB first, as decode.c's pack_bits */
+    for (int i = 0; i < FTX_LDPC_K; ++i)
+        if (plain174[i]) a91[i / 8] |= (uint8_t)(0x80u >> (i % 8));
+    const uint16_t extracted = ftx_extract_crc(a91);
+    a91[9] &= 0xF8;
+    a91[10] &= 0x00;
+    if (ftx_compute_crc(a91, 96 - 14) != extracted || !ftz_payload_nonzero(a91)) return 0;
+    message->hash = extracted;
+    for (int i = 0; i < FTZ_PAYLOAD_BYTES; ++i) message->payload[i] = a91[i];
+    return 1;
+}
+
 static int ftz_osd_rescue_llr(const float* log174, int max_iterations, ftx_message_t* message)
 {
     for (int n = 0; n <= FTZ_OSD_START_MAX; n += FTZ_OSD_START_STEP)
@@ -594,17 +619,7 @@ static int ftz_osd_rescue_llr(const float* log174, int max_iterations, ftx_messa
         if (ftx_llr_tier_a(cut, max_iterations, message, &status) && ftz_payload_nonzero(message->payload)) return n;
 
         uint8_t plain174[FTX_LDPC_N];
-        if (!ftz_osd_decode(cut, plain174)) continue;
-        uint8_t a91[FTX_LDPC_K_BYTES];
-        memset(a91, 0, sizeof(a91));                             /* MSB first, as decode.c's pack_bits */
-        for (int i = 0; i < FTX_LDPC_K; ++i)
-            if (plain174[i]) a91[i / 8] |= (uint8_t)(0x80u >> (i % 8));
-        const uint16_t extracted = ftx_extract_crc(a91);
-        a91[9] &= 0xF8;
-        a91[10] &= 0x00;
-        if (ftx_compute_crc(a91, 96 - 14) != extracted || !ftz_payload_nonzero(a91)) continue;
-        message->hash = extracted;
-        for (int i = 0; i < FTZ_PAYLOAD_BYTES; ++i) message->payload[i] = a91[i];
+        if (!ftz_osd_decode(cut, plain174) || !ftz_payload_from_codeword(plain174, message)) continue;
         return n;
     }
     return -1;
@@ -635,6 +650,66 @@ static void ftz_osd_item(void* vctx, int i, int worker)
     c->o_attempted[i] = 1u;
     ftx_extract_amp_llr(c->wf, &c->cands[i], log174);
     c->o_ok[i] = ftz_osd_rescue_llr(log174, c->ldpc_iterations, &c->o_msgs[i]) >= 0 ? 1u : 0u;
+}
+
+/* OSD-WEAK (FR-176): one order-2 OSD of tier B's V3 likelihoods, then the same two checks as the rescue. No start variants, no BP. */
+static int ftz_osd_weak_llr(const float* log174, ftx_message_t* message)
+{
+    uint8_t plain174[FTX_LDPC_N];
+    return ftz_osd_decode(log174, plain174) && ftz_payload_from_codeword(plain174, message);
+}
+
+int ftz_osd_weak_eligible(int flag_on, int round, int decoded, int v3_no_crc, int score)
+{
+    return flag_on != 0 && round == 0 && decoded == 0 && v3_no_crc != 0 && score < FTZ_START_RETRY_MIN_SCORE;
+}
+
+int ftz_test_osd_weak(const float* llr174, uint8_t* payload10)
+{
+    ftx_message_t msg;
+    if (llr174 == NULL || payload10 == NULL) return 0;
+    memset(&msg, 0, sizeof(msg));
+    if (!ftz_osd_weak_llr(llr174, &msg)) return 0;
+    memcpy(payload10, msg.payload, FTZ_PAYLOAD_BYTES);
+    return 1;
+}
+
+int ftz_test_payload_from_codeword(const uint8_t* codeword174, uint8_t* payload10)
+{
+    ftx_message_t msg;
+    if (codeword174 == NULL || payload10 == NULL) return 0;
+    memset(&msg, 0, sizeof(msg));
+    if (!ftz_payload_from_codeword(codeword174, &msg)) return 0;
+    memcpy(payload10, msg.payload, FTZ_PAYLOAD_BYTES);
+    return 1;
+}
+
+/* TEST EXPORT (FR-176): the V3 likelihoods tier B holds for the step, taken by the very call the cycle makes. pcm holds FT8_EXPECTED_SAMPLES floats; (freq_hz, time_s)
+ * is the coarse position. llr174 receives the raw V3 likelihoods, payload10 V3's word. Returns 1 when V3 itself decoded, 0 when not, -1 on a bad argument or no memory. */
+int ftz_test_v3_llr(const float* pcm, float freq_hz, float time_s, float* llr174, uint8_t* payload10)
+{
+    if (pcm == NULL || llr174 == NULL || payload10 == NULL) return -1;
+    cf_ctx_t* ctx = cf_ctx_new(FT8_EXPECTED_SAMPLES);
+    if (ctx == NULL) return -1;
+    cf_ctx_set_multiset(ctx, 1);
+    FT8CohFallbackResult r;
+    cf_walk_info_t wi;
+    memset(llr174, 0, FTX_LDPC_N * sizeof(float));
+    cf_process_one(ctx, pcm, (double)freq_hz, (double)time_s, FT8_COH_FLAG_SKIP_F1B, &r, llr174, &wi);
+    cf_ctx_free(ctx);
+    if (!(r.c3_ran && r.bp_rc == 0 && r.bp_crc_ok && wi.provenance == 0)) return 0;
+    memcpy(payload10, r.a91, FTZ_PAYLOAD_BYTES);
+    return 1;
+}
+
+static void ftz_osd_weak_item(void* vctx, int i, int worker)
+{
+    ftz_cycle_t* c = (ftz_cycle_t*)vctx;
+    (void)worker;
+    if (i < 0 || i >= c->n_cands || !c->w_eligible[i] || c->w_llr == NULL) return;
+    if (ftz_deadline_passed(c)) return;
+    c->w_attempted[i] = 1u;
+    c->w_ok[i] = ftz_osd_weak_llr(c->w_llr + (size_t)i * FTX_LDPC_N, &c->w_msgs[i]) ? 1u : 0u;
 }
 
 /* ── Ordering ─────────────────────────────────────────────────────────────── */
@@ -1179,7 +1254,9 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
     const int no_tier_b    = (params->flags & FTZ_FLAG_NO_TIER_B) != 0;
     const int skip_fits    = (params->flags & FTZ_FLAG_SKIP_FITS) != 0;
     const int start_retry_on = (params->flags & FTZ_FLAG_START_RETRY) != 0;    /* START-CUT (FR-167) */
-    const int osd_on       = (params->flags & FTZ_FLAG_OSD_RESCUE) != 0 && xc == NULL;   /* OSD-RESCUE (FR-170): round 0 of an ordinary cycle only */
+    const int osd_rescue_on = (params->flags & FTZ_FLAG_OSD_RESCUE) != 0 && xc == NULL;  /* OSD-RESCUE (FR-170): round 0 of an ordinary cycle only */
+    const int osd_weak_on   = (params->flags & FTZ_FLAG_OSD_WEAK) != 0 && !no_tier_b && xc == NULL;   /* OSD-WEAK (FR-176): likewise; tier B supplies its likelihoods */
+    const int osd_on        = osd_rescue_on || osd_weak_on;                             /* the return-only OSD rows of either step */
     const int inject_round = params->inject_error_round;
     /* FINE-GRID: validated before anything is allocated. 0 = today's value (thin off, osr 2/2). */
     if ((params->thin != 0 && params->thin != 1)
@@ -1284,6 +1361,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
     uint8_t*         b_el  = (uint8_t*)calloc((size_t)alloc_c, 1);
     uint8_t*         b_st  = (uint8_t*)calloc((size_t)alloc_c, 1);
     uint8_t*         b_ed  = (uint8_t*)calloc((size_t)alloc_c, 1);
+    uint8_t*         b_v3  = (uint8_t*)calloc((size_t)alloc_c, 1);
     uint8_t*         c_el  = (uint8_t*)calloc((size_t)alloc_c, 1);
     uint8_t*         c_at  = (uint8_t*)calloc((size_t)alloc_c, 1);
     uint8_t*         c_ok  = (uint8_t*)calloc((size_t)alloc_c, 1);
@@ -1327,6 +1405,11 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
     uint8_t*         htiers = NULL;
     int              n_osd = 0;        /* rows in ores                        */
     int              n_round0 = 0;     /* results[] of round 0                */
+    uint8_t*         w_el = NULL;        /* OSD-WEAK: allocated only with its flag */
+    uint8_t*         w_at = NULL;
+    uint8_t*         w_ok = NULL;
+    ftx_message_t*   wmsgs = NULL;
+    float*           w_llr = NULL;
     /* Allocated at the first round only: the residual, the analytic signal of the ORIGINAL audio, the fit job (with its 16 shat buffers). */
     float*           resid  = NULL;
     float*           xa_re  = NULL;
@@ -1346,7 +1429,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
     const size_t     thin_n = thin_on ? 2 * ftz_grid_capacity(&mon.wf) : 0;
     ftx_candidate_t* thin_buf = thin_on ? (ftx_candidate_t*)calloc(thin_n, sizeof(ftx_candidate_t)) : NULL;
     int              resid_valid = 0;     /* resid holds the original minus every subtraction of the rounds that completed */
-    if (cands == NULL || msgs == NULL || cmsgs == NULL || ok_a == NULL || a_rt == NULL || res_retried == NULL || b_el == NULL || b_st == NULL || b_ed == NULL || c_el == NULL
+    if (cands == NULL || msgs == NULL || cmsgs == NULL || ok_a == NULL || a_rt == NULL || res_retried == NULL || b_el == NULL || b_st == NULL || b_ed == NULL || b_v3 == NULL || c_el == NULL
         || c_at == NULL || c_ok == NULL || qmsgs == NULL || q_el == NULL || q_at == NULL || q_ok == NULL || q_mis == NULL || pos_f == NULL || pos_t == NULL || b_fr == NULL || b_dt == NULL || b_snr == NULL || b_pl == NULL
         || known == NULL || hits == NULL || drop == NULL || texts == NULL || seen_payloads == NULL || res_pl == NULL
         || res_score == NULL || res_tier == NULL || res_ungated == NULL || res_h12 == NULL || sel_pl == NULL || sel_sc == NULL
@@ -1366,6 +1449,19 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
         hres   = (FT8Result*)calloc((size_t)rcap + (size_t)alloc_c, sizeof(FT8Result));
         htiers = (uint8_t*)calloc((size_t)rcap + (size_t)alloc_c, 1);
         if (o_el == NULL || o_at == NULL || o_ok == NULL || omsgs == NULL || ohits == NULL || ores == NULL || hres == NULL || htiers == NULL)
+        {
+            rc = FTZ_ERR_NOMEM;
+            goto done;
+        }
+    }
+    if (osd_weak_on)
+    {
+        w_el   = (uint8_t*)calloc((size_t)alloc_c, 1);
+        w_at   = (uint8_t*)calloc((size_t)alloc_c, 1);
+        w_ok   = (uint8_t*)calloc((size_t)alloc_c, 1);
+        wmsgs  = (ftx_message_t*)calloc((size_t)alloc_c, sizeof(ftx_message_t));
+        w_llr  = (float*)calloc((size_t)alloc_c * FTX_LDPC_N, sizeof(float));
+        if (w_el == NULL || w_at == NULL || w_ok == NULL || wmsgs == NULL || w_llr == NULL)
         {
             rc = FTZ_ERR_NOMEM;
             goto done;
@@ -1622,7 +1718,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
             if (ncands == 0) break;                                            /* nothing near the subtraction: the round adds nothing */
 
             /* per-candidate state of the round starts clean */
-            memset(ok_a, 0, (size_t)alloc_c); memset(a_rt, 0, (size_t)alloc_c); memset(b_el, 0, (size_t)alloc_c); memset(b_st, 0, (size_t)alloc_c); memset(b_ed, 0, (size_t)alloc_c);
+            memset(ok_a, 0, (size_t)alloc_c); memset(a_rt, 0, (size_t)alloc_c); memset(b_el, 0, (size_t)alloc_c); memset(b_st, 0, (size_t)alloc_c); memset(b_ed, 0, (size_t)alloc_c); memset(b_v3, 0, (size_t)alloc_c);
             memset(c_el, 0, (size_t)alloc_c); memset(c_at, 0, (size_t)alloc_c); memset(c_ok, 0, (size_t)alloc_c);
             memset(q_el, 0, (size_t)alloc_c); memset(q_at, 0, (size_t)alloc_c); memset(q_ok, 0, (size_t)alloc_c); memset(q_mis, 0, (size_t)alloc_c);
             memset(drop, 0, (size_t)alloc_c * 2);
@@ -1654,12 +1750,14 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
         cyc.deadline_us = deadline_us; cyc.cq_force = cq_on ? cq_force : NULL; cyc.qso_force = qso_on ? qso_force : NULL;
         cyc.pos_freq = pos_f; cyc.pos_dt = pos_t; cyc.msgs = msgs; cyc.ok_a = ok_a;
         cyc.round = round; cyc.start_retry_on = start_retry_on; cyc.a_retry = a_rt;
-        cyc.b_eligible = b_el; cyc.b_state = b_st; cyc.b_edge = b_ed; cyc.b_payload = b_pl; cyc.b_freq = b_fr; cyc.b_dt = b_dt; cyc.b_snr = b_snr;
+        cyc.b_eligible = b_el; cyc.b_state = b_st; cyc.b_edge = b_ed; cyc.b_v3 = b_v3; cyc.b_payload = b_pl; cyc.b_freq = b_fr; cyc.b_dt = b_dt; cyc.b_snr = b_snr;
         cyc.known = known;
         cyc.c_attempted = c_at; cyc.c_ok = c_ok; cyc.c_msgs = cmsgs; cyc.c_eligible = c_el;
         cyc.q_attempted = q_at; cyc.q_ok = q_ok; cyc.q_mis = q_mis; cyc.q_msgs = qmsgs; cyc.q_eligible = q_el;
         cyc.pstat = pstat;                                                     /* NULL unless FTZ_FLAG_PROBE */
         cyc.o_attempted = o_at; cyc.o_ok = o_ok; cyc.o_msgs = omsgs; cyc.o_eligible = o_el;
+        cyc.w_llr = round == 0 ? w_llr : NULL;                                 /* OSD-WEAK: a residual round keeps no likelihoods */
+        cyc.w_attempted = w_at; cyc.w_ok = w_ok; cyc.w_msgs = wmsgs; cyc.w_eligible = w_el;
         if (round > 0)
         {
             for (int s = 0; s < nseen; ++s) memcpy(known[cyc.n_known++], seen_payloads[s], FTZ_PAYLOAD_BYTES);   /* everything already found is "known" to tier B */
@@ -1793,7 +1891,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
 
         /* ── OSD-RESCUE (FR-170), round 0 only, last: strong candidates that no tier decoded (nor found a CRC-valid word for). A candidate the budget leaves out is
          * only left out: the step never marks the cycle abandoned. ── */
-        if (osd_on && round == 0)
+        if (osd_rescue_on && round == 0)
         {
             w0 = ftz_wall_us();
             int n_el = 0;
@@ -1812,6 +1910,32 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
                 if (o_el[i] && o_ok[i]) st->n_osd_crc++;
             }
             st->osd_wall_us += ftz_wall_us() - w0;
+        }
+
+        /* ── OSD-WEAK (FR-176), round 0 only, after the rescue: weak candidates that no tier decoded, on which tier B ran V3 and found no CRC-valid word (FTZ_B_NO_CRC
+         * with the LLRs held). Disjoint from the rescue's candidates by the score. As there, a candidate the budget leaves out is only left out. ── */
+        if (osd_weak_on && round == 0)
+        {
+            w0 = ftz_wall_us();
+            int n_el = 0;
+            for (int i = 0; i < ncands; ++i)
+            {
+                const int decoded = ok_a[i] || q_ok[i] || c_ok[i];
+                const int v3_no_crc = b_st[i] == FTZ_B_NO_CRC && b_v3[i];
+                if (ftz_osd_weak_eligible(1, round, decoded, v3_no_crc, (int)cands[i].score)) { w_el[i] = 1; n_el++; }
+            }
+            if (n_el > 0)
+            {
+                int64_t cpu_us = 0;
+                if (ftz_run_job(ftz_osd_weak_item, &cyc, ncands, use_pool, &cpu_us)) { rc = FTZ_ERR_FAULT; goto done; }
+                st->osdw_cpu_us += cpu_us; dec_cpu += cpu_us;
+            }
+            for (int i = 0; i < ncands; ++i)
+            {
+                if (w_el[i] && w_at[i]) st->n_osdw_attempts++;
+                if (w_el[i] && w_ok[i]) st->n_osdw_crc++;
+            }
+            st->osdw_wall_us += ftz_wall_us() - w0;
         }
 
         /* All or nothing: a residual round the budget stopped publishes nothing, and no round follows. */
@@ -1987,15 +2111,26 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
         if (osd_on && round == 0)
         {
             const int64_t ow0 = ftz_wall_us(), oc0 = ftz_thread_cpu_us();
+            /* The rescue's hits first, then OSD-WEAK's, each block in ftz_hit_cmp order: a full result array then cuts the weak rows before any rescue row (FR-178). A rescue
+             * hit also wins a payload tie, its sync score being the higher one. */
             int nh = 0;
-            for (int i = 0; i < ncands; ++i)
+            for (int i = 0; i < ncands && osd_rescue_on; ++i)
             {
                 if (!(o_el[i] && o_ok[i])) continue;
                 ftz_hit_t* h = &ohits[nh++];
                 h->tier = FTZ_TIER_OSD; h->index = i; h->freq_hz = pos_f[i]; h->dt = pos_t[i];
                 memcpy(h->payload, omsgs[i].payload, FTZ_PAYLOAD_BYTES);
             }
-            qsort(ohits, (size_t)nh, sizeof(ftz_hit_t), ftz_hit_cmp);
+            const int n_rescue_hits = nh;
+            for (int i = 0; i < ncands && osd_weak_on; ++i)
+            {
+                if (!(w_el[i] && w_ok[i])) continue;
+                ftz_hit_t* h = &ohits[nh++];                                    /* disjoint from the rescue's candidates: nh stays <= ncands */
+                h->tier = FTZ_TIER_OSD; h->index = i; h->freq_hz = b_fr[i]; h->dt = b_dt[i];    /* where the LLRs were taken */
+                memcpy(h->payload, wmsgs[i].payload, FTZ_PAYLOAD_BYTES);
+            }
+            qsort(ohits, (size_t)n_rescue_hits, sizeof(ftz_hit_t), ftz_hit_cmp);
+            qsort(ohits + n_rescue_hits, (size_t)(nh - n_rescue_hits), sizeof(ftz_hit_t), ftz_hit_cmp);
             memset(drop, 0, (size_t)alloc_c * 2);
             for (int k = 0; k < nh; ++k)
             {
@@ -2025,9 +2160,11 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
                 strncpy(r->message, text, 35);
                 r->message[35] = '\0';
             }
-            st->osd_wall_us += ftz_wall_us() - ow0;
+            /* the rows' assembly is charged to the rescue's times when it runs, else to OSD-WEAK's */
             const int64_t ocpu = ftz_thread_cpu_us() - oc0;
-            st->osd_cpu_us += ocpu; dec_cpu += ocpu;
+            if (osd_rescue_on) { st->osd_wall_us += ftz_wall_us() - ow0; st->osd_cpu_us += ocpu; }
+            else               { st->osdw_wall_us += ftz_wall_us() - ow0; st->osdw_cpu_us += ocpu; }
+            dec_cpu += ocpu;
         }
         if (round == 0) n_round0 = nres;
         if (pb != NULL)                                                        /* SUB-PROBE: one exclusive outcome and the stage columns for every kept candidate of the round */
@@ -2089,10 +2226,11 @@ done:
         memcpy(out_resid, resid, (size_t)FT8_EXPECTED_SAMPLES * sizeof(float));
         st->has_residual = 1;
     }
-    free(cands); free(msgs); free(cmsgs); free(ok_a); free(a_rt); free(res_retried); free(b_el); free(b_st); free(b_ed); free(c_el); free(c_at); free(c_ok); free(qmsgs); free(q_el); free(q_at); free(q_ok); free(q_mis);
+    free(cands); free(msgs); free(cmsgs); free(ok_a); free(a_rt); free(res_retried); free(b_el); free(b_st); free(b_ed); free(b_v3); free(c_el); free(c_at); free(c_ok); free(qmsgs); free(q_el); free(q_at); free(q_ok); free(q_mis);
     free(pos_f); free(pos_t); free(b_fr); free(b_dt); free(b_snr); free(b_pl); free(known); free(hits); free(drop); free(texts); free(seen_payloads);
     free(res_pl); free(res_score); free(res_tier); free(res_ungated); free(res_h12); free(sel_pl); free(sel_sc); free(fit_ix); free(sub_hz); free(fail_hz);
     free(o_el); free(o_at); free(o_ok); free(omsgs); free(ohits); free(ores); free(hres); free(htiers);
+    free(w_el); free(w_at); free(w_ok); free(wmsgs); free(w_llr);
     free(thin_buf); free(pr_row); free(pr_out); free(pr_gate); free(pstat); free(res_cidx); free(sub_rows); free(sub_before); free(low_buf);
     free(resid); free(xa_re); free(xa_im);
     if (fitjob != NULL) { free(fitjob->shat); free(fitjob); }
@@ -2100,7 +2238,7 @@ done:
     tls_hash_table = NULL;
     monitor_free(&mon);
     st->total_wall_us = ftz_wall_us() - t_start;
-    st->total_cpu_us  = st->spectrogram_cpu_us + st->candidates_cpu_us + st->tier_a_cpu_us + st->tier_b_cpu_us + st->cq_ap_cpu_us + st->qso_ap_cpu_us + st->osd_cpu_us + st->unpack_cpu_us;
+    st->total_cpu_us  = st->spectrogram_cpu_us + st->candidates_cpu_us + st->tier_a_cpu_us + st->tier_b_cpu_us + st->cq_ap_cpu_us + st->qso_ap_cpu_us + st->osd_cpu_us + st->osdw_cpu_us + st->unpack_cpu_us;
     for (int r = 1; r <= FTZ_MAX_ROUNDS; ++r) st->total_cpu_us += st->rounds[r].fit_cpu_us + st->rounds[r].sum_cpu_us;
     return rc;
 }

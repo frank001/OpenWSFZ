@@ -1,3 +1,4 @@
+using OpenWSFZ.Abstractions;
 using System;
 using System.Linq;
 
@@ -122,4 +123,22 @@ internal static class QsoMessageParsing
     private static bool IsSameFox(string call, string foxCall)
         => call.Equals(foxCall, StringComparison.OrdinalIgnoreCase)
            || (!foxCall.Contains('/') && BaseCall(call).Equals(foxCall, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// OSD-ACT (FR-182): the batch as a QSO service may act on it, judged on the service's own state at the time it processes the batch: an ordered-statistics row
+    /// stays only when it was marked by the decoder as the partner's, the service is still engaged with <paramref name="partner"/> (<c>null</c> when it is not), and the
+    /// row is from that partner to us. So no ordered-statistics row can start a QSO, or reach one it does not belong to, whatever queued in between. Returns
+    /// <paramref name="batch"/> itself when there is nothing to drop.
+    /// </summary>
+    internal static DecodeBatch OnlyPartnerOsdRows(DecodeBatch batch, string? partner, string ours)
+    {
+        if (!batch.Results.Any(r => r.OsdRescued)) return batch;
+        bool Keep(DecodeResult r)
+            => !r.OsdRescued
+               || (r.OsdInQso && partner is not null
+                   && QsoAnswererService.TryParseMessage(r.Message, out var dest, out var src, out _)
+                   && src.Equals(partner, StringComparison.OrdinalIgnoreCase)
+                   && DestMatchesOwnCallsign(dest, ours));
+        return batch.Results.All(Keep) ? batch : batch with { Results = batch.Results.Where(Keep).ToList() };
+    }
 }

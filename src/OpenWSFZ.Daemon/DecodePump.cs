@@ -269,7 +269,7 @@ internal sealed class DecodePump
         AdmitAndBroadcastFilterState(visibleResults);
 
         var batch = new DecodeBatch(new DateTimeOffset(cycleStart, TimeSpan.Zero), visibleResults, DecodeBatch.PartialBatch, KnownDial(dialFreq));
-        var offered = WithoutOsd(batch);
+        var offered = WithoutOsd(batch);                          // the partial pass runs no ordered-statistics step
         _d.AnswererChannel.TryWrite(offered);
         _d.CallerChannel.TryWrite(offered);
         _d.HoundChannel?.TryWrite(offered);
@@ -322,22 +322,40 @@ internal sealed class DecodePump
         // QsoControllerRouter activates only one service at a time via IsActive flags;
         // the inactive service's HandleIdleAsync is a no-op, so the extra batches are cheap.
         var batch = new DecodeBatch(new DateTimeOffset(cycleStart, TimeSpan.Zero), visibleResults, DialFrequencyMHz: KnownDial(dialFreq));
-        var reported = WithoutOsd(ReferenceEquals(newVisible, visibleResults) ? batch : batch with { Results = newVisible });
-        batch = WithoutOsd(batch);
-        _d.AnswererChannel.TryWrite(batch);
-        _d.CallerChannel.TryWrite(batch);
-        _d.HoundChannel?.TryWrite(batch);
+        var reported = WithoutUnconfirmed(ReferenceEquals(newVisible, visibleResults) ? batch : batch with { Results = newVisible });
+        var engaged = WithoutOsdOutsideQso(batch);
+        _d.AnswererChannel.TryWrite(engaged);
+        _d.CallerChannel.TryWrite(engaged);
+        _d.HoundChannel?.TryWrite(WithoutOsd(batch));             // FR-182: Hound mode gets no ordered-statistics row
         _d.ExternalReportingChannel.TryWrite(reported);
         _d.PskReporterChannel?.TryWrite(reported);
     }
 
     /// <summary>
-    /// OSD-RESCUE (FR-173): the batch as the automatic QSO services, the spot uploader and the external reporting feed get it: without the ordered-statistics rows, so
-    /// that none can start a transmission or leave the station. The panel and ALL.TXT keep them. The decoder publishes them in their own trailing batch (which
-    /// never reaches these channels); this filter also holds if a batch is ever mixed. Returns <paramref name="batch"/> itself when there is nothing to drop.
+    /// OSD-ACT (FR-182): the batch as the answerer and the caller get it: without any ordered-statistics row except one from the partner of the QSO in progress
+    /// (<see cref="DecodeResult.OsdInQso"/>, set by the decoder). The service checks the partner again before it acts. Returns <paramref name="batch"/> itself when
+    /// there is nothing to drop.
+    /// </summary>
+    private static DecodeBatch WithoutOsdOutsideQso(DecodeBatch batch)
+        => batch.Results.Any(r => r.OsdRescued && !r.OsdInQso)
+            ? batch with { Results = batch.Results.Where(r => !r.OsdRescued || r.OsdInQso).ToList() }
+            : batch;
+
+    /// <summary>
+    /// OSD-RESCUE (FR-173): the batch without any ordered-statistics row, as the Hound service (and the partial pass's consumers) get it. The panel and ALL.TXT keep
+    /// them. Returns <paramref name="batch"/> itself when there is nothing to drop.
     /// </summary>
     private static DecodeBatch WithoutOsd(DecodeBatch batch)
         => batch.Results.Any(r => r.OsdRescued) ? batch with { Results = batch.Results.Where(r => !r.OsdRescued).ToList() } : batch;
+
+    /// <summary>
+    /// OSD-ACT (FR-180): the batch as the spot uploader and the external reporting feed get it: without the ordered-statistics rows that did not pass the live test.
+    /// Returns <paramref name="batch"/> itself when there is nothing to drop.
+    /// </summary>
+    private static DecodeBatch WithoutUnconfirmed(DecodeBatch batch)
+        => batch.Results.Any(r => r.OsdRescued && !r.OsdActionable)
+            ? batch with { Results = batch.Results.Where(r => !r.OsdRescued || r.OsdActionable).ToList() }
+            : batch;
 
     /// <summary>psk-reporter-upload (#262): the dial frequency a batch carries, or <c>null</c> when the pump had none (a 0 fallback).</summary>
     private static double? KnownDial(double dialFreqMHz) => dialFreqMHz > 0 ? dialFreqMHz : null;
@@ -361,16 +379,32 @@ internal sealed class DecodePump
 
         AdmitAndBroadcastFilterState(newVisible);
 
-        // OSD-RESCUE (FR-175): a batch of nothing but ordered-statistics rows exists only because of the setting, so no QSO service or feed hears of it at all,
-        // not even as an empty batch. (A batch emptied by noise suppression is still written, as ever.)
-        if (results.Count > 0 && results.All(r => r.OsdRescued)) return;
-
         var batch = new DecodeBatch(new DateTimeOffset(cycleStart, TimeSpan.Zero), visibleResults, batchNumber, KnownDial(dialFreq));
-        var reported = WithoutOsd(ReferenceEquals(newVisible, visibleResults) ? batch : batch with { Results = newVisible });
-        batch = WithoutOsd(batch);
-        _d.AnswererChannel.TryWrite(batch);
-        _d.CallerChannel.TryWrite(batch);
-        _d.HoundChannel?.TryWrite(batch);
+        var reported = WithoutUnconfirmed(ReferenceEquals(newVisible, visibleResults) ? batch : batch with { Results = newVisible });
+
+        // OSD-RESCUE / OSD-ACT (FR-175, FR-180, FR-182): a batch of nothing but ordered-statistics rows exists only because of those settings, so no QSO service hears
+        // of it, not even as an empty batch, unless it holds a row of the QSO in progress (then the answerer and caller get those rows only); the spot uploader and
+        // the external feed get it only when it holds an actionable row. (A batch emptied by noise suppression is still written, as ever.)
+        if (results.Count > 0 && results.All(r => r.OsdRescued))
+        {
+            if (results.Any(r => r.OsdInQso))
+            {
+                var partner = WithoutOsdOutsideQso(batch);
+                _d.AnswererChannel.TryWrite(partner);
+                _d.CallerChannel.TryWrite(partner);
+            }
+            if (results.Any(r => r.OsdActionable))
+            {
+                _d.ExternalReportingChannel.TryWrite(reported);
+                _d.PskReporterChannel?.TryWrite(reported);
+            }
+            return;
+        }
+
+        var engaged = WithoutOsdOutsideQso(batch);
+        _d.AnswererChannel.TryWrite(engaged);
+        _d.CallerChannel.TryWrite(engaged);
+        _d.HoundChannel?.TryWrite(WithoutOsd(batch));
         _d.ExternalReportingChannel.TryWrite(reported);
         _d.PskReporterChannel?.TryWrite(reported);
     }
