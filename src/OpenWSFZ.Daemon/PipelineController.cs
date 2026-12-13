@@ -81,7 +81,9 @@ public sealed class PipelineController
         Func<double?> dialFreqProvider,
         ChannelWriter<(float[] Pcm, DateTime CycleStart, double? DialFrequencyMHz)> framerOutput,
         Action resetMonitors,
-        ILogger logger)
+        ILogger logger,
+        ChannelWriter<PartialWindow>? partialOutput = null,
+        Func<(bool Enabled, double AtSeconds)>? partialPassProvider = null)
         => new(
             config,
             // StartAsync itself completes before the capture task runs; inner faults are reported via the
@@ -90,8 +92,8 @@ public sealed class PipelineController
             stopCapture:   () => captureManager.StopAsync(),
             framerFactory: () => new CycleFramerRunner(
                 new CycleFramer(captureManager.Samples, clock, loggerFactory.CreateLogger<CycleFramer>(),
-                    dialFreqProvider),
-                framerOutput),
+                    dialFreqProvider, partialPassProvider),
+                framerOutput, partialOutput),
             resetMonitors: resetMonitors,
             logger:        logger);
 
@@ -207,22 +209,25 @@ internal sealed class CycleFramerRunner : IPipelineFramer
 
     private readonly CycleFramer _framer;
     private readonly ChannelWriter<(float[] Pcm, DateTime CycleStart, double? DialFrequencyMHz)> _output;
+    private readonly ChannelWriter<PartialWindow>? _partialOutput;
     private CancellationTokenSource? _cts;
     private Task? _task;
 
     public CycleFramerRunner(
         CycleFramer framer,
-        ChannelWriter<(float[] Pcm, DateTime CycleStart, double? DialFrequencyMHz)> output)
+        ChannelWriter<(float[] Pcm, DateTime CycleStart, double? DialFrequencyMHz)> output,
+        ChannelWriter<PartialWindow>? partialOutput = null)
     {
         _framer = framer;
         _output = output;
+        _partialOutput = partialOutput;
     }
 
     public void Start()
     {
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
-        _task = Task.Run(() => _framer.RunAsync(_output, ct));
+        _task = Task.Run(() => _framer.RunAsync(_output, _partialOutput, ct));
     }
 
     public async Task StopAsync()

@@ -118,11 +118,14 @@ int ft8_subfeas_compute_analytic(
  *             entry or became non-zero during the fit (checked at the top of every dt, fdot and
  *             envelope iteration). out_shat is all-zero, the workspace is returned to the pool,
  *             no other in-flight fit is disturbed. This is a normal deadline outcome, NOT an error.
- *          -3 if every fit candidate position ran off the buffer edge (no
- *             valid fit found for this signal -- matches fitter.py's
- *             `fine_fit`/`fine_fit_with_drift` returning None). out_shat is
- *             all-zero; this is a normal, expected outcome for a signal near
- *             a cycle boundary, not a failure requiring cycle fallback.
+ *          -3 if every fit candidate position ran too far off the buffer
+ *             edge (no valid fit found for this signal -- fitter.py's
+ *             `fine_fit`/`fine_fit_with_drift` returning None). #328 (FR-133):
+ *             a position is valid when the signal's segment overlaps the
+ *             buffer by at least half its length; samples outside count as
+ *             zero and out_shat is written inside the buffer only. out_shat
+ *             is all-zero; this is a normal, expected outcome, not a failure
+ *             requiring cycle fallback.
  *
  * Self-contained: allocates and frees its own heap buffers (FFT config,
  * working buffers, templates, envelope array) within this call, per
@@ -171,6 +174,12 @@ void ft8_subfeas_set_reference_mode(int on);
  * cancel flag is set. 0 (the default): no wait. Lets a test hold a fit "in flight" deterministically. Never set in production.
  */
 void ft8_subfeas_set_test_park(int on);
+
+/*
+ * ft8_subfeas_set_edge_fit -- #328 (FR-133), a test seam. 1 (the default): a signal that starts before the buffer or ends after it is fitted on the part inside and subtracted
+ * there. 0: only a segment wholly inside the buffer is fitted, as before. Never set in production. Not thread-safe against fits in flight: call it with none running.
+ */
+void ft8_subfeas_set_edge_fit(int on);
 
 /* ---- Workspace pool (sub-feas-speed-redesign A3; see subfeas_fit.c and design.md D2) ---------- */
 

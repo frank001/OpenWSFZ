@@ -402,6 +402,9 @@ static void fuzz(int runs)
         int expire = (int)(rnd() % 6u);                      /* 0 none; 4 and 5 are never reached */
         if (real_run && (rnd() & 3u) != 0) expire = 0;       /* mostly let the rounds finish; a quarter expire at a round */
         static uint8_t rounds[MAX_RESULTS];
+        if ((rnd() & 1u) == 0) flags |= FTZ_FLAG_START_RETRY;                     /* START-CUT (FR-167) */
+        if ((rnd() & 1u) == 0) flags |= FTZ_FLAG_OSD_RESCUE;                      /* OSD-RESCUE (FR-170) */
+        if ((rnd() & 1u) == 0) flags |= FTZ_FLAG_OSD_WEAK;                        /* OSD-WEAK (FR-176) */
         if ((rnd() & 3u) == 0) flags |= FTZ_FLAG_NO_TIER_B;                        /* decoder.effort = fast */
         if (rnd() & 1u) flags |= FTZ_FLAG_SKIP_FITS;                               /* step 2e: the fit-skip rule */
         g_inject = (real_run && (rnd() % 8u) == 0) ? 1 + (int)(rnd() % 3u) : 0;   /* step 2e: a simulated fit error after the first chunk of that round */
@@ -468,6 +471,11 @@ static void accept_rules(void)
     CHECK(ftz_residual_b_accept(0, 500, 0, 1, &u) == 0, "accept: gated-out row, ungating off, flag on");
     CHECK(ftz_fit_needed(1000.0f, NULL, 0) == 0 && ftz_fit_needed(1000.0f, &(float){ 950.0f }, 1) == 1 && ftz_fit_needed(1000.0f, &(float){ 1100.1f }, 1) == 0, "fit_needed: window edges and the empty list");
     CHECK(ftz_residual_b_accept(1, 1098, 0, 0, NULL) == 1, "accept: above 1097 Hz, rule off");
+    CHECK(ftz_b_take_rule(0, 1, 0, 0, &u) == 1 && u == 0, "T1-ROUND0: round 0, passed row, flag off");
+    CHECK(ftz_b_take_rule(0, 0, 1, 0, &u) == 0, "T1-ROUND0: round 0, gated-out row, only the residual flag on: not taken");
+    CHECK(ftz_b_take_rule(0, 0, 0, 1, &u) == 1 && u == 1, "T1-ROUND0: round 0, gated-out row, primary flag on: taken and ungated");
+    CHECK(ftz_b_take_rule(1, 0, 0, 1, &u) == 0, "T1-ROUND0: residual round, gated-out row, only the primary flag on: not taken");
+    CHECK(ftz_gated_out_decoded(0, 1, 0) == 0 && ftz_gated_out_decoded(0, 0, 1) == 1 && ftz_gated_out_decoded(1, 1, 0) == 1 && ftz_gated_out_decoded(1, 0, 1) == 0, "T1-ROUND0: the fail-list rule per round");
 
     uint8_t a[10] = { 0 }, b[10] = { 0 };
     for (int i = 0; i < 10; i++) { a[i] = (uint8_t)(rnd() & 0xFFu); b[i] = a[i]; }

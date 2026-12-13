@@ -9,6 +9,11 @@
 
 import { isEmbedded, getConfig, getDevices, getOutputDevices, postConfig, getStatus, getSerialPorts, getFrequencies, postFrequencies, postCatRetry, postPttTest, postSystemRestart, getApiKey, getLogsTail, getRegionDataStatus, postRegionDataRefresh, getRegionDataLookup } from './api.js';
 import { resolveUnknownCheckboxDisplay } from './decodeNoiseSuppression.js';
+import { changedSetting, unlistedDevice, deviceFriendlyName, remoteAccessWarningNeeded } from './settingsLogic.js';
+import { pttRefusalSentence } from './pttReasons.js';
+import { waitForNewInstance, followCatUntilSettled } from './restartLogic.js';
+import { startStatusPoll } from './statusPoll.js';
+import { createPaletteEditor } from './paletteEditor.js';
 import { decoderEffortShown, decoderThreadsPayload, decoderThreadsLoaded, decoderThreadsAutoHint, decoderChoicePayload } from './decoderThreads.js';
 
 const deviceSelect          = /** @type {HTMLSelectElement} */ (document.getElementById('device-select'));
@@ -36,6 +41,17 @@ const catSerialRefreshBtn = /** @type {HTMLButtonElement} */ (document.getElemen
 const catBaudRate        = /** @type {HTMLInputElement}  */ (document.getElementById('cat-baud-rate'));
 const catRigctldHost     = /** @type {HTMLInputElement}  */ (document.getElementById('cat-rigctld-host'));
 const catRigctldPort     = /** @type {HTMLInputElement}  */ (document.getElementById('cat-rigctld-port'));
+// Issue #252: optional rigctld launch, power cap and transmit interlock.
+const catLaunchEnabled   = /** @type {HTMLInputElement}  */ (document.getElementById('cat-launch-enabled'));
+const catLaunchPath      = /** @type {HTMLInputElement}  */ (document.getElementById('cat-launch-path'));
+const catLaunchModel     = /** @type {HTMLInputElement}  */ (document.getElementById('cat-launch-model'));
+const catLaunchRigPort   = /** @type {HTMLInputElement}  */ (document.getElementById('cat-launch-rigport'));
+const catLaunchBaud      = /** @type {HTMLInputElement}  */ (document.getElementById('cat-launch-baud'));
+const catLaunchExtra     = /** @type {HTMLTextAreaElement}*/ (document.getElementById('cat-launch-extra'));
+const catLaunchState     = /** @type {HTMLElement}       */ (document.getElementById('cat-launch-state'));
+const catMaxPower        = /** @type {HTMLInputElement}  */ (document.getElementById('cat-max-power'));
+const txInterlockEnabled = /** @type {HTMLInputElement}  */ (document.getElementById('tx-interlock-enabled'));
+const txInterlockMode    = /** @type {HTMLInputElement}  */ (document.getElementById('tx-interlock-mode'));
 const catPollInterval    = /** @type {HTMLInputElement}  */ (document.getElementById('cat-poll-interval'));
 const catSerialFields    = /** @type {HTMLElement}       */ (document.getElementById('cat-serial-fields'));
 const catRigctldFields   = /** @type {HTMLElement}       */ (document.getElementById('cat-rigctld-fields'));
@@ -54,7 +70,29 @@ const pttTailTimeMs        = /** @type {HTMLInputElement}  */ (document.getEleme
 const pttWatchdogTimeoutMs = /** @type {HTMLInputElement}  */ (document.getElementById('ptt-watchdog-timeout-ms'));
 const pttTestBtn           = /** @type {HTMLButtonElement} */ (document.getElementById('ptt-test-btn'));
 const pttTestBadge         = /** @type {HTMLElement}       */ (document.getElementById('ptt-test-badge'));
-const pttMethodRestartLink = /** @type {HTMLAnchorElement} */ (document.getElementById('ptt-method-restart-link'));
+
+// FR-137: what the daemon is running now, and the ptt section as the page loaded it.
+const pttRunningLine       = /** @type {HTMLElement} */ (document.getElementById('ptt-running'));
+const pttRestartNotice     = /** @type {HTMLElement} */ (document.getElementById('ptt-restart-notice'));
+const pttRestartText       = /** @type {HTMLElement} */ (document.getElementById('ptt-restart-text'));
+const pttRestartNoticeLink = /** @type {HTMLAnchorElement} */ (document.getElementById('ptt-restart-notice-link'));
+/** @type {ReturnType<typeof collectPtt>|null} */
+let _loadedPtt = null;
+/** @type {string|null} */
+let _pttRunning = null;
+/** The saved ptt.method as this page last knew it; null until the configuration is loaded. */
+let _savedPttMethod = null;
+/** True while a PTT test is in progress, so a status poll does not re-enable the button. */
+let _pttTestRunning = false;
+
+// FR-134: the one switch that stops all transmitting.
+const txTransmitAllowed = /** @type {HTMLInputElement} */ (document.getElementById('tx-transmit-allowed'));
+/** The value the page loaded; the save posts it only when the operator changed it. */
+let _loadedTransmitAllowed = true;
+
+// FR-162: "Show the Hound mode switch on the main page" (tx.showHoundSwitch, stored in the daemon config).
+const txShowHoundSwitch = /** @type {HTMLInputElement} */ (document.getElementById('tx-show-hound-switch'));
+let _loadedShowHoundSwitch = false;
 
 // Restart Daemon action (remote-daemon-restart).
 const restartDaemonBtn     = /** @type {HTMLButtonElement} */ (document.getElementById('restart-daemon-btn'));
@@ -150,6 +188,9 @@ const decoderEffort  = /** @type {HTMLSelectElement} */ (document.getElementById
 const decoderThreads = /** @type {HTMLInputElement}  */ (document.getElementById('decoder-threads'));
 const decoderThreadsHost = /** @type {HTMLElement}    */ (document.getElementById('decoder-threads-host'));
 const decoderThreadsAuto = /** @type {HTMLElement}    */ (document.getElementById('decoder-threads-auto'));
+// decodes-before-slot-end (FR-131): the partial pass switch and its cut (decoder.partialPassEnabled, decoder.partialPassAtSeconds).
+const decoderPartial   = /** @type {HTMLInputElement} */ (document.getElementById('decoder-partial'));
+const decoderPartialAt = /** @type {HTMLInputElement} */ (document.getElementById('decoder-partial-at'));
 /**
  * True while the thread field is automatic: set on load (absent or 0 stored) and by "Reset to defaults"; cleared the moment the operator types or steps
  * the field (the 'input' event, which a programmatic .value assignment does not fire). Automatic posts 0, so a save never freezes the auto value.
@@ -189,6 +230,9 @@ const TAB_STORAGE_KEY = 'settings-tab';
 const tabBtns   = /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.settings-tab-btn'));
 const tabPanels = /** @type {NodeListOf<HTMLElement>}       */ (document.querySelectorAll('.settings-tab-panel'));
 
+/** The Colours tab's editor, once it exists (it is created further down). */
+let _paletteEditorForTabs = null;
+
 function activateTab(panelId) {
   tabBtns.forEach(btn => {
     const isActive = btn.getAttribute('aria-controls') === panelId;
@@ -199,12 +243,17 @@ function activateTab(panelId) {
     panel.classList.toggle('active', panel.id === panelId);
   });
   sessionStorage.setItem(TAB_STORAGE_KEY, panelId);
+  document.getElementById('settings-form').classList.toggle('on-colours', panelId === 'tab-colours');
+  _paletteEditorForTabs?.setVisible(panelId === 'tab-colours');
 }
 
 tabBtns.forEach(btn => {
-  btn.addEventListener('click', () => {
+  btn.addEventListener('click', async () => {
     const panelId = btn.getAttribute('aria-controls');
-    if (panelId) activateTab(panelId);
+    if (!panelId) return;
+    // FR-145: unsaved colour changes are asked about before the tab is left.
+    if (panelId !== 'tab-colours' && _paletteEditorForTabs?.dirty() && !(await _paletteEditorForTabs.leave())) return;
+    activateTab(panelId);
   });
 });
 
@@ -329,6 +378,24 @@ let catOpaqueFields = {};
  */
 let audioOpaqueFields = {};
 
+// FR-138: the configured devices the daemon did not list when the page loaded.
+/** @type {ReturnType<typeof unlistedDevice>} */
+let _unlistedCapture = null;
+/** @type {ReturnType<typeof unlistedDevice>} */
+let _unlistedOutput = null;
+
+/** Adds the "not in the current device list" option when the configured id is not offered. */
+function addUnlistedOption(select, configuredId, configuredName) {
+  const unlisted = unlistedDevice(configuredId, configuredName, Array.from(select.options, o => o.value));
+  if (unlisted) {
+    const opt = document.createElement('option');
+    opt.value       = unlisted.id;
+    opt.textContent = unlisted.label;
+    select.appendChild(opt);
+  }
+  return unlisted;
+}
+
 // D-LINUX-001: once the operator deliberately interacts with the device
 // dropdown, its value (including an explicit "(none)") is authoritative —
 // stop carrying forward the stale opaque value so a genuine clear-selection
@@ -353,6 +420,12 @@ if (suppressUnknownRegion) {
   });
 }
 
+// ── Colours (FR-145) ──────────────────────────────────────────────────────
+
+const paletteEditor = createPaletteEditor({ onChange: () => syncDirtyUI() });
+_paletteEditorForTabs = paletteEditor;
+paletteEditor.setVisible(document.getElementById('tab-colours').classList.contains('active'));
+
 // ── Dirty-state snapshot (FR-040) ────────────────────────────────────────
 
 /** JSON string of form values captured immediately after a successful page load.
@@ -370,6 +443,8 @@ let _cleanSnapshot = '';
  */
 function snapshotForm() {
   return JSON.stringify({
+    // FR-145: the unsaved colour changes are part of the form, so the dirty guard covers them.
+    _palette:             paletteEditor.snapshot(),
     audioDeviceId:        deviceSelect.value.trim() || null,
     audioOutputDeviceId:  outputDeviceSelect.value.trim() || null,
     port:                 portInput.value,
@@ -397,6 +472,9 @@ function snapshotForm() {
       rigctldHost:        catRigctldHost.value.trim(),
       rigctldPort:        catRigctldPort.value,
       pollIntervalSeconds: catPollInterval.value,
+      launch: [catLaunchEnabled.checked, catLaunchPath.value, catLaunchModel.value,
+               catLaunchRigPort.value, catLaunchBaud.value, catLaunchExtra.value,
+               catMaxPower.value, txInterlockEnabled.checked, txInterlockMode.value],
     },
     // cat-tx-ptt (FR-057): include PTT Config in dirty-state comparison (FR-040).
     ptt: {
@@ -415,6 +493,8 @@ function snapshotForm() {
       role:                 generalTxRole?.value ?? 'Answerer',
       callerPartnerSelect:  generalCallerPartnerSelect?.value ?? 'First',
       qsoConfirmation:      generalQsoConfirmation?.checked ?? true,
+      transmitAllowed:      txTransmitAllowed.checked,
+      showHoundSwitch:      txShowHoundSwitch?.checked ?? false,
     },
     // FR-043: include frequency table in dirty-state comparison (FR-040).
     _frequencies:         snapshotFrequencies(),
@@ -430,6 +510,8 @@ function snapshotForm() {
       osdNhardMax:      decoderNhard.value,
       effort:  decoderEffort.value,
       threads: (_decoderThreadsAuto ? 'auto:' : 'set:') + decoderThreads.value,
+      partialPassEnabled:   decoderPartial.checked,
+      partialPassAtSeconds: decoderPartialAt.value,
     },
     // decode-noise-suppression: include both suppression controls in dirty-state snapshot.
     // suppressUnknownRegion uses the tri-state _suppressUnknownRegionRaw (not the checkbox's
@@ -499,6 +581,18 @@ const UNSAVED_CHANGES_PROMPT = 'You have unsaved changes. Leave without saving?'
  * Asks the FR-041 question if the form is dirty.
  * @returns {boolean} true if the caller may leave (clean, or the operator confirmed)
  */
+/**
+ * The close paths ask synchronously, the colour question cannot: with unsaved colour changes the
+ * answer is "no" for now, and `proceed` runs once the operator has saved or discarded them.
+ */
+function mayLeave(proceed) {
+  if (paletteEditor.dirty()) {
+    paletteEditor.leave().then(may => { if (may) proceed(); });
+    return false;
+  }
+  return confirmLeaveIfDirty();
+}
+
 function confirmLeaveIfDirty() {
   if (!isDirty()) return true;
   const confirmed = window.confirm(UNSAVED_CHANGES_PROMPT);
@@ -511,8 +605,8 @@ function confirmLeaveIfDirty() {
 
 backLink.addEventListener('click', event => {
   if (!isEmbedded) {
-    // Direct visit (FR-041): unchanged behaviour.
-    if (!confirmLeaveIfDirty()) event.preventDefault();
+    // Direct visit (FR-041).
+    if (!mayLeave(() => backLink.click())) event.preventDefault();
     return;
   }
   // Embedded in the main page's panel (#212, FR-087): the link reads Close and asks the main page
@@ -537,11 +631,12 @@ if (isEmbedded) {
   // The main page's close function calls this synchronously: it runs the FR-041 prompt when the
   // form is dirty and returns whether the panel may close. (Same-origin direct call; a postMessage
   // reply protocol would add nothing but a round trip.)
-  /** @type {any} */ (window).owsfzSettings = { requestClose: confirmLeaveIfDirty };
+  /** @type {any} */ (window).owsfzSettings = { requestClose: () => mayLeave(requestParentClose) };
 
   // Escape with focus inside the iframe: the key never reaches the main page's document.
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
+    if (document.getElementById('palette-unsaved').open) return;   // Escape cancels that question
     event.preventDefault();
     requestParentClose();
   });
@@ -796,6 +891,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Pre-select the configured device (p7: use audioDeviceId, not audioDeviceName).
     // On Linux (empty device list) fall back to 'pulse' so the synthetic
     // "System default (PulseAudio)" option is always pre-selected.
+    _unlistedCapture = addUnlistedOption(deviceSelect, config.audioDeviceId, config.audioDeviceFriendlyName);
     deviceSelect.value = config.audioDeviceId || (devices.length === 0 ? 'pulse' : '');
 
     // D-LINUX-001: audioOpaqueFields is retained as a safety net for any edge
@@ -822,12 +918,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       outputDeviceSelect.appendChild(opt);
     }
 
-    // Pre-select configured output device; fall back to placeholder if null or not found.
+    // Pre-select the configured output device; one that is not listed is kept (FR-138).
+    _unlistedOutput = addUnlistedOption(
+      outputDeviceSelect, config.audioOutputDeviceId, config.audioOutputFriendlyName);
     outputDeviceSelect.value = config.audioOutputDeviceId ?? '';
-    if (outputDeviceSelect.value !== (config.audioOutputDeviceId ?? '')) {
-      // Device no longer present — select the placeholder.
-      outputDeviceSelect.value = '';
-    }
 
     // Pre-fill port.
     portInput.value = String(config.port);
@@ -875,6 +969,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     catRigctldHost.value    = cat.rigctldHost       ?? '127.0.0.1';
     catRigctldPort.value    = String(cat.rigctldPort ?? 4532);
     catPollInterval.value   = String(cat.pollIntervalSeconds ?? 1);
+    const launch = cat.rigctldLaunch ?? {};
+    catLaunchEnabled.checked = launch.enabled        ?? false;
+    catLaunchPath.value      = launch.executablePath ?? '';
+    catLaunchModel.value     = String(launch.modelNumber ?? 0);
+    catLaunchRigPort.value   = launch.rigPort        ?? '';
+    catLaunchBaud.value      = String(launch.baudRate ?? 0);
+    catLaunchExtra.value     = (launch.extraArguments ?? []).join('\n');
+    catMaxPower.value        = cat.maxRfPowerWatts == null ? '' : String(cat.maxRfPowerWatts);
+    const interlock = (config.tx ?? {}).rigInterlock ?? {};
+    txInterlockEnabled.checked = interlock.enabled      ?? false;
+    txInterlockMode.value      = interlock.requiredMode ?? '';
+    showLaunchState(status);
     updateCatVisibility();
 
     // Pre-populate the serial port select with the configured value so the Save
@@ -888,7 +994,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     catSerialPort.value = configuredPort;
 
     // Show live CAT status from the daemon status endpoint.
-    updateCatStatusBadge(status?.catConnectionStatus ?? null);
+    updateCatStatusBadge(status?.catConnectionStatus ?? null, status?.catReason);
 
     // Native shim version, read-only (daemon-status-visibility).
     if (shimVersionValue) {
@@ -936,14 +1042,24 @@ document.addEventListener('DOMContentLoaded', async () => {
       await loadPttSerialPorts();
     }
 
-    // The Test button reflects the LIVE (just-loaded) method, not the form's current
-    // selection — see _livePttMethodIsAudioVox's own doc comment.
-    _livePttMethodIsAudioVox = (ptt.method ?? 'AudioVox') === 'AudioVox';
+    // FR-137: the baseline the save compares with, taken with the port list in place.
+    _loadedPtt = collectPtt();
+
+    // The Test button reflects the RUNNING method, not the form's current selection —
+    // see _livePttMethodIsAudioVox's own doc comment.
+    _pttRunning = status?.pttMethodRunning ?? null;
+    _savedPttMethod = ptt.method ?? 'AudioVox';
+    _livePttMethodIsAudioVox = pttNeverKeys(_pttRunning ?? _savedPttMethod);
+    showRunningPtt(_savedPttMethod);
     updatePttTestAvailability();
     resetPttTestBadge();
 
     // TX auto-answer (ft8-qso-answerer-v1).
     const tx = config.tx ?? {};
+    _loadedTransmitAllowed    = tx.transmitAllowed ?? true;
+    txTransmitAllowed.checked = _loadedTransmitAllowed;
+    _loadedShowHoundSwitch    = tx.showHoundSwitch ?? false;
+    if (txShowHoundSwitch) txShowHoundSwitch.checked = _loadedShowHoundSwitch;
     txCallsign.value          = tx.callsign        ?? 'Q1OFZ';
     txGrid.value              = tx.grid            ?? 'JO33';
     // A-02: pre-populate numeric TX fields so Save does not submit browser default (0).
@@ -969,6 +1085,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const ra = config.remoteAccess ?? {};
     remoteAccessEnabled.checked    = ra.enabled    ?? false;
     remoteAccessPassphrase.value   = ra.passphrase ?? '';
+    _loadedRemoteAccess            = currentRemoteAccess();
+    _remoteAccessRestartDue        = status?.remoteAccessRestartDue ?? false;
     updateRemoteAccessVisibility();
 
     // Pre-fill decoder settings (decoder-settings-page).
@@ -976,6 +1094,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     decoderK.value     = String(dec.kMinScorePass2   ?? 10);
     decoderCorr.value  = String(dec.osdCorrThreshold ?? 0.10);
     decoderNhard.value = String(dec.osdNhardMax      ?? 24);
+    decoderPartial.checked = dec.partialPassEnabled   ?? true;
+    decoderPartialAt.value = String(dec.partialPassAtSeconds ?? 13);
     // Effort / threads: an absent key shows the code default; an unknown stored word shows the default too and is not rewritten until the operator changes it.
     _decoderEffortLoadedRaw = typeof dec.effort === 'string' ? dec.effort : null;
     _decoderEffortShown = decoderEffortShown(_decoderEffortLoadedRaw);
@@ -1016,6 +1136,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Capture the clean baseline after all fields are fully populated (FR-040).
     _cleanSnapshot = snapshotForm();
+    paletteEditor.load();
 
   } catch (err) {
     showFeedback(`Failed to load settings: ${err.message}`, 'error');
@@ -1030,16 +1151,36 @@ function updateCatVisibility() {
   catRigctldFields.style.display = (model === 'RigCtld')   ? '' : 'none';
 }
 
+/** The ptt section as the form holds it now (FR-137: load baseline and save use the same reading). */
+function collectPtt() {
+  return {
+    method:            pttMethod.value,
+    serialPort:        pttSerialPort.value.trim() || 'COM7',
+    serialLine:        pttSerialLine.value,
+    leadTimeMs:        parseInt(pttLeadTimeMs.value, 10)        || 50,
+    tailTimeMs:        parseInt(pttTailTimeMs.value, 10)        || 50,
+    watchdogTimeoutMs: parseInt(pttWatchdogTimeoutMs.value, 10) || 20000,
+  };
+}
+
+/** "Running now" and, when the saved method differs, "restart to use it" (FR-137). */
+function showRunningPtt(savedMethod) {
+  pttRunningLine.hidden = !_pttRunning;
+  pttRunningLine.textContent = !_pttRunning ? ''
+    : _pttRunning === 'None' ? 'Running now: none (no transmitting on this system)'
+    : `Running now: ${_pttRunning}`;
+  const differs = !!_pttRunning && _pttRunning !== 'None' && _pttRunning !== savedMethod;
+  pttRestartNotice.hidden = !differs;
+  pttRestartText.textContent = differs ? `Restart the daemon to use ${savedMethod}.` : '';
+}
+
 // ── PTT Config visibility + Test button (cat-tx-ptt, task 17.6, FR-057) ──────
 
 /**
- * True when the LAST GET-loaded (i.e. actually-running) ptt.method is AudioVox — distinct
- * from pttMethod.value, which reflects the operator's current, possibly-unsaved selection.
- * The Test button's availability is driven by this, not by the form's live value, because
- * ptt.method is read once at DI-registration time: an unsaved (or saved-but-not-yet-
- * restarted) method change must not make Test appear available for a controller that isn't
- * actually running yet.
- * @type {boolean}
+ * True when the RUNNING PTT method (status.pttMethodRunning, FR-137) never asserts PTT — distinct
+ * from pttMethod.value, which reflects the operator's current, possibly-unsaved selection. The
+ * method is read once at DI-registration time, so a saved change must not make Test appear
+ * available for a controller that is not running yet.
  */
 let _livePttMethodIsAudioVox = true;
 
@@ -1051,7 +1192,12 @@ function updatePttVisibility() {
   pttTimingFields.style.display = (method === 'AudioVox')     ? 'none' : '';
 }
 
-/** Disables the Test button (with an explanatory tooltip) while the live method is AudioVox. */
+/** True for a method under which the daemon never asserts PTT. */
+function pttNeverKeys(method) {
+  return method === 'AudioVox' || method === 'None';
+}
+
+/** Disables the Test button (with an explanatory tooltip) while the running method never keys. */
 function updatePttTestAvailability() {
   pttTestBtn.disabled = _livePttMethodIsAudioVox;
   pttTestBtn.title    = _livePttMethodIsAudioVox
@@ -1066,11 +1212,49 @@ function resetPttTestBadge() {
   pttTestBadge.className   = 'ptt-test-badge ptt-test-idle';
 }
 
+/** The state of the rigctld child the daemon starts, and the hint when it could not. */
+function showLaunchState(status) {
+  catLaunchState.textContent = status?.rigctldLaunchState
+    ? `${status.rigctldLaunchState} (restarts: ${status.rigctldRestartCount ?? 0})`
+    : '\u2014';
+  const launchHint = document.getElementById('cat-launch-path-hint');
+  if (launchHint) launchHint.textContent = status?.rigctldLaunchState === 'Invalid'
+    ? 'Launch not started: check the path, the model number and the CAT settings (see the log).' : '';
+}
+
+/**
+ * Redraws everything on the radio tab that comes from the daemon status (FR-136, FR-137). Called
+ * while the page is open; `null` means the daemon does not answer.
+ */
+function applyRadioStatus(status) {
+  if (_savedPttMethod === null) return;   // the page has not loaded yet
+
+  updateCatStatusBadge(status ? status.catConnectionStatus : 'Unknown', status?.catReason);
+  if (!status) return;
+
+  showLaunchState(status);
+  _remoteAccessRestartDue = status.remoteAccessRestartDue ?? false;
+  updateRemoteAccessWarning();
+  _pttRunning = status.pttMethodRunning ?? null;
+  _livePttMethodIsAudioVox = pttNeverKeys(_pttRunning ?? _savedPttMethod);
+  showRunningPtt(_savedPttMethod);
+  if (!_pttTestRunning) updatePttTestAvailability();
+}
+
+startStatusPoll({ getStatus, onStatus: applyRadioStatus, page: window });
+
 /**
  * Update the read-only CAT status badge and retry button visibility.
  * @param {string|null} status  'Connected', 'Connecting', 'Error', 'Disabled', or null
  */
-function updateCatStatusBadge(status) {
+function updateCatStatusBadge(status, reason) {
+  const reasonEl = document.getElementById('cat-reason');
+  if (reasonEl) {
+    // Only on a change: the element is an alert and this runs on every poll.
+    if (reasonEl.textContent !== (reason ?? '')) reasonEl.textContent = reason ?? '';
+    reasonEl.hidden = !reason;
+  }
+
   const s = (status ?? 'Disabled').toLowerCase();
   catStatusValue.textContent = status ?? 'Disabled';
   catStatusValue.className   = `cat-status-badge cat-${s}`;
@@ -1097,12 +1281,12 @@ catRetryBtn.addEventListener('click', async () => {
     // Re-fetch live status and refresh the badge.
     const status       = await getStatus();
     const newCatStatus = status?.catConnectionStatus ?? null;
-    updateCatStatusBadge(newCatStatus);
+    updateCatStatusBadge(newCatStatus, status?.catReason);
 
     if (newCatStatus === 'Connected') {
       showFeedback('CAT connected ✓', 'success');
     } else {
-      showFeedback('CAT still unavailable — verify radio and CAT cable.', 'error');
+      showFeedback(status?.catReason ?? 'CAT still unavailable.', 'error');
     }
   } catch (err) {
     showFeedback(`Retry failed — ${err.message}`, 'error');
@@ -1116,6 +1300,7 @@ catRetryBtn.addEventListener('click', async () => {
 // ── PTT test (cat-tx-ptt, task 17.6, FR-057) ─────────────────────────────
 
 pttTestBtn.addEventListener('click', async () => {
+  _pttTestRunning          = true;
   pttTestBtn.disabled      = true;
   pttTestBadge.textContent = 'Testing…';
   pttTestBadge.className   = 'ptt-test-badge ptt-test-idle';
@@ -1125,6 +1310,11 @@ pttTestBtn.addEventListener('click', async () => {
     if (result?.result === 'pass') {
       pttTestBadge.textContent = 'Pass';
       pttTestBadge.className   = 'ptt-test-badge ptt-test-pass';
+    } else if (result?.result === 'refused') {
+      // FR-136: a refusal in words; "not connected" also says why.
+      const catReason = result.reason === 'cat-not-connected' ? (await getStatus())?.catReason : null;
+      pttTestBadge.textContent = pttRefusalSentence(result.reason, catReason) ?? `Refused: ${result.reason}`;
+      pttTestBadge.className   = 'ptt-test-badge ptt-test-error';
     } else {
       pttTestBadge.textContent = result?.message ? `Error — ${result.message}` : 'Error';
       pttTestBadge.className   = 'ptt-test-badge ptt-test-error';
@@ -1135,6 +1325,7 @@ pttTestBtn.addEventListener('click', async () => {
   } finally {
     // Restore to the live-method-derived state rather than unconditionally re-enabling —
     // the live method hasn't changed just because a test ran.
+    _pttTestRunning = false;
     updatePttTestAvailability();
   }
 });
@@ -1154,29 +1345,38 @@ function goToRestartDaemonAction(event) {
   restartDaemonBtn.focus();
 }
 
-pttMethodRestartLink.addEventListener('click', goToRestartDaemonAction);
+pttRestartNoticeLink.addEventListener('click', goToRestartDaemonAction);
 remoteAccessRestartLink.addEventListener('click', goToRestartDaemonAction);
 
 /**
- * Polls GET /api/v1/status on a short interval until it succeeds again, indicating the
- * relaunched instance is up and serving. No fixed client-side timeout — the daemon's own
- * bind-retry budget (20 s) is the real upper bound on how long a restart can take before it
- * gives up and the operator has to investigate.
+ * Redraws what a restart changes (FR-137): the running PTT method, the restart notice, the Test
+ * button and badge, and the CAT badge and reason. Unsaved edits in the form are left alone.
+ *
+ * @param {any} status the new instance's first status
  */
-async function pollUntilReconnected() {
-  const pollIntervalMs = 500;
-  // Give the old instance a moment to actually go down first — avoids a spurious
-  // "already reconnected" false-positive answered by the still-shutting-down old process.
-  await new Promise(resolve => setTimeout(resolve, 500));
+async function showRestartedDaemon(status) {
+  const config      = await getConfig();
+  const savedMethod = config.ptt?.method ?? 'AudioVox';
 
-  for (;;) {
-    try {
-      await getStatus();
-      return;
-    } catch {
-      await new Promise(resolve => setTimeout(resolve, pollIntervalMs));
-    }
-  }
+  _savedPttMethod          = savedMethod;
+  _pttRunning              = status.pttMethodRunning ?? null;
+  _livePttMethodIsAudioVox = pttNeverKeys(_pttRunning ?? savedMethod);
+  showRunningPtt(savedMethod);
+  updatePttTestAvailability();
+  resetPttTestBadge();
+
+  await followCatUntilSettled({
+    status,
+    catEnabled: config.cat?.enabled ?? false,
+    getStatus,
+    delay,
+    onStatus: s => updateCatStatusBadge(s?.catConnectionStatus ?? null, s?.catReason),
+  });
+}
+
+/** @param {number} ms */
+function delay(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 restartDaemonBtn.addEventListener('click', async () => {
@@ -1192,6 +1392,8 @@ restartDaemonBtn.addEventListener('click', async () => {
   restartDaemonStatus.textContent   = '';
 
   try {
+    // Read first: only an answer with another instance id comes from the restarted daemon.
+    const previousInstanceId = (await getStatus())?.instanceId;
     const result = await postSystemRestart();
 
     if (result.status === 'refused') {
@@ -1204,10 +1406,11 @@ restartDaemonBtn.addEventListener('click', async () => {
     restartDaemonStatus.textContent   = '⏳ Restarting — reconnecting…';
     restartDaemonStatus.style.display = '';
 
-    await pollUntilReconnected();
+    const status = await waitForNewInstance({ getStatus, previousInstanceId, delay });
 
     restartDaemonStatus.style.display = 'none';
     restartDaemonStatus.textContent   = '';
+    await showRestartedDaemon(status);
   } catch (err) {
     restartDaemonStatus.textContent   = `Restart request failed — ${err.message}`;
     restartDaemonStatus.style.display = '';
@@ -1225,9 +1428,26 @@ restartDaemonBtn.addEventListener('click', async () => {
 function updateRemoteAccessVisibility() {
   const enabled = remoteAccessEnabled.checked;
   remoteAccessPassphraseGroup.style.display = enabled ? '' : 'none';
-  remoteAccessRestartWarning.style.display  = enabled ? '' : 'none';
   remoteAccessDisclaimer.style.display      = enabled ? '' : 'none';
+  updateRemoteAccessWarning();
 }
+
+/** What the page loaded, or last saved, for the remote-access section. */
+let _loadedRemoteAccess = null;
+/** status.remoteAccessRestartDue: the saved values differ from the ones the daemon started with. */
+let _remoteAccessRestartDue = false;
+
+function currentRemoteAccess() {
+  return { enabled: remoteAccessEnabled.checked, passphrase: remoteAccessPassphrase.value.trim() };
+}
+
+/** FR-141: the restart warning only when a restart is due, or the form holds a change. */
+function updateRemoteAccessWarning() {
+  const needed = remoteAccessWarningNeeded(_remoteAccessRestartDue, _loadedRemoteAccess, currentRemoteAccess());
+  remoteAccessRestartWarning.style.display = needed ? '' : 'none';
+}
+
+remoteAccessPassphrase.addEventListener('input', updateRemoteAccessWarning);
 
 remoteAccessEnabled.addEventListener('change', updateRemoteAccessVisibility);
 
@@ -1238,6 +1458,8 @@ decoderReset.addEventListener('click', () => {
   decoderK.value     = '10';
   decoderCorr.value  = '0.10';
   decoderNhard.value = '24';
+  decoderPartial.checked = true;
+  decoderPartialAt.value = '13';
   decoderEffort.value  = 'normal';
   _decoderThreadsAuto = true;   // back to automatic, not to a number
   decoderThreads.value = String(decoderThreadsLoaded(0, _hostProcessorCount).value);
@@ -1340,15 +1562,14 @@ saveBtn.addEventListener('click', async () => {
       ? deviceSelectValue
       : (audioOpaqueFields.audioDeviceId ?? null);
   const audioDeviceFriendlyName = deviceSelectValue
-      ? (selectedOption?.textContent?.trim() || null)
+      ? deviceFriendlyName(deviceSelectValue, selectedOption?.textContent, _unlistedCapture)
       : (audioOpaqueFields.audioDeviceFriendlyName ?? null);
 
   // Audio output device (TX pipeline routing).
   const audioOutputDeviceId       = outputDeviceSelect.value.trim() || null;
   const selectedOutputOption      = outputDeviceSelect.options[outputDeviceSelect.selectedIndex];
-  const audioOutputFriendlyName   = audioOutputDeviceId
-      ? (selectedOutputOption?.textContent?.trim() || null)
-      : null;
+  const audioOutputFriendlyName   = deviceFriendlyName(
+      audioOutputDeviceId ?? '', selectedOutputOption?.textContent, _unlistedOutput);
 
   const port               = parseInt(portInput.value, 10);
   const showCycleCountdown = cycleCountdownToggle.checked;
@@ -1428,18 +1649,19 @@ saveBtn.addEventListener('click', async () => {
     rigctldHost:         catRigctldHost.value.trim()  || '127.0.0.1',
     rigctldPort:         parseInt(catRigctldPort.value, 10) || 4532,
     pollIntervalSeconds: Math.max(1, Math.min(60, parseInt(catPollInterval.value, 10) || 1)),
+    maxRfPowerWatts:     catMaxPower.value.trim() === '' ? null : parseFloat(catMaxPower.value),
+    rigctldLaunch: {
+      enabled:        catLaunchEnabled.checked,
+      executablePath: catLaunchPath.value.trim(),
+      modelNumber:    Math.max(0, parseInt(catLaunchModel.value, 10) || 0),
+      rigPort:        catLaunchRigPort.value.trim(),
+      baudRate:       Math.max(0, parseInt(catLaunchBaud.value, 10) || 0),
+      extraArguments: catLaunchExtra.value.split('\n').map(l => l.trim()).filter(l => l.length > 0),
+    },
   };
 
-  // cat-tx-ptt (FR-057): collect PTT Config — the first time settings.js has ever sent a
-  // "ptt" key (previously deliberately omitted per design.md Decision 6's original scope).
-  const ptt = {
-    method:            pttMethod.value,
-    serialPort:        pttSerialPort.value.trim() || 'COM7',
-    serialLine:        pttSerialLine.value,
-    leadTimeMs:        parseInt(pttLeadTimeMs.value, 10)        || 50,
-    tailTimeMs:        parseInt(pttTailTimeMs.value, 10)        || 50,
-    watchdogTimeoutMs: parseInt(pttWatchdogTimeoutMs.value, 10) || 20000,
-  };
+  // cat-tx-ptt (FR-057): collect PTT Config. FR-137: posted only when the operator changed it.
+  const ptt = collectPtt();
 
   // p9: collect decode log config.
   const decodeLog = {
@@ -1473,7 +1695,17 @@ saveBtn.addEventListener('click', async () => {
     role:                txRoleValue,
     callerPartnerSelect: generalCallerPartnerSelect?.value ?? 'First',
     qsoConfirmation:    generalQsoConfirmation?.checked ?? true,
+    rigInterlock: {
+      enabled:      txInterlockEnabled.checked,
+      requiredMode: txInterlockMode.value.trim(),
+    },
   };
+
+  // FR-134: posted only when changed, so a page opened before another one switched transmitting off
+  // cannot switch it on again with an unrelated save.
+  Object.assign(tx, changedSetting('transmitAllowed', _loadedTransmitAllowed, txTransmitAllowed.checked));
+  // FR-162: posted only when changed, so a page that loaded before the setting changed elsewhere cannot undo it with an unrelated save.
+  Object.assign(tx, changedSetting('showHoundSwitch', _loadedShowHoundSwitch, txShowHoundSwitch?.checked ?? false));
 
   // FR-043: collect current frequency table entries for parallel POST.
   const freqEntries = collectFrequencies();
@@ -1500,6 +1732,8 @@ saveBtn.addEventListener('click', async () => {
       // Effort: an unchanged select sends the stored word back as it was (an unknown word is kept), a changed one sends the new choice.
       effort:  decoderChoicePayload(decoderEffort.value, _decoderEffortShown, _decoderEffortLoadedRaw),
       threads: decoderThreadsPayload(decoderThreads.value, _decoderThreadsAuto),
+      partialPassEnabled:   decoderPartial.checked,
+      partialPassAtSeconds: Number.parseFloat(decoderPartialAt.value) || 13,
     };
 
     // Collect decode-noise-suppression config (decode-noise-suppression, design.md Decision 3).
@@ -1549,7 +1783,7 @@ saveBtn.addEventListener('click', async () => {
         decodeLog,
         logging,
         cat,
-        ptt,
+        ...changedSetting('ptt', _loadedPtt, ptt),
         tx,
         remoteAccess,
         decoder,
@@ -1570,6 +1804,13 @@ saveBtn.addEventListener('click', async () => {
       showFeedback('Saved ✓', 'success');
       refreshPskReporterStatus();
     }
+    _loadedTransmitAllowed = txTransmitAllowed.checked;
+    _loadedShowHoundSwitch = txShowHoundSwitch?.checked ?? false;
+    _loadedRemoteAccess    = currentRemoteAccess();
+    updateRemoteAccessWarning();
+    _loadedPtt = ptt;
+    _savedPttMethod = ptt.method;
+    showRunningPtt(ptt.method);
     _cleanSnapshot = snapshotForm();
     syncDirtyUI();          // clears the badge and removes the beforeunload guard
     setTimeout(() => { saveBtn.disabled = false; }, 2000);

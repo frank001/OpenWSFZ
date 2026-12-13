@@ -1,0 +1,26 @@
+{
+ "K-REAL": {
+  "rows": 2000,
+  "with_grid": 1138,
+  "no_other_grid_on_file": 3,
+  "testable": 1135,
+  "match": 1135,
+  "match_share": 1.0
+ },
+ "U-SC": {
+  "rows": 174,
+  "with_grid": 87,
+  "no_other_grid_on_file": 0,
+  "testable": 87,
+  "match": 87,
+  "match_share": 1.0
+ },
+ "U-REST": {
+  "rows": 2123,
+  "with_grid": 1351,
+  "no_other_grid_on_file": 27,
+  "testable": 1324,
+  "match": 1324,
+  "match_share": 1.0
+ }
+}

@@ -111,14 +111,28 @@ public sealed class ConfigSaveLogTests
         SaveLines(logs).Should().BeEmpty();
     }
 
-    [Fact(DisplayName = "FR-076: Part D allowlist is exactly the six enum/boolean fields of the spec")]
-    public void Allowlist_IsExactlyTheSpecifiedSix()
+    // The list is pinned by FR-076. ptt.method was added by FR-137 (tx-safety-sprint, spec M4).
+    [Fact(DisplayName = "FR-076: Part D allowlist is exactly the seven enum/boolean fields of FR-076 as amended by FR-137")]
+    public void Allowlist_IsExactlyTheSpecifiedSeven()
     {
         ConfigChangeSummary.ValueAllowlist.Keys.Should().BeEquivalentTo(new[]
         {
             "cycleAudioArchive.mode", "decodingEnabled", "tx.autoAnswer",
-            "tx.holdTxFreq", "cat.enabled", "remoteAccess.enabled",
+            "tx.holdTxFreq", "cat.enabled", "remoteAccess.enabled", "ptt.method",
         });
+    }
+
+    [Fact(DisplayName = "FR-137: T17: a PTT method change is named with old and new")]
+    public void Describe_PttMethodChange()
+    {
+        var before = new AppConfig { Ptt = new PttConfig { Method = "CatCommand" } };
+
+        ConfigChangeSummary.Describe(before, before with { Ptt = before.Ptt with { Method = "SerialRtsDtr" } })
+            .Should().Be("changed ptt.method (CatCommand→SerialRtsDtr)");
+
+        // An unknown word a client posted is not copied into the log.
+        ConfigChangeSummary.Describe(before, before with { Ptt = before.Ptt with { Method = "Q1TST" } })
+            .Should().Be("changed ptt.method (CatCommand→other)");
     }
 
     [Fact(DisplayName = "FR-076: Describe: allowlisted values print old→new, others print the path only, output is sorted")]

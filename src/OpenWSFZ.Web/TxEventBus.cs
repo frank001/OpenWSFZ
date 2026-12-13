@@ -54,6 +54,15 @@ public sealed class TxEventBus : ITxEventBus
             _appScope, state, role, partner, autoAnswerEnabled, keying, abortReason, lastTxMessage);
 
     /// <inheritdoc/>
+    public void PublishStateChanged() => _ = WebSocketHub.BroadcastStateChanged(_appScope);
+
+    /// <inheritdoc/>
+    public void PublishQsoResent(string partner, string message, DateTimeOffset completedAtUtc, bool logged)
+        => WebSocketHub.BroadcastQsoResent(new WsQsoResentMessage(
+            Type: "qsoResent", Partner: partner, Message: message,
+            CompletedAtUtc: completedAtUtc.ToString("O"), Logged: logged));
+
+    /// <inheritdoc/>
     public void PublishQsoReview(
         OpenWSFZ.Abstractions.QsoRecord record,
         string retainedTxPower,

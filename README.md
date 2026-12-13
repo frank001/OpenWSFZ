@@ -2,8 +2,9 @@
 
 An open-source, cross-platform, AGPL-3.0-licensed weak-signal amateur-radio
 application for amateur radio operators. Version 1.x covers FT8 only; the other
-WSJT-X family modes (FT4, JS8, JT9, JT65, WSPR, and related) are goals for later
-versions, not features of the current release.
+WSJT-X family modes (FT4, JT9, JT65, WSPR, and related) are goals for later
+versions, not features of the current release. The plan, with FT4 and then WSPR
+first, is in [`docs/multi-mode/PLAN.md`](docs/multi-mode/PLAN.md).
 
 ## Project intent
 
@@ -19,7 +20,7 @@ versions, not features of the current release.
 ## Status
 
 > **Pre-release — source only.** No binaries are distributed yet.
-> The current release is **v1.3**. v1.0 marks the project's first milestone:
+> The current release is **v1.21**. v1.0 marks the project's first milestone:
 > the software completes confirmed two-way contacts end-to-end over RF
 > (RX + CAT rig control + TX on-air), and has done so routinely on the
 > author's station since mid-2026. v1.0 scope: FT8 receive and transmit,
@@ -38,15 +39,13 @@ closed*, standing prohibitions, open decisions and the ranked improvement set. I
 this project up, resuming after a break, or about to propose decoder work, read it first: several
 of the obvious avenues are already closed by measurement, and the dossier says which.
 
-> **Currency.** The dossier was compiled **2026-08-27** and **refreshed 2026-10-08**: its
-> sections 3a and 3b bridge the dates, while its sweep figures (§3, §5 and §12) remain **as of
-> 2026-08-27** and were not re-measured. It is a navigational document: where a dated report
-> under [`qa/`](qa/) disagrees with it, the report is authoritative for its own run. For anything
-> newer, follow the open GitHub issues (in particular
-> [#3](https://github.com/frank001/OpenWSFZ/issues/3), whose progress comments are kept current)
-> and the dated reports under `qa/`.
+> **Currency.** The dossier was compiled **2026-08-27** and **fully refreshed 2026-12-12**; its decoder sections are
+> updated with every decoder ruling, result or release. Its measured figures are labelled with their run and are not
+> re-measured on each update. It is a navigational document: where a dated report under [`qa/`](qa/) disagrees with it,
+> the report is authoritative for its own run. For anything newer, follow the open GitHub issues (in particular
+> [#3](https://github.com/frank001/OpenWSFZ/issues/3)) and the dated reports under `qa/`.
 
-All development phases to date are merged and archived (the latest, `osd-sign-fix`, merged 2026-10-09).
+The development phases to date are merged (the latest release is v1.18, 2026-12-12).
 FT8 decoding **and transmitting** are fully functional against live audio and recorded fixtures, and a complete
 automated six-message FT8 QSO exchange has been validated via VoiceMeeter software loopback.
 
@@ -129,6 +128,35 @@ the correction in issue [#215](https://github.com/frank001/OpenWSFZ/issues/215).
   calls via `QsoCallerService`, completing both FT8 TX roles. TX is enabled,
   disabled, and monitored directly from the main page, with button visual
   states distinguishing "armed but idle" from "transmitting now".
+- **Hound mode (working a DXpedition Fox), v1.17** — a decode that is a DXpedition (FT8
+  DXpedition mode, type 0.1) message is **marked "Fox"** in the decode list (a badge, a
+  tooltip and an amber row, in all four shipped palettes; RTTY Roundup rows, plain CQs
+  and ordinary messages are not marked). Set the TX offset to 1000 Hz or higher and
+  **double-click a marked Fox row** (on a phone: tap it and choose "Call this Fox"): that
+  starts Hound mode and the call in one step, and Hound mode **switches itself off when
+  that call ends**, however it ends. A refused click (an offset below 1000 Hz, for
+  example) shows its reason and leaves Hound mode off. A Fox row with the badge "worked"
+  is already in your log on this band; a Fox counts one QSO per band, so the daemon asks
+  before calling it again (FT8 only: FT4 will need band and mode). Hound mode, however it
+  was started, also switches off after a **completed QSO** with a Fox (the Fox's `RR73`),
+  without waiting for the log dialog. After the Fox has sent its report, a double-click
+  that would leave the QSO asks first, and a double-click on the same Fox changes
+  nothing. While a click-started call is still on, double-clicking an ordinary decode
+  (for example a CQ) ends Hound mode and answers it as usual (provisional rule). To call a
+  Fox that you see only as a CQ, tick the Hound mode switch and double-click its CQ. The
+  switch itself is hidden on the main page while Hound mode is off, unless **Settings →
+  General → "Show the Hound mode switch on the main page"** is ticked (stored in the daemon
+  config); while Hound mode is on the switch and a notice are always shown. Hound mode is
+  off after every daemon start. The **first call is always a whole transmission**: picked
+  later than 2.36 s into one of your slots, it waits for the start of your next slot
+  (up to 30 s) instead of going out with its beginning cut off. The station calls the Fox up to 4 times in the
+  opposite period; when the Fox reports, it answers on the Fox's audio frequency
+  (at most 3 times, repeats moved 300 Hz), and logs the QSO when the Fox's `RR73`
+  arrives. No `73` is sent. **Abort TX** or switching Hound mode off stops it.
+  There is no rig split, so the report goes out low in the audio passband: keep
+  ALC at zero. A Fox that uses **SuperFox** (WSJT-X 2.7 and later, a different
+  waveform) is **not** decoded, so a Hound does not see it at all. Running as the
+  Fox is not supported, and your own callsign must be a standard one.
 - **ADIF logging with pre-log dialog** — at the final transmission a WSJT-X-style
   confirmation dialog opens, allowing the operator to enrich the entry (name,
   TX power, comments) or discard an unintended QSO before the record is written.
@@ -144,6 +172,15 @@ the correction in issue [#215](https://github.com/frank001/OpenWSFZ/issues/215).
   shared passphrase (`X-Api-Key` header for REST, `?key=` for WebSocket), with
   a login page and a Remote Access settings section. Loopback origins are always
   trusted; internet exposure is out of scope for v0.x.
+- **Callsign filter for the decode list (v1.16, FR-165)** — a text box in the bar under the waterfall.
+  Type a callsign, or part of one (`Q3FOX`, `3FO`, `/P`, a prefix), and the list shows only the decodes in
+  which a word contains it (case ignored; `<` `>` and a trailing `;` do not count). Every word counts, so a
+  station's CQ, the messages to it and the hashed `<Q3FOX>` form all show, and a grid (`AB12`) or `73` typed
+  into the box matches too. Decodes that name **your own call** are always shown. The `×` in the box and the Esc
+  key clear it; with the waterfall collapsed on a phone a `Filter: … ×` chip above the list shows that it is
+  on. It is combined with the column filter (a row must pass both), applies to rows already on screen, and
+  **only changes what you see**: auto-answer, the caller, Hound mode, the QSO transcript and logging do not
+  change. The text is kept per browser tab (a reload keeps it; a new tab or another device does not).
 - **Log viewer** — decode and daemon logs are viewable in-app via a Settings
   Logs tab (newest-first tail) and a standalone full-log page; the native shim
   ABI version is surfaced in the UI for diagnostics.
@@ -164,6 +201,25 @@ the correction in issue [#215](https://github.com/frank001/OpenWSFZ/issues/215).
   `earlyDecodeCutSeconds`) and the Settings page's engine select and early-decode controls no longer exist.
   A config file that still holds them starts normally: the keys are ignored, one start-up line names them,
   and the next save writes none of them. The only way back to the classic decoder is an older build.
+- **Decodes before the slot ends (v1.7)** — at 13 s of audio one extra first-round decode shows rows about 2 s
+  before the slot ends. They are ordinary decodes (panel, `ALL.TXT`, UDP, PSK Reporter); the full decode at the end
+  of the slot is unchanged and does not repeat them. A clicked row's reply is queued for your next transmit window,
+  and the latest click wins. Settings: `decoder.partialPassEnabled` (default `true`) and
+  `decoder.partialPassAtSeconds` (default `13.0`, range 12.0 to 14.5), also on the Settings page under Advanced
+  Decoder Settings.
+- **Weak-signal rescue rows act only when confirmed (v1.21)** — a decode from the ordered-statistics rescue is
+  spotted and sent to external programs only if something heard earlier backs it up (the same two calls together
+  within an hour, or the same grid from that station). The others are not shown; set
+  `decoder.osdShowUnconfirmed` to `true` to see them, marked "unconf" and not clickable. Automatic QSOs take such
+  a row only from the station they are already working.
+- **Signals at the edge of the slot (v1.8)** — a signal that starts before the 15 s window or ends after it is now
+  subtracted too, so a weaker signal under it can be decoded, and the search starts about 2 s early instead of 1.6 s.
+  In one replay of 400 busy cycles this gave 0.8 % more decodes. No setting.
+- **Colours (v1.10)** — Settings has a Colours tab: edit the built-in palette or keep palettes of your own,
+  with a live preview. The waterfall is green by default. See [docs/colour-palettes.md](docs/colour-palettes.md).
+- **Transmit safety (v1.9)** — "Allow transmitting" in Settings stops every transmit path. CAT and PTT failures
+  are said on the page, a refused transmission in words. A configured audio device that is unplugged is no longer
+  cleared by a save, and a TX output device whose id changed is found again by name.
 - **Self-healing audio capture** — capture health is watched by the daemon itself (no browser needed);
   a device whose Windows endpoint ID changed after a replug is re-resolved by its friendly name, and
   automatic restarts back off but never stop. `GET /api/v1/status` reports `dataFlowing`,
@@ -174,7 +230,8 @@ the correction in issue [#215](https://github.com/frank001/OpenWSFZ/issues/215).
   network protocol (heartbeat, status, decodes, logged QSOs) to GridTracker2 and similar tools,
   to one or more configured targets. An inbound *Halt Tx* is always honoured as a safety path;
   an inbound *Reply* is acted on only if `honourInboundCommands` is enabled.
-- **PTT methods** — `AudioVox` (default), `CatCommand` (CAT `TX;`/`RX;`) or `SerialRtsDtr`
+- **PTT methods** — `AudioVox` (default), `CatCommand` (over the CAT link; on a serial CAT link only for radios
+  whose frequency reply has 9 digits, confirmed by read-back, or 11 digits, not confirmed) or `SerialRtsDtr`
   (a control line on a separate serial port), each with a hard watchdog ceiling so a stuck
   key-down cannot leave the rig transmitting.
 - **Detached operation and remote restart** — `--background` runs the daemon detached from its

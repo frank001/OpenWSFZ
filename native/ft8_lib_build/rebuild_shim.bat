@@ -214,13 +214,25 @@ link /DLL ^
   /EXPORT:ftz_patch_keep ^
   /EXPORT:ftz_payload_same_qso ^
   /EXPORT:ftz_residual_b_accept ^
+  /EXPORT:ftz_b_take_rule ^
+  /EXPORT:ftz_gated_out_decoded ^
   /EXPORT:ftz_dedup_select ^
   /EXPORT:ftz_text_replace_wins ^
   /EXPORT:ftz_fit_needed ^
+  /EXPORT:ftz_start_retry_eligible ^
+  /EXPORT:ftz_test_start_retry ^
+  /EXPORT:ftz_test_osd ^
+  /EXPORT:ftz_test_osd_rescue ^
+  /EXPORT:ftz_osd_weak_eligible ^
+  /EXPORT:ftz_test_osd_weak ^
+  /EXPORT:ftz_test_payload_from_codeword ^
+  /EXPORT:ftz_test_v3_llr ^
   /EXPORT:ftz_test_thin ^
   /EXPORT:ftz_test_waterfall ^
   /EXPORT:ft8_subfeas_set_reference_mode ^
   /EXPORT:ft8_subfeas_set_test_park ^
+  /EXPORT:ft8_subfeas_set_edge_fit ^
+  /EXPORT:ftz_test_grid_capacity ^
   "%FT8_ROOT%\native\ft8_lib_build\obj\constants.obj" ^
   "%FT8_ROOT%\native\ft8_lib_build\obj\crc.obj" ^
   "%FT8_ROOT%\native\ft8_lib_build\obj\decode.obj" ^

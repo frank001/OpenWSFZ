@@ -107,13 +107,12 @@ intervals without requiring a restart.
 rigctl --list
 ```
 
-Look for your rig manufacturer and model. Note the numeric model ID.
+Look for your rig in the list. Note the numeric model ID.
 
-Example output (excerpt):
+Example output (excerpt; the first column is the model ID you need):
 ```
-  3021  Elecraft K3/K3S
-  3043  Elecraft KX3
-  2040  Icom IC-7300
+     1  Dummy
+  <id>  <maker> <model>
 ```
 
 ### Step 3 — Start rigctld
@@ -122,9 +121,9 @@ Example output (excerpt):
 rigctld -m <model-id> -r <serial-port> -s <baud-rate>
 ```
 
-Example for an Icom IC-7300 on COM6 at 19200 baud:
+Example for a rig whose Hamlib model ID is 1234, on COM6 at 19200 baud:
 ```
-rigctld -m 3073 -r COM6 -s 19200
+rigctld -m 1234 -r COM6 -s 19200
 ```
 
 Leave this terminal window open — `rigctld` must stay running while
@@ -148,13 +147,26 @@ OpenWSFZ can key your transmitter three different ways, selected via the
 | Method | How it works | Requires CAT? |
 |---|---|---|
 | `AudioVox` (default) | TX audio is played out the configured audio output device; your rig's own VOX circuit detects the audio and keys itself. Unchanged from every earlier release. | No |
-| `CatCommand` | OpenWSFZ sends a CAT command (`TX;`/`RX;` for SerialCat, `\set_ptt` for RigCtld) to key/unkey the rig directly, then plays the TX audio. | Yes — CAT must be enabled and connected |
+| `CatCommand` | OpenWSFZ sends a CAT command (see below for SerialCat; `\set_ptt` for RigCtld) to key/unkey the rig directly, then plays the TX audio. | Yes — CAT must be enabled and connected |
 | `SerialRtsDtr` | OpenWSFZ raises/lowers a raw RTS or DTR line on its own configured serial port to key the rig (e.g. via a soundcard interface's PTT input), then plays the TX audio. | No — works independently of CAT, even with CAT disabled entirely |
 
 **Which one should I use?**
 - If your rig only supports VOX, or you're not sure, leave the default (`AudioVox`) — nothing to configure.
 - If your rig has reliable CAT keying and you already have CAT configured above, `CatCommand` is the simplest option — no extra wiring.
 - If your interface (e.g. a USB-soundcard-with-PTT dongle) keys via RTS or DTR, or you want PTT to work without a CAT link at all, use `SerialRtsDtr`.
+
+### CatCommand over a serial CAT link
+
+CAT and PTT are separate settings, and only one program at a time can use the radio's CAT. Which commands
+are sent depends on the width of the radio's reply to the frequency query:
+
+| Frequency reply | Key / unkey | Confirmed? |
+|---|---|---|
+| 9 digits | `TX1;` / `TX0;` | Yes: the state is read back; with no confirmation nothing is transmitted |
+| 11 digits | `TX;` / `RX;` | No: the page shows "PTT sent, not confirmed" |
+| 8 or 10 digits | none | CAT PTT is refused: use `SerialRtsDtr` |
+
+**Allow transmitting** (Settings, Radio hardware) switches every transmit path off, the Test button included.
 
 ### Configuration fields
 
@@ -240,6 +252,94 @@ responsibility).
 
 ---
 
+## Optional: let OpenWSFZ start rigctld, read power and mode (issue #252)
+
+Everything in this section is **off by default**. With the defaults the daemon behaves exactly as
+described above.
+
+**You install Hamlib yourself.** OpenWSFZ does not ship, bundle or download any Hamlib file; it
+only starts the `rigctld` program you installed, as a separate process, when you ask it to.
+
+### Starting rigctld from OpenWSFZ
+
+In Settings → Radio Hardware (transport `RigCtld`), tick **Let the daemon start rigctld** and fill
+in the path of the `rigctld` program, the Hamlib model number, and, if needed, the rig port, the
+baud rate and extra arguments (one per line). The daemon then:
+
+- starts `rigctld` itself, listening on `127.0.0.1` and the **rigctld port** of the transport;
+- restarts it after a crash, waiting 2 s, then 4 s, 8 s and so on up to 60 s (the wait starts over
+  after 10 minutes without a crash);
+- never starts a second one: if something already listens on that port it logs an error and shows
+  the state `PortInUse`, and it **never** stops a program it did not start;
+- stops it when you untick the box, change a launch field, or stop the daemon, and when the daemon
+  dies for any reason the child goes with it. A change made while the transmitter is keyed waits
+  until it is unkeyed.
+
+The state (`Disabled`, `Invalid`, `Starting`, `Running`, `Restarting`, `PortInUse`) and the restart
+count are shown under the checkbox and in `GET /api/v1/status`.
+
+### RF power and mode
+
+With `rigctld`, each poll also reads the rig's RF power (in watts when Hamlib can convert it) and
+mode, and the main page shows them next to the dial. They are read-only; a failed read leaves the
+value blank for that poll and never drops the connection. Every change, whether you set it through
+OpenWSFZ or on the radio, is written to the log once, with a UTC time.
+
+The API can set them: `POST /api/v1/rig/power` with `{"watts": 30}` and `POST /api/v1/rig/mode`
+with `{"mode": "PKTUSB"}`. Both read the value back and answer with it. A **power cap**
+(`cat.maxRfPowerWatts`, empty = no cap) rejects a higher request before any command is sent. A mode
+cannot be set while the transmitter is keyed; a power set can, up to the cap. `rigctld` itself
+validates nothing, so the daemon checks the range and the mode token before it sends.
+
+### Transmit interlock (optional)
+
+`tx.rigInterlock` (Settings → Radio Hardware) makes the daemon refuse to key when the rig is not as
+required: the reading is older than 5 s or unknown, the power is above the cap, or the mode differs
+from the one you require. The refusal, its reason (`rig-state-unknown`, `power-over-cap`,
+`power-unknown`, `mode-mismatch`) and a return to idle appear in the log and on the page; the PTT
+test button is refused the same way. With a transport that cannot report (SerialCat) an enabled
+interlock refuses every transmission, so leave it off there.
+
+### PTT safety recommendations
+
+- With PTT method `CatCommand`, the first command after every (re)connect is the unkey, and a
+  transmission that was running when the link dropped is aborted, not resumed.
+- Prefer the serial RTS/DTR method on a port other than the rig's own CAT port: the line is owned by
+  the daemon and drops when the daemon dies.
+- Set the transceiver's own transmit time-out timer: it is the hardware backstop that works even if
+  the computer hangs.
+
+### ADIF TX_PWR
+
+When the power field of the QSO log dialog is left empty, the daemon writes the rig's power, in whole
+watts, if the reading is at most 5 s old. A value you typed always wins.
+
+### The Radio window (issue #252, step 2)
+
+With `rigctld` as the transport and CAT enabled, the main page's **Radio** link (beside Settings)
+opens the radio controls in a window like Settings. With CAT disabled, or with the direct serial
+transport, the link is greyed out and its tooltip says why: only `rigctld` can report the radio's
+state back.
+
+The window polls about once a second **while it is open**; closing it ends the extra reads within
+5 seconds. With the window closed the daemon asks the radio exactly what it asked before.
+
+- **Transmit:** RF power (a slider and a number box, from the radio's lowest to its highest power and
+  never above the power cap; they stay disabled until the daemon has converted that range to watts,
+  about a second after opening) and the mode. A mode cannot be changed while transmitting. Output
+  power, SWR and ALC are read only while transmitting and are greyed out otherwise.
+- **Receiver:** the S-meter (S0 to S9, then S9 plus dB; greyed out while transmitting), preamp and
+  attenuator (a list with Off), noise blanker, noise reduction, AF gain and RF gain. Receiver
+  settings can be changed while transmitting.
+
+A control the radio does not offer is hidden, and a tab with nothing to show is hidden. The window
+never shows a value it sent unless the radio read it back: each change shows the value the radio
+reported or the reason it was refused (for example "not a step this radio offers"), and the control
+returns to what the radio last reported. Only a fixed set of controls is offered; other settings of
+the radio are never read or changed from here.
+
+---
+
 ## Understanding the Status Bar
 
 | Display | Meaning |
@@ -317,8 +417,8 @@ using the wrong driver protocol.
 
 **Fix:**
 - Run `rigctl --list` again and double-check the model number for your
-  exact rig variant (e.g. IC-7300 vs IC-7300 (newer firmware) may have
-  different IDs).
+  exact rig variant (a variant or a newer firmware may have a different
+  ID).
 - Re-start `rigctld` with the correct `-m` value.
 
 ---
@@ -424,7 +524,7 @@ cold start or restart without it is completely unaffected.
 | Limitation | Workaround |
 |---|---|
 | SerialCat mode holds the serial port exclusively | Use RigCtld mode if WSJT-X must run simultaneously |
-| Only VFO-A frequency is read; VFO-B and mode are not polled | None — planned for a future change |
+| Only VFO-A frequency is read; VFO-B is not polled. RF power and mode are read, read-only, only through `rigctld` (not in SerialCat mode) | None — a control window is planned for a later step |
 | `ptt.method` changes require a Save + full daemon restart — not hot-reloaded, and the Settings-page Test button reflects the live (running), not the just-saved, method until you restart | Save, then use Settings → Advanced → Restart Daemon (no physical/console access required — see [Restarting the daemon remotely](#restarting-the-daemon-remotely) below), then reload the Settings page before using Test |
 | No mode-set or split support — PTT-over-CAT (FR-056) does not read back rig state to confirm it actually keyed, and neither does the Settings-page Test button (FR-057) | The hardware-acceptance gate for `cat-tx-ptt` requires a human to visually confirm real rig behaviour before this is considered safe to rely on |
 | When the daemon first starts, the status bar briefly shows `0.000 MHz` until the first successful poll | This clears within one poll interval (default 1 second) |

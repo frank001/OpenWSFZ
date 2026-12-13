@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en" data-color-mode="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>S7 / S8 / S3c diagnostic replay (QA, 2026-12-04)</title>
+  <style>
+/* ================================================================
+   GitHub Dark palette  (mirrors github.com dark-mode variables)
+   ================================================================ */
+:root {
+  --color-canvas-default:  #0d1117;
+  --color-canvas-subtle:   #161b22;
+  --color-canvas-inset:    #010409;
+  --color-fg-default:      #e6edf3;
+  --color-fg-muted:        #848d97;
+  --color-fg-subtle:       #6e7681;
+  --color-border-default:  #30363d;
+  --color-border-muted:    #21262d;
+  --color-accent-fg:       #58a6ff;
+  --color-success-fg:      #3fb950;
+  --color-danger-fg:       #f85149;
+  --color-attention-fg:    #d29922;
+  --color-done-fg:         #a371f7;
+  --color-neutral-muted:   rgba(110,118,129,0.4);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans",
+               Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+               "Liberation Mono", monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  font-size: 16px;
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background-color: var(--color-canvas-default);
+  color: var(--color-fg-default);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.6;
+  margin: 0;
+  padding: 0;
+  word-wrap: break-word;
+}
+
+/* ── Layout ─────────────────────────────────────────────────────── */
+.markdown-body {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 45px;
+}
+@media (max-width: 767px) {
+  .markdown-body { padding: 15px; }
+}
+
+/* ── Headings ────────────────────────────────────────────────────── */
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3,
+.markdown-body h4,
+.markdown-body h5,
+.markdown-body h6 {
+  margin-top: 24px;
+  margin-bottom: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--color-fg-default);
+}
+.markdown-body h1 {
+  font-size: 2em;
+  padding-bottom: .3em;
+  border-bottom: 1px solid var(--color-border-muted);
+}
+.markdown-body h2 {
+  font-size: 1.5em;
+  padding-bottom: .3em;
+  border-bottom: 1px solid var(--color-border-muted);
+}
+.markdown-body h3 { font-size: 1.25em; }
+.markdown-body h4 { font-size: 1em;    }
+.markdown-body h5 { font-size: .875em; }
+.markdown-body h6 { font-size: .85em;  color: var(--color-fg-muted); }
+
+/* ── Paragraphs & inline ─────────────────────────────────────────── */
+.markdown-body p {
+  margin-top: 0;
+  margin-bottom: 16px;
+}
+.markdown-body a {
+  color: var(--color-accent-fg);
+  text-decoration: none;
+  background-color: transparent;
+}
+.markdown-body a:hover { text-decoration: underline; }
+.markdown-body strong { font-weight: 600; }
+.markdown-body em     { font-style: italic; }
+.markdown-body del    { text-decoration: line-through; color: var(--color-fg-muted); }
+
+/* ── Horizontal rule ─────────────────────────────────────────────── */
+.markdown-body hr {
+  border: 0;
+  border-top: 1px solid var(--color-border-default);
+  height: 0;
+  margin: 24px 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+/* ── Images ──────────────────────────────────────────────────────── */
+.markdown-body img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 20px auto;
+  border-radius: 6px;
+  background-color: var(--color-canvas-subtle);
+  box-shadow: 0 0 0 1px var(--color-border-muted);
+}
+
+/* ── Blockquotes ─────────────────────────────────────────────────── */
+.markdown-body blockquote {
+  border-left: .25em solid var(--color-border-default);
+  color: var(--color-fg-muted);
+  margin: 0 0 16px 0;
+  padding: 0 1em;
+}
+.markdown-body blockquote > :first-child { margin-top: 0; }
+.markdown-body blockquote > :last-child  { margin-bottom: 0; }
+
+/* ── Lists ───────────────────────────────────────────────────────── */
+.markdown-body ul,
+.markdown-body ol {
+  margin-top: 0;
+  margin-bottom: 16px;
+  padding-left: 2em;
+}
+.markdown-body li { margin-top: .25em; }
+.markdown-body li + li { margin-top: .25em; }
+.markdown-body ul ul, .markdown-body ul ol,
+.markdown-body ol ul, .markdown-body ol ol {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+/* ── Inline code ─────────────────────────────────────────────────── */
+.markdown-body code {
+  font-family: var(--font-mono);
+  font-size: 85%;
+  background: var(--color-neutral-muted);
+  border-radius: 6px;
+  padding: .2em .4em;
+  margin: 0;
+  white-space: break-spaces;
+}
+/* Reset inside fenced blocks */
+.markdown-body pre code {
+  background: transparent;
+  border: 0;
+  font-size: 100%;
+  margin: 0;
+  overflow: visible;
+  overflow-wrap: normal;
+  padding: 0;
+  white-space: pre;
+  word-break: normal;
+  line-height: inherit;
+}
+
+/* ── Code blocks ─────────────────────────────────────────────────── */
+.markdown-body pre {
+  background: var(--color-canvas-subtle);
+  border: 1px solid var(--color-border-default);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 85%;
+  line-height: 1.45;
+  margin-bottom: 16px;
+  margin-top: 0;
+  overflow: auto;
+  padding: 16px;
+  tab-size: 4;
+  word-wrap: normal;
+}
+
+/* ── Tables ──────────────────────────────────────────────────────── */
+.markdown-body table {
+  border-collapse: collapse;
+  border-spacing: 0;
+  display: block;
+  font-size: 14px;
+  margin-bottom: 16px;
+  margin-top: 0;
+  max-width: 100%;
+  overflow: auto;
+  width: max-content;
+}
+.markdown-body table th {
+  font-weight: 600;
+}
+.markdown-body table th,
+.markdown-body table td {
+  border: 1px solid var(--color-border-default);
+  padding: 6px 13px;
+  text-align: left;
+  vertical-align: top;
+}
+.markdown-body table thead tr {
+  background-color: var(--color-canvas-subtle);
+  border-top: 1px solid var(--color-border-muted);
+}
+.markdown-body table tbody tr:nth-child(even) {
+  background-color: var(--color-canvas-subtle);
+}
+
+/* ── Verdict badge colours (applied by JS below) ─────────────────── */
+.verdict-pass     { color: var(--color-success-fg);   font-weight: 600; }
+.verdict-fail     { color: var(--color-danger-fg);    font-weight: 600; }
+.verdict-marginal { color: var(--color-attention-fg); font-weight: 600; }
+.verdict-info     { color: var(--color-fg-muted);     font-weight: 600; }
+
+/* ── Syntax highlighting (Pygments, overrides for dark canvas) ───── */
+.highlight {
+  background: var(--color-canvas-subtle) !important;
+  border-radius: 6px;
+  overflow: auto;
+}
+.highlight pre { background: transparent; border: none; margin: 0; }
+
+  </style>
+</head>
+<body>
+  <div class="markdown-body">
+<h1 id="s7-s8-s3c-diagnostic-replay-qa-2026-12-04">S7 / S8 / S3c diagnostic replay (QA, 2026-12-04)</h1>
+<p><strong>Asked by</strong> the Captain ("do both", 2026-12-04), after the station-settings sweep did not recover the losses.
+<strong>Build</strong> <code>main</code> <code>37897ef3</code>, Windows <code>libft8.dll</code> <code>e7579112…1c5</code>, on the audio <code>sol</code> recorded in both sweeps (118 cycles each; all synthetic signals).
+<strong>Method</strong> one native lean cycle per WAV, built like the daemon's (the cross-cycle stage not run), with the engine's test-only probe on; one change per arm. Harness and working files: <code>D:\Projects\claude\_qa-scratch\s7-diag\</code>. No <code>src/</code> or <code>native/</code> change. Counts only.</p>
+<h2 id="positive-control">Positive control</h2>
+<p>The replay with each run's own settings reproduces <code>sol</code> <strong>signal for signal</strong> in S7 (129 and 127 of 215; no signal differs) and in S8.</p>
+<h2 id="cause">Cause</h2>
+<p><strong>The decoder cannot subtract a signal that starts before the first sample of its window.</strong> <code>subfeas_fit.c:778</code> (and the coarse-to-fine path's <code>dt_candidate_valid</code>) skips every position with <code>start &lt; 0</code> or <code>start + 151680 &gt; 180000</code>; the fit then returns "no valid fit" and the signal stays in the audio.</p>
+<p>On <code>sol</code>, S7 and S8 signals are planted at DT 0.0 and arrive about 0.2 s before the window. So the strong signal is decoded but never removed, and the signal under it is never recovered.</p>
+<ul>
+<li>As recorded: 242 fits tried, <strong>20 subtracted</strong>, 222 "no valid fit". Every successful subtraction has a positive start time.</li>
+<li>Same audio delayed 0.5 s: 307 fits, <strong>244 subtracted</strong>.</li>
+</ul>
+<p><strong>S3c-E50 is a second, separate limit.</strong> It arrives at about −1.76 s; the candidate search starts at −1.6 s (10 symbols, <code>decode.c:305</code>). No candidate is produced in any round.</p>
+<h2 id="results-audio-of-the-default-run-the-station-runs-audio-reads-within-2-signals">Results (audio of the default run; the station run's audio reads within 2 signals)</h2>
+<table>
+<thead>
+<tr>
+<th>Arm</th>
+<th style="text-align: right;">S7 /215</th>
+<th style="text-align: right;">S8 /60</th>
+<th style="text-align: right;">S3c-E50 /32</th>
+<th style="text-align: right;">unmatched decodes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>as the daemon (default settings)</td>
+<td style="text-align: right;">129</td>
+<td style="text-align: right;">50</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>station settings (no cross-cycle stage)</td>
+<td style="text-align: right;">129</td>
+<td style="text-align: right;">50</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>candidate thinning off</td>
+<td style="text-align: right;">163</td>
+<td style="text-align: right;">50</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>thinning off, 2 x 2 grid</td>
+<td style="text-align: right;">143</td>
+<td style="text-align: right;">50</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>thinning on, 2 x 2 grid</td>
+<td style="text-align: right;">122</td>
+<td style="text-align: right;">50</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>fit-skip rule off</td>
+<td style="text-align: right;">129</td>
+<td style="text-align: right;">50</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>candidate cap 256</td>
+<td style="text-align: right;">129</td>
+<td style="text-align: right;">50</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td><strong>audio delayed 0.5 s</strong></td>
+<td style="text-align: right;"><strong>190</strong></td>
+<td style="text-align: right;"><strong>55</strong></td>
+<td style="text-align: right;"><strong>32</strong></td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td><strong>delayed 0.5 s and thinning off</strong></td>
+<td style="text-align: right;"><strong>200</strong></td>
+<td style="text-align: right;"><strong>55</strong></td>
+<td style="text-align: right;"><strong>32</strong></td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>WSJT-X, same sweep (live)</td>
+<td style="text-align: right;">207</td>
+<td style="text-align: right;">55</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">0</td>
+</tr>
+</tbody>
+</table>
+<p>(WSJT-X's column is its live result, not a replay. In the delayed arms the S3c late parts read 0: the delay pushes them past the window, as it must.)</p>
+<ul>
+<li>With the delay, S7 families recover to 10/10 except P2 (three-signal stack, 0/15) and P15 (Δ5 Hz).</li>
+<li>P15 needs thinning off as well: thinning drops a candidate within 6.25 Hz and 0.16 s of a stronger one.</li>
+<li>With both changes the only S7 misses are P2.</li>
+</ul>
+<h2 id="what-it-means-on-air">What it means on air</h2>
+<p>Share of the station's own decodes that start outside the fit's range (four November nights, OpenWSFZ's logs; its DT is the position in the window):</p>
+<table>
+<thead>
+<tr>
+<th>Night</th>
+<th style="text-align: right;">Decodes</th>
+<th style="text-align: right;">start &lt; 0 s</th>
+<th style="text-align: right;">DT ≥ 2.5 s</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>20261114</td>
+<td style="text-align: right;">79,317</td>
+<td style="text-align: right;">0.96 %</td>
+<td style="text-align: right;">0.55 %</td>
+</tr>
+<tr>
+<td>20261118</td>
+<td style="text-align: right;">61,763</td>
+<td style="text-align: right;">0.79 %</td>
+<td style="text-align: right;">0.44 %</td>
+</tr>
+<tr>
+<td>20261119</td>
+<td style="text-align: right;">42,810</td>
+<td style="text-align: right;">1.05 %</td>
+<td style="text-align: right;">2.00 %</td>
+</tr>
+<tr>
+<td>20261128</td>
+<td style="text-align: right;">61,257</td>
+<td style="text-align: right;">1.25 %</td>
+<td style="text-align: right;">0.40 %</td>
+</tr>
+</tbody>
+</table>
+<p>So about 1 to 3 % of decoded signals at the station can never be subtracted. The loss there is only what lies under those signals; it was not measured. The large S7 / S8 drop on <code>sol</code> comes from the scenarios placing <strong>every</strong> signal at the early edge.</p>
+<h2 id="not-established">Not established</h2>
+<ul>
+<li>Why the classic decoder's earlier <code>sol</code> sweeps read higher (its subtraction at this edge was not examined).</li>
+<li>What a Windows sweep of the lean decoder would read (its capture offset differs).</li>
+<li>Whether thinning off would help or harm on real audio. Thinning shipped together with the 4 x 4 grid as a real-audio gain; this replay is synthetic only and is <strong>not</strong> a reason to change it.</li>
+<li>The three-signal stack (P2).</li>
+</ul>
+<h2 id="suggested-next-step-architects-spec-developers-build">Suggested next step (Architect's spec, Developer's build)</h2>
+<ol>
+<li>Let the subtraction fit a signal that is only partly inside the window (both edges).</li>
+<li>Consider a wider early search limit for S3c-E50.</li>
+<li>Leave thinning alone unless a real-audio replay says otherwise.</li>
+</ol>
+  </div>
+  <script>
+    // Colour verdict cells: PASS / FAIL / MARGINAL / informational
+    document.querySelectorAll('td, th').forEach(function (cell) {
+      var t = cell.textContent.trim();
+      if (/^(PASS|✅)$/.test(t)) {
+        cell.classList.add('verdict-pass');
+      } else if (/^(FAIL|❌)$/.test(t)) {
+        cell.classList.add('verdict-fail');
+      } else if (/MARGINAL|ABOVE BAND|⚠/.test(t)) {
+        cell.classList.add('verdict-marginal');
+      } else if (/^informational$/i.test(t)) {
+        cell.classList.add('verdict-info');
+      }
+    });
+  </script>
+</body>
+</html>

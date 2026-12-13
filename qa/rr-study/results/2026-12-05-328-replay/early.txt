@@ -1,0 +1,6 @@
+all new-build rows earlier than -1.6 s: 20; distinct texts among the new-only ones: 1
+new build: 14 rows of this text, 17:00:15 to 17:13:15; slot phase (second mod 30): {15: 14}
+  gaps between them, seconds: [30, 30, 30, 30, 30, 150, 210, 30, 30, 120, 30, 30, 30]
+  DT values ['-2.0', '-2.1']; freq Hz [1053, 1054, 1055]; batches ['2', '3']
+old build: 0 rows of this text
+other texts within 10 Hz in the new build: 131 rows, 65 distinct

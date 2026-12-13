@@ -12,4 +12,7 @@ public enum QsoRole
 
     /// <summary>The caller role (<c>QsoCallerService</c>).</summary>
     Caller,
+
+    /// <summary>Hound mode, working a DXpedition Fox (<c>QsoHoundService</c>, FR-154). Never the configured role.</summary>
+    Hound,
 }

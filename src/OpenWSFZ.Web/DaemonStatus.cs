@@ -135,4 +135,51 @@ public sealed record DaemonStatus(
     /// thread-count control: the browser may be on another machine (remote access), so <c>navigator.hardwareConcurrency</c> would be the wrong PC.
     /// </summary>
     public int ProcessorCount { get; init; } = Environment.ProcessorCount;
+
+    /// <summary>
+    /// Identifies this daemon process (FR-137): a page that asked for a restart waits for an answer
+    /// with another id, because the old process can still answer for a while.
+    /// </summary>
+    public string InstanceId { get; init; } = ProcessInstanceId;
+
+    private static readonly string ProcessInstanceId = Guid.NewGuid().ToString("N");
+
+    /// <summary>
+    /// True when the saved remote-access <c>enabled</c> flag or passphrase differs from the values the
+    /// daemon read at startup, so a restart is due (FR-141). Neither value is sent.
+    /// </summary>
+    public bool RemoteAccessRestartDue { get; init; }
+
+    /// <summary><c>tx.transmitAllowed</c> (FR-134); the main page says so while it is false.</summary>
+    public bool TransmitAllowed { get; init; } = true;
+
+    /// <summary>The operator sentence about the last CAT or PTT failure (FR-136), or null.</summary>
+    public string? CatReason { get; init; }
+
+    /// <summary>The unconfirmed-PTT note while the radio is keyed (FR-135), or null.</summary>
+    public string? CatPttNote { get; init; }
+
+    /// <summary>The PTT method registered at startup (FR-137), or null where the TX subsystem is not wired.</summary>
+    public string? PttMethodRunning { get; init; }
+
+    // Rig fields (issue #252, FR-113): null when the link cannot report (SerialCat, CAT off) or
+    // before the first reading, so the rest of the status is identical to the build before.
+
+    /// <summary>RF power in watts as read from the rig, or null.</summary>
+    public double? RigRfPowerWatts { get; init; }
+
+    /// <summary>RF power as a fraction 0..1, or null.</summary>
+    public double? RigRfPowerFraction { get; init; }
+
+    /// <summary>Hamlib mode token, or null.</summary>
+    public string? RigMode { get; init; }
+
+    /// <summary>Age of the rig reading in milliseconds, or null before the first reading.</summary>
+    public long? RigStateAgeMs { get; init; }
+
+    /// <summary>State of the supervised rigctld child (null when no supervisor is registered).</summary>
+    public string? RigctldLaunchState { get; init; }
+
+    /// <summary>Restarts of the supervised rigctld child since the daemon started.</summary>
+    public int? RigctldRestartCount { get; init; }
 }

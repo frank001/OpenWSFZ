@@ -7,7 +7,7 @@ and the GitHub issues, not this table.
 **The *Merged* column** is the date the change's OpenSpec folder was archived, which follows the merge by
 hours to days, except where noted: `tx-ux-improvements` is its merge-commit date, `sub-feas` is the merge of
 PR #196, `early decode` the merge of PR #208, `osd-sign-fix` the merge of PR #221, and `p17` is approximate (not
-separately archived).
+separately archived). Rows below `osd-sign-fix` give the merge date of the pull request.
 
 | Phase | Deliverable | Merged | State |
 |---|---|---|---|
@@ -59,3 +59,34 @@ separately archived).
 | coherent fallback (COH-FALLBACK, A' step 4) | After the ordinary passes, a coherent-extraction fallback tries to decode weak signals the ordinary decode missed; its decodes appear as an extra batch (batch 4 on Deep, batch 3 on Normal). **On by default** (the Captain's decision of 2026-10-22): `decoder.coherentFallbackEnabled` is `true` unless the key says `false`, which is the decoder as it was before the fallback existed. It has an effect only while subtraction is enabled. Turn it off with the *Coherent fallback* box in Settings, Advanced Decoder Settings, or set `decoder.coherentFallbackEnabled` to `false` | 2026-10-22 | ✅ built, on by default |
 | late decodes used in a QSO (answerer and caller) | A station heard only in the residual or third decode pass (batch 2 or 3) now counts as heard by the QSO automation: it can answer a late CQ, advance a QSO on a late report or RR73, and abort when the partner is heard working someone else. A late decode is never counted as a missed response. Its reply goes out at once if it can still start whole (within 2.36 s of the slot start); otherwise it is held and sent in the next slot of the same parity, about one FT8 round later. An external reply can name a late-pass station too (the Captain's requirement of 2026-10-19) | 2026-10-19 | ✅ built |
 | osd-sign-fix (#215) — correct the OSD fallback's input sign | The ordered-statistics fallback read its soft decisions with the opposite sign to the extractor and belief propagation, so every OSD accept since shim 20260025 was a chance CRC hit. The fix gives OSD and its acceptance gate the same corrected array; a process-global switch (replay use only, not configurable) restores the old behaviour for A/B measurement. A correctness fix, **not** a decode-rate lever. The OSD gate cap (`nhard`) had been set on the inverted output, so it was re-derived on the corrected one: calibration chose 24, and **`decoder.osdNhardMax` now defaults to 24** (valid range [24, 100], an existing install's 40 migrated once, FR-085). Decision replay on 860 cycles of a different 40 m night: **F-GO, +0.208 pp [+0.117, +0.326]** of WSJT-X's decodes (about one extra decode per 16 cycles), SNR reporting unchanged; replay, one band, not measured live (FR-084, FR-085; shim 20260060; deployed on the station 2026-10-09 14:01:15Z, which starts a new data era) | 2026-10-09 | ✅ merged (PR #221) |
+| plausibility filter forms (#226-#228) | `PREFIX/CALL`, `CQ <mod> <call>` and `CALL CALL R GRID` messages are no longer rejected (v0.57) | 2026-10-10 | ✅ merged |
+| GUI state kept (#212) | The main page keeps its state through a window resize and a visit to Settings (v0.58) | 2026-10-16 | ✅ merged |
+| Linux capture hardening | Lost capture audio made visible; a larger `arecord` pipe and a pinned period (#239, #241) | 2026-10-17 | ✅ merged |
+| external reporting fixes | One OS-assigned UDP socket; the inbound Reply parsed with the real wire layout (v0.60, v0.61) | 2026-10-23 | ✅ merged |
+| late-start time alignment (#259) | A late transmission skips the start of the clip so it stays time-aligned (v0.62) | 2026-10-24 | ✅ merged |
+| coherent multi-set | The coherent fallback tries more bit-metric sets (v0.63) | 2026-10-25 | ✅ merged |
+| PSK Reporter upload (#262) | Opt-in upload of the station's own decodes (v0.64) | 2026-10-26 | ✅ merged |
+| one pipeline owner (#266) | One owner for the capture pipeline; decoding off means off (v0.65) | 2026-10-26 | ✅ merged |
+| coherent fallback tuning | Audio-source key; gated-out residual rows; late subtraction round (v0.66 to v0.68) | 2026-10-31 | ✅ merged |
+| RF4 and L1' default on | Ungated residual rows and the late round on by default (v0.69) | 2026-11-09 | ✅ merged |
+| CQ-AP, residual candidates | CQ a-priori decoding and a third coherent run, both default off (v0.70, v0.71) | 2026-11-12 | ✅ merged |
+| cross-cycle templates (XC-BUILD) | Messages heard earlier are tested as templates; shipped default off | 2026-11-14 | ✅ merged |
+| v1.0 | First milestone: confirmed two-way contacts over RF | 2026-11-24 | ✅ merged |
+| lean decoder (DR-2, DR-3) | A new single-pipeline decoder, the default from v1.1 | 2026-11-26 | ✅ merged |
+| lean decode-rate levers | Fit from payload, a round after the cross-cycle stage, a finer candidate grid (#300, #302, #304) | 2026-11-28 | ✅ merged |
+| QSO-AP and waterfall time axis | A-priori decoding with the two calls of a QSO; selectable waterfall time scale (#306, #310; v1.2) | 2026-11-28 | ✅ merged |
+| classic decoder removed | Lean is the only decoder (v1.3); cheaper signal fit and a new cross-cycle threshold follow | 2026-11-29 | ✅ merged |
+| radio control (#252) | Optional Hamlib `rigctld`: RF power and mode, power cap, interlock, Radio control window (v1.4, v1.5) | 2026-11-30 | ✅ merged |
+| QSO repeat and controls (#313, #314) | Automatic RR73 re-send, duplicate-save guard, resend last (v1.6) | 2026-11-30 | ✅ merged |
+| early decode on lean, phone layout (#327, #309) | Decodes before the slot ends; a phone layout with every screen in step (v1.7) | 2026-12-05 | ✅ merged |
+| partial-signal subtraction (#328) | Signals only partly inside the window are subtracted too (v1.8) | 2026-12-05 | ✅ merged |
+| transmit safety | Transmit switch, serial CAT PTT, CAT failures shown on the page (v1.9) | 2026-12-05 | ✅ merged |
+| palettes and UI | Colour palette editor with shipped palettes; validator and restart-link fixes (v1.10) | 2026-12-06 | ✅ merged |
+| DXpedition and RTTY Roundup decode (#225) | Message types 0.1 and 3 are decoded | 2026-12-06 | ✅ merged |
+| T1-ROUND0 | Round 0 publishes the rows a gate used to drop, on by default | 2026-12-06 | ✅ merged |
+| Hound mode (#225), RTTY multipliers (#343) | Operate as a Hound (v1.14) | 2026-12-07 | ✅ merged |
+| start disarmed (#354) | Every daemon starts with transmit disarmed; a rig set/poll race fixed (v1.15) | 2026-12-11 | ✅ merged |
+| decode callsign filter | A text filter in the waterfall bar (v1.16) | 2026-12-11 | ✅ merged |
+| Hound mode UI | Fox rows, click to call, worked tag (v1.17) | 2026-12-12 | ✅ merged |
+| START-CUT retry (#347) | A second attempt for strong signals whose start is missing, on by default (v1.18) | 2026-12-12 | ✅ merged |
+| OSD-RESCUE (#347) | A second-order OSD for strong candidates that fail, published only for calls already heard, on by default (v1.19) | 2026-12-13 | ✅ merged |

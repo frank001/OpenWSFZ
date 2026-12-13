@@ -232,6 +232,146 @@ public sealed class ConfigSaveOverlayTests
         a["writeManifest"]!.GetValue<bool>().Should().BeFalse();
     }
 
+    [Fact(DisplayName = "FR-134: T2: a Settings-shaped save that does not post tx.transmitAllowed keeps it off")]
+    public async Task UnrelatedSave_KeepsTransmitOff()
+    {
+        using var factory = new WebTestFactory();
+        var client = factory.CreateClient();
+        await SeedAsync(factory, new AppConfig { Tx = new TxConfig { TransmitAllowed = false } });
+
+        var stored = JsonNode.Parse(await GetConfigJsonAsync(client))!;
+        var body   = SettingsPayload.BodyFrom(stored, includeArchive: false);
+        body["tx"]!.AsObject().ContainsKey("transmitAllowed").Should().BeFalse("the page posts it only when changed");
+
+        (await PostAsync(client, body.ToJsonString())).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        JsonNode.Parse(await GetConfigJsonAsync(client))!["tx"]!["transmitAllowed"]!.GetValue<bool>().Should().BeFalse();
+    }
+
+    [Fact(DisplayName = "FR-162: a save that posts tx.showHoundSwitch stores it and keeps the rest of tx; one that does not post it keeps it")]
+    public async Task ShowHoundSwitch_IsStoredAndKept()
+    {
+        using var factory = new WebTestFactory();
+        var client = factory.CreateClient();
+        await SeedAsync(factory, new AppConfig { Tx = new TxConfig { Callsign = "Q1OFZ", Grid = "JO33" } });
+
+        (await GetConfigJsonAsync(client)).Should().Contain("\"showHoundSwitch\":false", "it defaults to off");
+
+        (await PostAsync(client, """{ "tx": { "showHoundSwitch": true } }""")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var tx = JsonNode.Parse(await GetConfigJsonAsync(client))!["tx"]!;
+        tx["showHoundSwitch"]!.GetValue<bool>().Should().BeTrue();
+        tx["callsign"]!.GetValue<string>().Should().Be("Q1OFZ");
+
+        (await PostAsync(client, """{ "tx": { "grid": "JO22" } }""")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var after = JsonNode.Parse(await GetConfigJsonAsync(client))!["tx"]!;
+        after["showHoundSwitch"]!.GetValue<bool>().Should().BeTrue("an unrelated save does not reset it");
+        after["grid"]!.GetValue<string>().Should().Be("JO22");
+    }
+
+    [Fact(DisplayName = "FR-137: T16: (#213) a stale body with ptt rewrites the method; a body without ptt keeps it")]
+    public async Task PttSection_StaleBodyAndBodyWithout()
+    {
+        using var factory = new WebTestFactory();
+        var client = factory.CreateClient();
+        await SeedAsync(factory, new AppConfig { Ptt = new PttConfig { Method = "CatCommand" } });
+
+        // The old page: it posts the ptt section it loaded earlier. This documents the risk.
+        (await PostAsync(client, """{ "ptt": { "method": "SerialRtsDtr" } }""")).StatusCode.Should().Be(HttpStatusCode.OK);
+        JsonNode.Parse(await GetConfigJsonAsync(client))!["ptt"]!["method"]!.GetValue<string>().Should().Be("SerialRtsDtr");
+
+        await SeedAsync(factory, new AppConfig { Ptt = new PttConfig { Method = "CatCommand" } });
+        (await PostAsync(client, """{ "logLevel": "Debug" }""")).StatusCode.Should().Be(HttpStatusCode.OK);
+        JsonNode.Parse(await GetConfigJsonAsync(client))!["ptt"]!["method"]!.GetValue<string>().Should().Be("CatCommand");
+    }
+
+    // The page half of FR-138 is web/js/settingsLogic.test.js (T18).
+    [Theory(DisplayName = "FR-138: T18: a save carrying an unlisted device keeps its id and stored name; (none) clears it")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnlistedDevice_SaveKeepsOrClears(bool keep)
+    {
+        using var factory = new WebTestFactory();
+        var client = factory.CreateClient();
+        await SeedAsync(factory, new AppConfig
+        {
+            AudioDeviceId = "gone-capture", AudioDeviceFriendlyName = "Microphone Q",
+            AudioOutputDeviceId = "gone-output", AudioOutputFriendlyName = "Speaker Q",
+        });
+
+        var stored = JsonNode.Parse(await GetConfigJsonAsync(client))!;
+        var body   = SettingsPayload.BodyFrom(stored, includeArchive: false);
+        if (!keep)
+        {
+            body["audioOutputDeviceId"]     = null;
+            body["audioOutputFriendlyName"] = null;
+        }
+
+        (await PostAsync(client, body.ToJsonString())).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var after = JsonNode.Parse(await GetConfigJsonAsync(client))!;
+        after["audioDeviceId"]!.GetValue<string>().Should().Be("gone-capture");
+        after["audioDeviceFriendlyName"]!.GetValue<string>().Should().Be("Microphone Q");
+        after["audioOutputDeviceId"]?.GetValue<string>().Should().Be(keep ? "gone-output" : null);
+        after["audioOutputFriendlyName"]?.GetValue<string>().Should().Be(keep ? "Speaker Q" : null);
+        if (!keep) after["audioOutputDeviceId"].Should().BeNull();
+    }
+
+    // ── FR-143 (#195), T8: the leader address ────────────────────────────────
+
+    [Theory(DisplayName = "FR-143: T8: a follower's leaderUrl must be an absolute http(s) address")]
+    [InlineData("192.0.2.10:8080", HttpStatusCode.BadRequest)]
+    [InlineData("-nd", HttpStatusCode.BadRequest)]
+    [InlineData("ftp://192.0.2.10", HttpStatusCode.BadRequest)]
+    [InlineData("localhost:8080", HttpStatusCode.BadRequest)]
+    [InlineData("http://192.0.2.10:8080", HttpStatusCode.OK)]
+    [InlineData("https://192.0.2.10:8443", HttpStatusCode.OK)]
+    public async Task LeaderUrl_Validated(string leaderUrl, HttpStatusCode expected)
+    {
+        using var factory = new WebTestFactory();
+        var client = factory.CreateClient();
+        await SeedAsync(factory, new AppConfig());
+
+        var response = await PostAsync(client,
+            $$"""{ "externalReporting": { "role": "follower", "leaderUrl": "{{leaderUrl}}" } }""");
+
+        response.StatusCode.Should().Be(expected);
+        if (expected == HttpStatusCode.BadRequest)
+            (await response.Content.ReadAsStringAsync()).Should()
+                .Contain("leaderUrl must be an absolute http(s) address, for example http://192.0.2.10:8080");
+    }
+
+    [Fact(DisplayName = "FR-143: a bad leaderUrl already in the file does not block a save that sends neither role nor leaderUrl")]
+    public async Task StoredBadLeaderUrl_DoesNotBlockOtherSaves()
+    {
+        using var factory = new WebTestFactory();
+        var client = factory.CreateClient();
+        await SeedAsync(factory, new AppConfig
+        {
+            ExternalReporting = new ExternalReportingConfig(role: "follower", leaderUrl: "-nd"),
+        });
+
+        (await PostAsync(client, """{ "logLevel": "Debug", "externalReporting": { "enabled": false } }""")).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+    }
+
+    // ── FR-141 (#340), K1: when a restart is due ─────────────────────────────
+
+    [Theory(DisplayName = "FR-141: T1: remoteAccessRestartDue is true when the saved enabled flag or passphrase differs from startup")]
+    [InlineData(false, null, false)]
+    [InlineData(true, "Q-passphrase", true)]
+    [InlineData(false, "Q-passphrase", true)]   // only the passphrase changed
+    public async Task Status_RemoteAccessRestartDue(bool enabled, string? passphrase, bool expected)
+    {
+        using var factory = new WebTestFactory();   // started with remote access off and no passphrase
+        var client = factory.CreateClient();
+        await SeedAsync(factory, new AppConfig { RemoteAccess = new RemoteAccessConfig(enabled: enabled, passphrase: passphrase) });
+
+        var status = await client.GetStringAsync("/api/v1/status");
+
+        JsonNode.Parse(status)!["remoteAccessRestartDue"]!.GetValue<bool>().Should().Be(expected);
+        if (passphrase is not null) status.Should().NotContain(passphrase, "the passphrase never goes out in the status");
+    }
+
     // ── T4 ──────────────────────────────────────────────────────────────────
 
     [Fact(DisplayName = "FR-074: T4: POST {} against a config whose every leaf is non-default changes nothing (reflection-enumerated)")]

@@ -47,6 +47,18 @@ public interface ITxEventBus
     /// carrying the full QSO record plus retained field values (qso-log-dialog).
     /// The browser uses this event to open the QSO confirmation dialog.
     /// </summary>
+    /// <summary>
+    /// Publishes <c>qsoResent</c> (issues #313 and #314, FR-123): RR73 was sent again to a partner whose
+    /// QSO had just completed. The default does nothing, so existing implementations are unaffected.
+    /// </summary>
+    void PublishQsoResent(string partner, string message, DateTimeOffset completedAtUtc, bool logged) { }
+
+    /// <summary>
+    /// Publishes the content-free <c>stateChanged</c> notice (FR-130), for changes the daemon makes by itself
+    /// that no other frame carries (an armed Resend last that is cancelled or fires). Default: nothing.
+    /// </summary>
+    void PublishStateChanged() { }
+
     void PublishQsoReview(
         OpenWSFZ.Abstractions.QsoRecord record,
         string retainedTxPower,

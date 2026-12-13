@@ -168,6 +168,19 @@ public static class Ft8CallsignPacker
     }
 
     /// <summary>
+    /// <c>true</c> when <paramref name="callsign"/> is a standard call: one that travels in full in a standard message, not as
+    /// a hash (no prefix, suffix or compound form). FR-155 needs it for our own call and the Fox's base call.
+    /// </summary>
+    public static bool IsStandardCall(string callsign)
+    {
+        if (string.IsNullOrWhiteSpace(callsign)) return false;
+        string? n = Normalise(callsign);
+        return n is not null
+            && IndexAlphanumSpace(n[0]) >= 0 && IndexAlphanum(n[1]) >= 0 && IndexNumeric(n[2]) >= 0
+            && IndexLettersSpace(n[3]) >= 0 && IndexLettersSpace(n[4]) >= 0 && IndexLettersSpace(n[5]) >= 0;
+    }
+
+    /// <summary>
     /// Computes the published <c>ihashcall</c> callsign hash (WSJT-X's <c>packjt77.f90</c>,
     /// reproduced identically in <c>ft8_lib</c>; formula documented in
     /// <c>f-001-hashed-callsign-resolution/design.md</c>'s Context section):

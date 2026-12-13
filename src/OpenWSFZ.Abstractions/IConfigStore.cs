@@ -22,4 +22,11 @@ public interface IConfigStore
     /// <see cref="Current"/> to reflect the new values.
     /// </summary>
     Task SaveAsync(AppConfig config, CancellationToken ct = default);
+
+    /// <summary>
+    /// Replaces <see cref="Current"/> without writing to disk and without raising <see cref="OnSaved"/>.
+    /// Used only at start-up (FR-159) when a save failed and the in-memory value must still be the disarmed one.
+    /// The default does nothing, so a store that cannot do this keeps its value.
+    /// </summary>
+    void ForceCurrentInMemory(AppConfig config) { }
 }

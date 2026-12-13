@@ -1,0 +1,28 @@
+{
+ "cycles": 2910,
+ "harness": [
+  "done: 2910 cycles, warnings+errors=0"
+ ],
+ "outcomes": {
+  "ran": 2910
+ },
+ "totals": {
+  "testedLive": 129296,
+  "testedShadow": 169966,
+  "detected": 7018,
+  "shadowDetected": 31,
+  "published": 7018,
+  "abandoned": 0,
+  "shadowAbandoned": 0,
+  "vetoed": 235,
+  "shadowVetoed": 0,
+  "parityRejected": 11086,
+  "shadowParityRejected": 1150
+ },
+ "shadow_per_live_detection": 0.00442,
+ "live_detections_per_template": 0.05428,
+ "shadow_detections_per_template": 0.000182,
+ "published_rows": 95174,
+ "retry_off_rows": 95174,
+ "identical": 95174
+}

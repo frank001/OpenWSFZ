@@ -1,0 +1,21 @@
+repeat vs first new run: 16898 and 16898 rows; identical (time, text, freq, DT, batch): True
+new-only rows earlier than -1.6 s: 14
+   apKind=None path=0 batch=2 -> 5
+   apKind=None path=2 batch=2 -> 1
+   apKind=None path=3 batch=3 -> 8
+all new-only rows by apKind: {'None': 159, 'Cq': 1} by path: {'0': 82, '2': 38, '3': 40}
+all rows of the run by apKind: {'None': 16650, 'Cq': 248} by path: {'0': 13822, '2': 1977, '3': 1099}
+170015 ordinary apKind=None batch 2 DT -2.0
+170045 cross-cycle-template apKind=None batch 3 DT -2.1
+170115 ordinary apKind=None batch 2 DT -2.0
+170145 cross-cycle-template apKind=None batch 3 DT -2.1
+170215 cross-cycle-template apKind=None batch 3 DT -2.1
+170245 cross-cycle-template apKind=None batch 3 DT -2.1
+170515 ordinary apKind=None batch 2 DT -2.0
+170845 ordinary apKind=None batch 2 DT -2.0
+170915 ordinary apKind=None batch 2 DT -2.0
+170945 cross-cycle-template apKind=None batch 3 DT -2.1
+171145 coherent-fallback apKind=None batch 2 DT -2.0
+171215 cross-cycle-template apKind=None batch 3 DT -2.1
+171245 cross-cycle-template apKind=None batch 3 DT -2.1
+171315 cross-cycle-template apKind=None batch 3 DT -2.1

@@ -49,6 +49,8 @@ namespace OpenWSFZ.Web;
 [JsonSerializable(typeof(DecodeNoiseSuppressionConfig))]
 [JsonSerializable(typeof(WsAuthFrame))]
 [JsonSerializable(typeof(SelectResponderRequest))]
+[JsonSerializable(typeof(HoundModeRequest))]
+[JsonSerializable(typeof(HoundRefusedResponse))]
 [JsonSerializable(typeof(EngageDecodeRequest))]
 [JsonSerializable(typeof(EngagementRejectedResponse))]
 [JsonSerializable(typeof(CallerPartnerSelectRequest))]
@@ -57,6 +59,12 @@ namespace OpenWSFZ.Web;
 [JsonSerializable(typeof(LogQsoRequest))]
 [JsonSerializable(typeof(LogQsoResponse))]
 [JsonSerializable(typeof(WsQsoReviewMessage))]
+[JsonSerializable(typeof(WsQsoResentMessage))]
+[JsonSerializable(typeof(WsStateChangedMessage))]
+[JsonSerializable(typeof(WsPaletteChangedMessage))]
+[JsonSerializable(typeof(WsQsoLoggedMessage))]
+[JsonSerializable(typeof(LogQsoDuplicateResponse))]
+[JsonSerializable(typeof(ResendLastResponse))]
 [JsonSerializable(typeof(LogTailResponse))]
 [JsonSerializable(typeof(RegionRefreshResponse))]
 [JsonSerializable(typeof(RegionDataStatusResponse))]
@@ -69,6 +77,16 @@ namespace OpenWSFZ.Web;
 [JsonSerializable(typeof(ExternalReportingTarget))]
 [JsonSerializable(typeof(List<ExternalReportingTarget>))]
 [JsonSerializable(typeof(PttTestResponse))]
+[JsonSerializable(typeof(RigPowerRequest))]
+[JsonSerializable(typeof(RigModeRequest))]
+[JsonSerializable(typeof(RigPowerResponse))]
+[JsonSerializable(typeof(RigModeResponse))]
+[JsonSerializable(typeof(RigErrorResponse))]
+[JsonSerializable(typeof(RigLevelRequest))]
+[JsonSerializable(typeof(RigFuncRequest))]
+[JsonSerializable(typeof(RigLevelResponse))]
+[JsonSerializable(typeof(RigFuncResponse))]
+[JsonSerializable(typeof(RigControlsSnapshot))]
 [JsonSerializable(typeof(SystemRestartResponse))]
 [JsonSerializable(typeof(RelayBatchRequest))]
 [JsonSerializable(typeof(RelayDatagramDto))]
@@ -100,7 +118,17 @@ internal sealed record WsSpectrumMessage(string Type, int[] Payload);
 internal sealed record WsCatStatusMessage(string Type, CatStatusPayload Payload);
 
 /// <summary>Payload for <c>cat_status</c> WebSocket text frames (FR-033).</summary>
-internal sealed record CatStatusPayload(string Status, double? DialFrequencyMHz);
+internal sealed record CatStatusPayload(
+    string  Status,
+    double? DialFrequencyMHz,
+    double? RigRfPowerWatts    = null,
+    double? RigRfPowerFraction = null,
+    string? RigMode            = null,
+    long?   RigStateAgeMs      = null,
+    string? RigctldLaunchState = null,
+    int?    RigctldRestartCount = null,
+    string? Reason             = null,
+    string? PttNote            = null);
 
 /// <summary>Request body for <c>POST /api/v1/tune</c> (FR-045).</summary>
 internal sealed record TuneRequest(double? FrequencyMHz);
@@ -171,7 +199,12 @@ public sealed record TxStatusResponse(
     string  Role                = "answerer",
     string  CallerPartnerSelect = "First",
     bool    Keying              = false,
-    string? LastTxMessage       = null);
+    string? LastTxMessage       = null,
+    string? ResendArmedForUtc   = null,
+    // FR-161: Hound mode is on and was started by a click on a Fox row. Set (true or false) by the endpoints that can
+    // answer it; omitted by the others, so a page that reads it keeps what it has.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    bool?   HoundClickStarted   = null);
 
 /// <summary>
 /// Payload for <c>audioOffset</c> WebSocket push events.
@@ -229,7 +262,8 @@ internal sealed record EngageDecodeRequest(
     double FrequencyHz,
     string CycleStartUtc,
     bool   Confirm = false,
-    int    Snr     = 0);
+    int    Snr     = 0,
+    bool   HoundPick = false);   // FR-161: the page sends true for a Fox row picked while Hound mode is off
 
 /// <summary>
 /// Error response body for <c>POST /api/v1/tx/engage-decode</c> (HTTP 409) when the target
@@ -239,6 +273,15 @@ internal sealed record EngageDecodeRequest(
 /// Wire format: <c>{"reason":"...","requiresConfirmation":true}</c>.
 /// </summary>
 internal sealed record EngagementRejectedResponse(string Reason, bool RequiresConfirmation = true);
+
+/// <summary>Request body for <c>POST /api/v1/tx/hound-mode</c> (FR-154). Wire format: <c>{"enabled":true}</c>.</summary>
+internal sealed record HoundModeRequest(bool? Enabled);
+
+/// <summary>
+/// The 409 body of a Fox pick that cannot start (FR-155). <c>HoundRefusal</c> is a reason code, e.g.
+/// <c>offset-below-1000-hz</c>; see <see cref="HoundEngageResult"/>.
+/// </summary>
+internal sealed record HoundRefusedResponse(string HoundRefusal);
 
 /// <summary>
 /// Request body for <c>POST /api/v1/tx/select-responder</c> (qso-caller).
@@ -280,7 +323,9 @@ public sealed record LogQsoRequest(
     string? ExchRcvd,
     bool    RetainTxPower,
     bool    RetainComment,
-    bool    RetainPropMode);
+    bool    RetainPropMode,
+    // Issue #313 (FR-124): the operator confirmed saving a second record of an already logged QSO.
+    bool    ConfirmDuplicate = false);
 
 /// <summary>Response body for <c>POST /api/v1/tx/log-qso</c> (qso-log-dialog).</summary>
 internal sealed record LogQsoResponse(bool Logged);
@@ -381,10 +426,15 @@ internal sealed record WsDecodeFilterMessage(string Type, DecodeFilterState Payl
 /// is an expected, handleable outcome, not a server error. The 409-Conflict cases (a real QSO
 /// is currently keying; the running method is <c>AudioVox</c>) are surfaced as HTTP 409
 /// ProblemDetails responses instead, not through this record.
-/// Wire format: <c>{"result":"pass","message":null}</c> or
-/// <c>{"result":"error","message":"port in use"}</c>.
+/// Wire format: <c>{"result":"pass","message":null}</c>,
+/// <c>{"result":"error","message":"port in use"}</c> or, for a refused key-down (409),
+/// <c>{"result":"refused","message":"transmit-off","reason":"transmit-off"}</c> (FR-134).
 /// </summary>
-public sealed record PttTestResponse(string Result, string? Message = null);
+public sealed record PttTestResponse(string Result, string? Message = null, string? Reason = null)
+{
+    /// <summary>A refused key-down; <c>message</c> keeps carrying the reason as it did before.</summary>
+    public static PttTestResponse Refused(string reason) => new("refused", reason, reason);
+}
 
 /// <summary>
 /// Response body for <c>POST /api/v1/system/restart</c> (remote-daemon-restart). Returned with
@@ -412,6 +462,24 @@ public sealed record RelayDatagramDto(string Type, string BytesBase64);
 /// {"type":"Decode","bytesBase64":"..."}]}</c>.
 /// </summary>
 public sealed record RelayBatchRequest(string FollowerInstanceId, List<RelayDatagramDto> Datagrams);
+
+internal sealed record WsQsoResentMessage(
+    string Type, string Partner, string Message, string CompletedAtUtc, bool Logged);
+
+/// <summary>The content-free <c>stateChanged</c> notice (FR-130).</summary>
+internal sealed record WsStateChangedMessage(string Type);
+
+/// <summary>The content-free <c>paletteChanged</c> notice (FR-144): the palette in use, or which one is in use, changed.</summary>
+internal sealed record WsPaletteChangedMessage(string Type);
+
+/// <summary>The <c>qsoLogged</c> notice (FR-130): which QSO a page saved.</summary>
+internal sealed record WsQsoLoggedMessage(string Type, string Callsign, string StartUtc);
+
+/// <summary>409 body of <c>POST /api/v1/tx/log-qso</c> when the QSO was already logged (FR-124).</summary>
+public sealed record LogQsoDuplicateResponse(string Reason, string LoggedAtUtc);
+
+/// <summary>Body of <c>POST /api/v1/tx/resend-last</c> (FR-125): the armed message or the refusal reason.</summary>
+public sealed record ResendLastResponse(string? Message, string? ArmedForUtc, string? Reason);
 
 internal sealed record WsQsoReviewMessage(
     string  Type,

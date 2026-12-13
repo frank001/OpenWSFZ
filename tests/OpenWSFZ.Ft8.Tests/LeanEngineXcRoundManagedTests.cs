@@ -59,6 +59,9 @@ public sealed class LeanEngineXcRoundManagedTests
         public Exception? XcThrows { get; set; }
         public void Enqueue(Ft8NativeResult[] round0, Ft8NativeResult[] later, bool residual = true) => _cycles.Enqueue((round0, later, residual));
 
+        public LeanCycleStats CycleStats = LeanCycleStats.None();
+        public LeanCycleStats XcStats = LeanCycleStats.None();
+
         public LeanCycleOutcome DecodeLeanCycle(float[] pcm, LeanCycleParams request, Action<LeanRound0>? onRound0)
         {
             Requests.Add(request);
@@ -66,14 +69,14 @@ public sealed class LeanEngineXcRoundManagedTests
             var results = s.Round0.Concat(s.Later).ToArray();
             var rounds = s.Round0.Select(_ => (byte)0).Concat(s.Later.Select(_ => (byte)1)).ToArray();
             onRound0?.Invoke(new LeanRound0(s.Round0, s.Round0.Select(_ => LeanTier.A).ToArray()));
-            return new LeanCycleOutcome(results, LeanCycleStats.None()) { Tiers = results.Select(_ => LeanTier.A).ToArray(), Rounds = rounds, Residual = s.Residual && request.WantResidual ? (float[])pcm.Clone() : null };
+            return new LeanCycleOutcome(results, CycleStats) { Tiers = results.Select(_ => LeanTier.A).ToArray(), Rounds = rounds, Residual = s.Residual && request.WantResidual ? (float[])pcm.Clone() : null };
         }
 
         public LeanCycleOutcome DecodeLeanXcRound(float[] pcm, LeanCycleParams request, float[] residual, IReadOnlyList<LeanXcDetection> detections)
         {
             XcCalls.Add(new XcCall(pcm, request, residual, detections));
             if (XcThrows is not null) throw XcThrows;
-            return new LeanCycleOutcome(XcResults, LeanCycleStats.None())
+            return new LeanCycleOutcome(XcResults, XcStats)
             {
                 Tiers = XcResults.Select(_ => LeanTier.A).ToArray(),
                 Rounds = XcResults.Select(_ => (byte)LeanProbe.XcRound).ToArray(),
@@ -168,6 +171,23 @@ public sealed class LeanEngineXcRoundManagedTests
 
         var plain = new LeanCycleParams(2);
         (plain.Thin, plain.TimeOsr, plain.FreqOsr).Should().Be((false, 0, 0), "the record's own defaults, and so the native defaults and every test that builds a request itself, stay as they were");
+    }
+
+    [Fact(DisplayName = "FR-133: fit_edge ends the lean line and is the total over the residual rounds and the cross-cycle round")]
+    public async Task FitEdge_IsTheCycleTotal_AtTheEndOfTheLeanLine()
+    {
+        static LeanRoundStats Round(int fitEdge) => new(1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) { FitEdge = fitEdge };
+        var log = new LineLog();
+        var io = new ScriptedLean { XcResults = [Msg(Fresh, 1900)] };
+        var d = Build(io, log: log);
+        io.CycleStats = LeanCycleStats.None() with { RoundsRun = 2, Rounds = [default, Round(2), Round(1), default] };
+        io.XcStats = LeanCycleStats.None() with { RoundsRun = 1, Rounds = [default, Round(4), default, default] };
+
+        await TwoCycles(io, d);
+
+        io.XcCalls.Should().ContainSingle("control: the cross-cycle round ran");
+        log.LastLean.Should().EndWith(" fit_edge=7.", "2 + 1 from the residual rounds and 4 from the cross-cycle round");
+        log.LastLean.Should().Contain("xcRound[detections=1");
     }
 
     [Fact(DisplayName = "FR-108: XC-ROUND test (c): with the cross-cycle stage off the round is not called")]

@@ -30,6 +30,24 @@ public sealed class JsonConfigStoreTests
         }
     }
 
+    // ── tx.transmitAllowed (FR-134) ──────────────────────────────────────────
+
+    [Theory(DisplayName = "FR-134: T2: a file without tx.transmitAllowed loads true; false loads false")]
+    [InlineData("""{ "tx": { "callsign": "Q1TST" } }""", true)]
+    [InlineData("""{ "port": 9090 }""", true)]
+    [InlineData("""{ "tx": { "transmitAllowed": true } }""", true)]
+    [InlineData("""{ "tx": { "transmitAllowed": false } }""", false)]
+    public void Load_TransmitAllowed(string json, bool expected)
+    {
+        using var dir = new TempDirectory();
+        var configPath = System.IO.Path.Combine(dir.Path, "config.json");
+        File.WriteAllText(configPath, json);
+
+        var store = new JsonConfigStore(configPath);
+
+        (store.Current.Tx?.TransmitAllowed ?? true).Should().Be(expected);
+    }
+
     // ── Task 8.1 ─────────────────────────────────────────────────────────────
 
     [Fact(DisplayName = "FR-004: JsonConfigStore loads existing config file")]

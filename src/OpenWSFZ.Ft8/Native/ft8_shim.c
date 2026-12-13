@@ -761,6 +761,22 @@ static void hash_table_count_h12_multiplicity(const callsign_table_t* tbl, uint3
     *out_divergent = (count >= 2) && (most_recent_idx != first_match_idx);
 }
 
+/* #225 (shim 20260089): the same probe walk as hash_table_count_h12_multiplicity, for the 10-bit lookup a type 0.1 (DXpedition) message makes,
+ * returning only the number of entries that match. Read-only; no state; deliberately separate from the 12-bit function and its tls_h12_* /
+ * g_h12_* counters, which stay exactly as they were. */
+static int hash_table_count_h10_matches(const callsign_table_t* tbl, uint32_t hash)
+{
+    const uint8_t sh  = 12; /* FTX_CALLSIGN_HASH_10_BITS, matches hash_table_lookup's own ternary */
+    int           idx = (int)(((hash >> (12 - sh)) & 0x3FFu) * 23u) % HASH_TABLE_SIZE;
+    int           count = 0;
+    for (int probe = 0; probe < HASH_TABLE_SIZE; probe++) {
+        if (tbl->entries[idx].callsign[0] == '\0') break;
+        if (((tbl->entries[idx].hash & 0x3FFFFFu) >> sh) == hash) count++;
+        idx = (idx + 1) % HASH_TABLE_SIZE;
+    }
+    return count;
+}
+
 /* f-001-hashed-callsign-resolution (shim 20260031): counter for hash_table_add's
  * reject-when-full guard.  f-005-hash-table-saturation-diagnostic (shim 20260032) now
  * exposes it read-only via ft8_get_hash_table_reject_count() — the 256-slot saturation
@@ -873,6 +889,12 @@ static _Thread_local callsign_table_t* tls_hash_table = NULL;
 static bool cb_lookup_hash(ftx_callsign_hash_type_t t, uint32_t h, char* cs) {
     if (!tls_hash_table) { cs[0] = '\0'; return false; }
     bool found = hash_table_lookup(tls_hash_table, t, h, cs); /* UNCHANGED return path -- TRAP 1 */
+    if (t == FTX_CALLSIGN_HASH_10_BITS) {
+        /* #225 (shim 20260089): "NO NAME BEATS A WRONG NAME" for the 10-bit lookup too (a type 0.1 message's hashed call). Two or more
+         * entries on the probe chain share the 10-bit code: not found (the caller renders <...>). Same rule as the 12-bit path below,
+         * with no counters and no tls_h12_* state: that path's own bookkeeping is left exactly as it was. */
+        return found && hash_table_count_h10_matches(tls_hash_table, h) < 2;
+    }
     if (t == FTX_CALLSIGN_HASH_12_BITS) {
         tls_h12_lookup_performed = true;
         tls_h12_resolved         = found; /* f001-h12-unique-match-suppression D3: "the table
@@ -901,6 +923,23 @@ static void cb_save_hash(const char* cs, uint32_t h) {
     if (tls_hash_table) hash_table_add(tls_hash_table, cs, h);
 }
 static ftx_callsign_hash_interface_t s_hash_if = { cb_lookup_hash, cb_save_hash };
+
+/* OSD-RESCUE (FR-171): the interface an ordered-statistics result is unpacked with. It resolves a hash by the same "no name beats a wrong name" rule, and writes nothing:
+ * no callsign is saved, and none of the 12-bit-hash accounting state (tls_h12_*, which feeds counters) is touched. */
+static bool cb_lookup_hash_only(ftx_callsign_hash_type_t t, uint32_t h, char* cs) {
+    if (!tls_hash_table) { cs[0] = '\0'; return false; }
+    if (!hash_table_lookup(tls_hash_table, t, h, cs)) return false;
+    if (t == FTX_CALLSIGN_HASH_10_BITS) return hash_table_count_h10_matches(tls_hash_table, h) < 2;
+    if (t == FTX_CALLSIGN_HASH_12_BITS) {
+        int multiplicity = 0;
+        bool divergent = false;
+        hash_table_count_h12_multiplicity(tls_hash_table, h, &multiplicity, &divergent);
+        return multiplicity < 2;
+    }
+    return true;
+}
+static void cb_save_nothing(const char* cs, uint32_t h) { (void)cs; (void)h; }
+static ftx_callsign_hash_interface_t s_hash_if_lookup_only = { cb_lookup_hash_only, cb_save_nothing };
 
 /* ── decode-early-batch-panel (shim 20260058): snapshot / restore of the process-global decode state ──────────
  *
@@ -975,6 +1014,7 @@ static ftx_callsign_hash_interface_t s_hash_if = { cb_lookup_hash, cb_save_hash 
  * HSM-RESET tls_osd_acc_depth ft8_shim.c:640  as tls_osd_acc_nhard
  * HSM-RESET tls_osd_acc_batch ft8_shim.c:640  as tls_osd_acc_nhard
  * HSM-NOWRITE s_hash_if ft8_shim.c:925  two function pointers set by the initialiser, never assigned afterwards
+ * HSM-NOWRITE s_hash_if_lookup_only ft8_shim.c:942  two function pointers set by the initialiser, never assigned afterwards (OSD-RESCUE, FR-171)
  * HSM-RESET tls_cf_ncands ft8_shim.c:1873 reset at the top of ft8_decode_all (COH-FALLBACK R2: the retained candidate list)
  * HSM-RESET tls_cf_cands ft8_shim.c:1994 one slot written per candidate of this call, indices below tls_cf_ncands (reset per call); read only by ft8_coherent_fallback_cycle
  * HSM-RESET tls_cf_npayloads ft8_shim.c:1874 reset at the top of ft8_decode_all (COH-FALLBACK R2: the decoded payloads)
@@ -995,6 +1035,14 @@ static ftx_callsign_hash_interface_t s_hash_if = { cb_lookup_hash, cb_save_hash 
  * HSM-NOWRITE g_pool_refusals subfeas_fit.c:843  as g_pool_lock
  * HSM-NOWRITE g_pool_closing subfeas_fit.c:844  as g_pool_lock
  * HSM-NOWRITE g_ref_mode subfeas_fit.c:98  DR-2 step 2e test seam (ft8_subfeas_set_reference_mode): written only by a test; never on the pass-0 path
+ *
+ * The lean engine (#327, FR-131: the partial pass runs it between a save and a restore). Its statics are not decode state:
+ * HSM-SCRATCH = a lock, a worker pool, per-worker scratch or a test seam; it carries nothing from one decode into the next.
+ * HSM-SCRATCH g_ftz_call_lock ftz_decoder.c:130  the process-wide call lock
+ * HSM-SCRATCH g_ftz_pool ftz_decoder.c:197  the worker pool (threads, rebuilt only when the thread count changes)
+ * HSM-SCRATCH g_ftz_cf ftz_decoder.c:317  one coherent context per worker: scratch, each candidate sets its own carrier and reads only what it computed
+ * HSM-SCRATCH g_park subfeas_fit.c:129  test seam (ft8_subfeas_set_test_park): written only by a test
+ * HSM-SCRATCH g_edge_fit subfeas_fit.c:135  test seam (#328, ft8_subfeas_set_edge_fit): written only by a test; each fit reads it once
  */
 typedef struct {
     callsign_table_t session_table;                        /* g_session_hash_table          */

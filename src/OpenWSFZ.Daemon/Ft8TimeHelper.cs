@@ -93,6 +93,17 @@ internal static class Ft8TimeHelper
         return utc - windowStart;
     }
 
+    /// <summary>
+    /// <c>true</c> when a clip of <paramref name="totalSampleCount"/> samples starting at <paramref name="now"/> is keyed whole, nothing
+    /// skipped: the offset into the slot is at most slot minus clip (2.36 s for the 12.64 s clip). The one place this threshold is
+    /// computed: <see cref="AlignLateStart"/> uses it, and so does the Hound's first call (FR-166). Pure integer tick arithmetic.
+    /// </summary>
+    internal static bool IsWholeClipStart(DateTimeOffset now, int totalSampleCount, int sampleRateHz)
+    {
+        var slotSamples = 15L * sampleRateHz;
+        return OffsetIntoSlot(now).Ticks * sampleRateHz <= (slotSamples - totalSampleCount) * TimeSpan.TicksPerSecond;
+    }
+
     /// <summary><c>true</c> when a start at <paramref name="now"/> is at or after the 11.25 s cut-off.</summary>
     internal static bool IsPastLastStart(DateTimeOffset now) => OffsetIntoSlot(now) >= LastStartOffset;
 
@@ -120,9 +131,8 @@ internal static class Ft8TimeHelper
         if (offsetTicks >= LastStartOffset.Ticks)
             return new LateStartAlignment(false, offset, 0, 0);
 
-        // Whole-clip threshold: offset <= slot - clip, i.e. offset * rate <= (slot*rate - total) seconds.
-        var slotSamples = 15L * sampleRateHz;
-        if (offsetTicks * sampleRateHz <= (slotSamples - totalSampleCount) * TimeSpan.TicksPerSecond)
+        // Whole-clip threshold: offset <= slot - clip (IsWholeClipStart, the single copy of this arithmetic).
+        if (IsWholeClipStart(now, totalSampleCount, sampleRateHz))
             return new LateStartAlignment(true, offset, 0, totalSampleCount);
 
         // round((offset - 0.5 s) x rate), half up, in integer ticks.

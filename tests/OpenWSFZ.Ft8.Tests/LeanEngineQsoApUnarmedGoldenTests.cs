@@ -24,17 +24,22 @@ public sealed class LeanEngineQsoApUnarmedGoldenTests(ITestOutputHelper output) 
     /// to the D2 fit (the later rounds see a residual that differs in the last float bits, so dt bits, SNR and probe fields differ); the portable hashes below (text, tier, round)
     /// did NOT move. The values before FIT-COST, in the order below: F8DDB38B..F128, 6EDBB89E..5ED4, 5E00AA5C..1DE1, C1039FC6..90B0, A04B5DC3..2176, B08EEEDE..9B65, C1BADE86..6A45, 8298375B..1C12
     /// (full values in the commit message of FIT-COST).
+    /// <para>#328 (shim 20260088) RE-RECORDED these eight, under spec §3.5 (<c>qa/rr-study/2026-12-05-1217-architect-to-qa-spec-328-partial-signal-subtract.md</c>: expected values
+    /// that R5 changes are updated, each listed with its reason). R5 starts the FT8 candidate search at -13 symbols, so the probe rows hold more candidates. Checked on 2026-12-05:
+    /// the same build with that one constant put back to -10 reproduces all eight previous values, and the portable hashes below (text, tier, round) did NOT move. Previous values,
+    /// in the order below: E0CFDD78..4BA7, 79F67AFB..FBD9, EEA3D6B8..A0A7, FC44A1FF..1594, CC50F3D1..174E, 105202E2..8C0D, FE63FF2A..548B, CBB06FE5..25BB (full values in the
+    /// commit message of #328).</para>
     /// </summary>
     private static readonly Dictionary<string, string> Expected = new()
     {
-        ["synth-qso-01 cq0"] = "E0CFDD7884DA20D1EC80A7A4E77461122FEBBB4F625E4FA3DCDB36F59C404BA7",
-        ["synth-qso-01 cq1"] = "79F67AFBAF6CA3FCBEE8CC87F9030CD25B43176B3B3BFC1B18AA239F047FFBD9",
-        ["synth-qso-02 cq0"] = "EEA3D6B8683DC51158424557148B7B2C3FA49F6FA7DE215506C1CAA359B8A0A7",
-        ["synth-qso-02 cq1"] = "FC44A1FF05C8F7518144F9341774DCE6F1A3274CEF747A744C9DF3BB3C311594",
-        ["synth-qso-03 cq0"] = "CC50F3D17F692C338F32A66E5DC0B352B108A57FEB8DFBD51F281FB426EF174E",
-        ["synth-qso-03 cq1"] = "105202E2989985998C20070CA499FBDBDD4F9A193CA66B97C21A620F2C8E8C0D",
-        ["mix cq0"]          = "FE63FF2ACF610445A14A10DA3322578EAF9B4B5192EA286AE220AB219F5D548B",
-        ["mix cq1"]          = "CBB06FE5D2F0477A456FC1C706763C6E24637B749768773DAD964892BB0425BB",
+        ["synth-qso-01 cq0"] = "492E423944CE5DA25900FB158F10B9F5BB439F1B9BB92499EBFD72F4EBD5DADD",
+        ["synth-qso-01 cq1"] = "A3E82BBAF2D9114B82C4AB10C75220164E88175B421ED43F8415F8AF08131B30",
+        ["synth-qso-02 cq0"] = "95596795DCC8ED432F06D1D06DEF6FBBB8BFBAA12B2035874303D8EA67A3B304",
+        ["synth-qso-02 cq1"] = "11896EF3BE8FC3248D13CEA39605E9845DF8CC3E531F58E5B929B5CC4530A0DF",
+        ["synth-qso-03 cq0"] = "25DB91C497D616565C288B473A35A83E8F9C595613F0FF7BD7031D814D11DC83",
+        ["synth-qso-03 cq1"] = "2437C0D7273DD356F4DD8CFD821484C6C29F863D9626F05D05C5183FA570B21D",
+        ["mix cq0"]          = "02922DA48936E8DF33DAB47F94BFF55E831BF1BD1C3F342594D9D064A5860216",
+        ["mix cq1"]          = "67D9527793A3A726204741F3755AFBB8C068E14C75ACB705EB62F4D21E9EC794",
     };
 
     /// <summary>

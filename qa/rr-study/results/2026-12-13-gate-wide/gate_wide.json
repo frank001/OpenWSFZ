@@ -1,0 +1,308 @@
+{
+ "info": {
+  "cycles": 2439,
+  "cycles_in_night": 2439,
+  "counts": {
+   "AMP S": 22436,
+   "AMP W": 190395,
+   "COH W": 190395,
+   "VSIGN positions": 2703,
+   "VSIGN no word": 120,
+   "VSIGN same": 2548,
+   "P-WEAK": 190395,
+   "P-STRONG": 22436,
+   "B6": 3777,
+   "shipped-only type words": 24980,
+   "shipped-only type payloads without text": 851,
+   "route control": 200,
+   "route control same text": 200
+  },
+  "delta_s": 0.6999999284744263,
+  "wall_s": 904.2,
+  "workers": 14,
+  "shipped_sha256": "75c078856a4d290fbe0c3e659940cc2c4b589a5755d13a9e134106c913c353d7",
+  "ref_sha256": "0ef023d55a381db9da5ccd209d4b720f1b902ed1e1e55b9c8ea6cfd114d1d77b",
+  "probe_sha256": "5eb4af3a8c272ff666eabe73e476a6b2de91c6917174e8ba1979974415ddab61",
+  "words_sha256": "f7ab2daf30ef523e1fe1447f2d38c505b4d9386f11fdff5758b224f104b3eaf9",
+  "script_sha256": {
+   "gate_wide.py": "28ea9cf13b4c4d3cab02f43ccb42e426622311976b962e9d8f75b5ceaf5162b5",
+   "bm_study.py": "6d97112e13b8b9c97573c1b3fb0491ab99ef53febd83bfc8ddc667c01aa1807f",
+   "bm_report.py": "a74964b91c872df9749d3b8c32ade7809f38ef63a174f782a0ac1ecf57acedd8"
+  }
+ },
+ "filter_assemblies_sha256": [
+  [
+   "OpenWSFZ.Ft8.dll",
+   "83cbc28cb0ea7db734013e3fd90acdafd74214134cad313d60759036d2cfe3f1"
+  ],
+  [
+   "OpenWSFZ.Abstractions.dll",
+   "6ae8a14be128b4b46a82dbc52150f2b95288b22dd6cf0624ac16a2e08bdac70c"
+  ]
+ ],
+ "checks": {
+  "Cplus_tier4_words": 10452,
+  "Cplus_reproduced": 10452,
+  "Cplus_share": 1.0,
+  "Cplus_pass": true,
+  "Vsign_positions": 2703,
+  "Vsign_same_word": 2548,
+  "Vsign_share": 0.9427,
+  "Vsign_no_word": 120,
+  "Vsign_other_word": 35,
+  "Vsign_flipped_positions": 2703,
+  "Vsign_flipped_words": 620,
+  "Vsign_flipped_same": 0,
+  "Vsign_pass": true,
+  "route_control": 200,
+  "route_control_same_text": 200,
+  "Cgate_replayed_published": 586,
+  "Cgate_live_published": 468,
+  "Cgate_live_gated_out": 9742,
+  "Cgate_a_admitted_not_in_live": 16,
+  "Cgate_a_share": 0.0273,
+  "Cgate_a_pass": true,
+  "Cgate_b_refused_in_live": 85,
+  "Cgate_b_of_which_another_tier_published": 32,
+  "Cgate_b_pass": false
+ },
+ "W-AMP": {
+  "attempts": 190395,
+  "words": 130387,
+  "unpack_refused": 57743,
+  "plausible_words": 36736,
+  "gated": {
+   "messages": 149,
+   "OLD": 62,
+   "NEW_W": 49,
+   "NEW_W_also_a_probe_OSD_word": 0,
+   "NEW_NW_pass": 25,
+   "NEW_NW_fail": 13,
+   "NEW_NW_nj": 0,
+   "NEW_NW_pass_half_real": 0,
+   "NEW_in_WSJTX_beyond_10Hz": 0,
+   "G": 74,
+   "F": 13,
+   "NJ": 0,
+   "G_pp": 0.1465,
+   "G_to_F": 5.69,
+   "NEW_W_by_wsjtx_snr": {
+    "<-18": 7,
+    "-18..-16": 10,
+    "-15..-13": 11,
+    "-12..-7": 9,
+    ">=-6": 12
+   },
+   "size_pass": false,
+   "ratio_pass": true,
+   "line_met": false
+  },
+  "ungated_under_gated_judge": {
+   "messages": 36672,
+   "OLD": 81,
+   "NEW_W": 61,
+   "NEW_W_also_a_probe_OSD_word": 0,
+   "NEW_NW_pass": 42,
+   "NEW_NW_fail": 32287,
+   "NEW_NW_nj": 4201,
+   "NEW_NW_pass_half_real": 0,
+   "NEW_in_WSJTX_beyond_10Hz": 0,
+   "G": 103,
+   "F": 32287,
+   "NJ": 4201,
+   "G_pp": 0.2039,
+   "G_to_F": 0.0,
+   "NEW_W_by_wsjtx_snr": {
+    "<-18": 8,
+    "-18..-16": 16,
+    "-15..-13": 13,
+    "-12..-7": 10,
+    ">=-6": 14
+   }
+  },
+  "ungated_under_call_check": {
+   "messages": 36672,
+   "OLD": 81,
+   "NEW_W": 61,
+   "NEW_W_also_a_probe_OSD_word": 0,
+   "NEW_NW_pass": 47,
+   "NEW_NW_fail": 34824,
+   "NEW_NW_nj": 1659,
+   "NEW_NW_pass_half_real": 0,
+   "NEW_in_WSJTX_beyond_10Hz": 0,
+   "G": 108,
+   "F": 34824,
+   "NJ": 1659,
+   "G_pp": 0.2138,
+   "G_to_F": 0.0,
+   "NEW_W_by_wsjtx_snr": {
+    "<-18": 8,
+    "-18..-16": 16,
+    "-15..-13": 13,
+    "-12..-7": 10,
+    ">=-6": 14
+   }
+  }
+ },
+ "W-COH": {
+  "attempts": 190395,
+  "words": 43314,
+  "unpack_refused": 18965,
+  "plausible_words": 12749,
+  "gated": {
+   "messages": 463,
+   "OLD": 166,
+   "NEW_W": 120,
+   "NEW_W_also_a_probe_OSD_word": 0,
+   "NEW_NW_pass": 125,
+   "NEW_NW_fail": 51,
+   "NEW_NW_nj": 1,
+   "NEW_NW_pass_half_real": 1,
+   "NEW_in_WSJTX_beyond_10Hz": 0,
+   "G": 244,
+   "F": 51,
+   "NJ": 1,
+   "G_pp": 0.4829,
+   "G_to_F": 4.78,
+   "NEW_W_by_wsjtx_snr": {
+    "<-18": 26,
+    "-18..-16": 15,
+    "-15..-13": 29,
+    "-12..-7": 28,
+    ">=-6": 22
+   },
+   "size_pass": true,
+   "ratio_pass": true,
+   "line_met": true
+  },
+  "ungated_under_gated_judge": {
+   "messages": 12740,
+   "OLD": 193,
+   "NEW_W": 158,
+   "NEW_W_also_a_probe_OSD_word": 0,
+   "NEW_NW_pass": 165,
+   "NEW_NW_fail": 10746,
+   "NEW_NW_nj": 1478,
+   "NEW_NW_pass_half_real": 1,
+   "NEW_in_WSJTX_beyond_10Hz": 0,
+   "G": 322,
+   "F": 10746,
+   "NJ": 1478,
+   "G_pp": 0.6373,
+   "G_to_F": 0.03,
+   "NEW_W_by_wsjtx_snr": {
+    "<-18": 31,
+    "-18..-16": 25,
+    "-15..-13": 41,
+    "-12..-7": 35,
+    ">=-6": 26
+   }
+  },
+  "ungated_under_call_check": {
+   "messages": 12740,
+   "OLD": 193,
+   "NEW_W": 158,
+   "NEW_W_also_a_probe_OSD_word": 0,
+   "NEW_NW_pass": 174,
+   "NEW_NW_fail": 11662,
+   "NEW_NW_nj": 553,
+   "NEW_NW_pass_half_real": 1,
+   "NEW_in_WSJTX_beyond_10Hz": 0,
+   "G": 331,
+   "F": 11662,
+   "NJ": 553,
+   "G_pp": 0.6551,
+   "G_to_F": 0.03,
+   "NEW_W_by_wsjtx_snr": {
+    "<-18": 31,
+    "-18..-16": 25,
+    "-15..-13": 41,
+    "-12..-7": 35,
+    ">=-6": 26
+   }
+  }
+ },
+ "overlap_G": {
+  "both": 48,
+  "AMP_only": 26,
+  "COH_only": 196
+ },
+ "gate_reach": {
+  "W-AMP": {
+   "refused": 36523,
+   "refused_NEW_NW_hashed_or_no_call": 3245,
+   "refused_NEW_NW_calls_never_heard": 33228,
+   "implausible": 33786,
+   "passed": 149,
+   "refused_NEW_W": 12,
+   "refused_NEW_W_hashed_or_no_call": 4,
+   "refused_OLD": 19,
+   "refused_NEW_NW_calls_heard_at_some_time": 19,
+   "refused_NEW_NW_calls_heard_later": 17,
+   "NEW_W_share_of_refused": 0.0003
+  },
+  "W-COH": {
+   "refused": 12277,
+   "refused_NEW_NW_calls_never_heard": 11051,
+   "implausible": 11297,
+   "refused_NEW_NW_hashed_or_no_call": 1106,
+   "refused_OLD": 27,
+   "passed": 463,
+   "refused_NEW_NW_calls_heard_at_some_time": 55,
+   "refused_NEW_NW_calls_heard_later": 49,
+   "refused_NEW_W": 38,
+   "refused_NEW_W_hashed_or_no_call": 10,
+   "NEW_W_share_of_refused": 0.0031
+  },
+  "P-STRONG": {
+   "refused": 5700,
+   "refused_NEW_NW_calls_never_heard": 5037,
+   "implausible": 4078,
+   "refused_NEW_NW_hashed_or_no_call": 473,
+   "passed": 697,
+   "refused_NEW_W": 64,
+   "refused_NEW_W_hashed_or_no_call": 5,
+   "refused_OLD": 83,
+   "refused_NEW_NW_calls_heard_at_some_time": 43,
+   "refused_NEW_NW_calls_heard_later": 42,
+   "NEW_W_share_of_refused": 0.0112
+  }
+ },
+ "K_REAL": {
+  "rows": 2000,
+  "pair_pass": 1896,
+  "grid_testable": 838,
+  "grid_match": 838
+ },
+ "cpu": {
+  "per_attempt": {
+   "positions": 500,
+   "AMP": {
+    "n": 500,
+    "mean_ms": 0.84,
+    "median_ms": 0.967,
+    "p95_ms": 1.34
+   },
+   "COH": {
+    "n": 500,
+    "mean_ms": 0.059,
+    "median_ms": 0.059,
+    "p95_ms": 0.068
+   },
+   "note": "native call only, single process; amp LLR build (a 58 x 8 table) not included"
+  },
+  "shipped_cpu_s_per_cycle_median": 3.219,
+  "denominator": "shipped v1.19 library, probe run on this night, total_cpu_us per cycle (median)",
+  "W-AMP": {
+   "attempts_per_cycle": 78.06,
+   "cpu_s_per_cycle": 0.066,
+   "share_of_median": 0.0204
+  },
+  "W-COH": {
+   "attempts_per_cycle": 78.06,
+   "cpu_s_per_cycle": 0.005,
+   "share_of_median": 0.0014
+  }
+ },
+ "wsjtx_rows": 50524
+}

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OpenWSFZ — Settings</title>
   <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="js/paletteBoot.js"></script>
 </head>
 <body>
 
@@ -56,7 +57,11 @@
         </button>
         <button type="button" class="settings-tab-btn"
                 role="tab" aria-selected="false" aria-controls="tab-external-programs" id="tab-btn-external-programs">
-          External Programs
+          External
+        </button>
+        <button type="button" class="settings-tab-btn"
+                role="tab" aria-selected="false" aria-controls="tab-colours" id="tab-btn-colours">
+          Colours
         </button>
       </div>
 
@@ -120,6 +125,17 @@
           </p>
         </div>
 
+        <div class="field-group">
+          <label class="checkbox-label">
+            <input type="checkbox" id="tx-show-hound-switch" />
+            Show the Hound mode switch on the main page
+          </label>
+          <p class="field-hint">
+            Hound mode is for calling a DXpedition that uses FT8 DXpedition mode (Fox and Hounds). You do not need the
+            switch for that: double-click a decode marked Fox.
+          </p>
+        </div>
+
         <div id="caller-partner-select-group" class="field-group" hidden>
           <label for="general-caller-partner-select">Partner selection</label>
           <select id="general-caller-partner-select">
@@ -171,6 +187,10 @@
               <span id="cat-status-value" class="cat-status-badge cat-disabled">Disabled</span>
               <button type="button" id="cat-retry-btn" hidden>↺ Retry</button>
             </div>
+            <p id="cat-reason" class="tx-notice" role="alert" hidden></p>
+            <p class="field-hint">
+              CAT and PTT are separate settings. Only one program at a time can use the radio's CAT.
+            </p>
           </div>
 
           <div class="field-group">
@@ -219,6 +239,53 @@
               Start it with e.g. <code>rigctld -m &lt;model-id&gt; -r COM6 -s 9600</code>.
               The daemon will retry automatically if rigctld is not yet available.
             </p>
+
+            <!-- Optional launch of rigctld by the daemon (issue #252). Off by default. -->
+            <div class="field-group">
+              <label for="cat-launch-enabled">
+                <input type="checkbox" id="cat-launch-enabled" />
+                Let the daemon start rigctld
+              </label>
+              <p class="field-hint">Hamlib is installed by you; nothing from Hamlib is shipped with OpenWSFZ.
+                Launch state: <span id="cat-launch-state">&mdash;</span></p>
+            </div>
+            <div class="field-group">
+              <label for="cat-launch-path">rigctld executable</label>
+              <input type="text" id="cat-launch-path" placeholder="full path to rigctld" autocomplete="off" />
+              <p class="field-hint" id="cat-launch-path-hint"></p>
+            </div>
+            <div class="field-group">
+              <label for="cat-launch-model">Hamlib model number</label>
+              <input type="number" id="cat-launch-model" min="0" placeholder="0" />
+            </div>
+            <div class="field-group">
+              <label for="cat-launch-rigport">Rig port</label>
+              <input type="text" id="cat-launch-rigport" placeholder="e.g. COM6 or /dev/ttyUSB0" autocomplete="off" />
+            </div>
+            <div class="field-group">
+              <label for="cat-launch-baud">Rig baud rate (0 = Hamlib default)</label>
+              <input type="number" id="cat-launch-baud" min="0" placeholder="0" />
+            </div>
+            <div class="field-group">
+              <label for="cat-launch-extra">Extra rigctld arguments (one per line)</label>
+              <textarea id="cat-launch-extra" rows="2" autocomplete="off"></textarea>
+            </div>
+            <div class="field-group">
+              <label for="cat-max-power">Power cap (W, empty = no cap)</label>
+              <input type="number" id="cat-max-power" min="0" step="any" placeholder="no cap" />
+              <p class="field-hint">A power set above the cap is rejected before any command is sent.</p>
+            </div>
+            <div class="field-group">
+              <label for="tx-interlock-enabled">
+                <input type="checkbox" id="tx-interlock-enabled" />
+                Transmit interlock: refuse to key when the rig is not as required
+              </label>
+              <p class="field-hint">Refuses when the rig reading is stale or unknown, the power is above the cap, or the mode differs.</p>
+            </div>
+            <div class="field-group">
+              <label for="tx-interlock-mode">Required mode (empty = not checked)</label>
+              <input type="text" id="tx-interlock-mode" placeholder="e.g. PKTUSB" autocomplete="off" />
+            </div>
           </div>
 
           <div class="field-group">
@@ -233,6 +300,20 @@
         <fieldset id="ptt-settings">
           <legend>PTT Config</legend>
 
+          <p class="field-hint">
+            CAT and PTT are separate settings. The CAT-command method works with radios whose frequency reply has
+            9 digits (confirmed) or 11 digits (not confirmed). Otherwise use serial RTS/DTR, preferably on a port
+            other than the CAT port.
+          </p>
+
+          <div class="field-group">
+            <label class="checkbox-label">
+              <input type="checkbox" id="tx-transmit-allowed" checked />
+              Allow transmitting
+            </label>
+            <p class="field-hint">Off: the daemon never keys the radio or plays TX audio, from any path.</p>
+          </div>
+
           <div class="field-group">
             <label for="ptt-method">PTT method</label>
             <select id="ptt-method">
@@ -241,10 +322,13 @@
               <option value="SerialRtsDtr">SerialRtsDtr — key via a raw serial RTS/DTR line</option>
             </select>
             <p class="field-hint">
-              Changing this requires Save, then
-              <a href="#" id="ptt-method-restart-link">Settings → Advanced → Restart Daemon</a>
-              before it takes effect — <code>ptt.method</code> is read once at startup, not
-              hot-reloaded.
+              Changing this requires Save, then a daemon restart (Advanced tab) before it takes
+              effect — <code>ptt.method</code> is read once at startup, not hot-reloaded.
+            </p>
+            <p class="field-hint" id="ptt-running" hidden></p>
+            <p class="tx-notice" id="ptt-restart-notice" hidden>
+              <span id="ptt-restart-text"></span>
+              <a href="#" id="ptt-restart-notice-link">Go to Restart Daemon</a>
             </p>
           </div>
 
@@ -306,8 +390,8 @@
             </div>
             <p class="field-hint">
               Fires a brief, silent PTT pulse against the currently-running PTT method. Pass means
-              the assert/release commands were accepted — it does <strong>not</strong> confirm the
-              rig visibly keyed. Watch the rig yourself to verify. Unavailable while a real QSO is
+              the assert/release commands were accepted. Only the CAT-command method on a radio with a
+              9-digit frequency reply reads the state back; otherwise watch the rig yourself to verify. Unavailable while a real QSO is
               transmitting, or when the live method is AudioVox (nothing to test).
             </p>
           </div>
@@ -405,6 +489,25 @@
                 Each worker needs about 32 MB while it subtracts signals, so 16 threads can use about 0.5 GB.
                 The maximum is 16.
                 Takes effect on the next decode cycle. Default: automatic (until you change the number, the setting stays automatic).
+              </p>
+            </div>
+
+            <div class="field-group">
+              <label class="checkbox-label" for="decoder-partial">
+                <input type="checkbox" id="decoder-partial" />
+                Show decodes before the slot ends
+              </label>
+              <label for="decoder-partial-at">after &hellip; seconds of audio</label>
+              <input
+                type="number"
+                id="decoder-partial-at"
+                min="12"
+                max="14.5"
+                step="0.5"
+              />
+              <p class="field-hint">
+                One extra, first-round decode of the audio so far, so rows appear about 2 s earlier. They are ordinary decodes; the full decode at
+                the end of the slot runs as before. Skipped while the previous slot is still decoding. Range 12&ndash;14.5 s. Default: on, 13 s.
               </p>
             </div>
 
@@ -666,7 +769,7 @@
           <div id="remote-access-restart-warning" class="settings-warning" style="display:none"
                role="alert" aria-live="polite">
             ⚠ A restart is required for binding changes to take effect —
-            <a href="#" id="remote-access-restart-link">Settings → Advanced → Restart Daemon</a>.
+            <a href="#" id="remote-access-restart-link">Go to Restart Daemon</a>.
           </div>
 
           <!-- Legal disclaimer (only visible when enabled) -->
@@ -953,6 +1056,62 @@
 
       </div><!-- /tab-external-programs -->
 
+      <!-- ── Colours (FR-145): palettes in their own files, with a live preview ─────────── -->
+      <div id="tab-colours" class="settings-tab-panel" role="tabpanel" aria-labelledby="tab-btn-colours">
+        <div class="palette-layout">
+          <div class="palette-side">
+            <label for="palette-select" class="palette-heading">Palettes</label>
+            <select id="palette-select" size="9"></select>
+            <div class="palette-buttons">
+              <button type="button" id="palette-use">Use</button>
+              <button type="button" id="palette-copy">Copy</button>
+              <button type="button" id="palette-rename" disabled>Rename</button>
+              <button type="button" id="palette-delete" disabled>Delete</button>
+              <button type="button" id="palette-reset" class="palette-wide">Reset to built-in</button>
+            </div>
+            <p class="field-hint">
+              Click a colour square for a picker, or type R G B (0-255). A is opacity (0-1), shown only where used.
+              The sign-in page keeps its built-in colours.
+            </p>
+            <p class="field-hint">Cannot read a page? Add <code>?palette=default</code> to its address.</p>
+            <p id="palette-message" class="tx-notice" role="alert" hidden></p>
+            <div id="palette-conflict" class="tx-notice" role="alert" hidden>
+              <p>This palette was changed on another screen.</p>
+              <div class="palette-buttons">
+                <button type="button" id="palette-load-theirs">Load theirs</button>
+                <button type="button" id="palette-keep-mine">Keep mine</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="palette-main">
+            <fieldset class="palette-panel">
+              <legend>Waterfall (quiet to strong)</legend>
+              <div id="palette-bar" aria-hidden="true"></div>
+              <div id="palette-stops" class="palette-grid"></div>
+            </fieldset>
+            <fieldset class="palette-panel">
+              <div class="palette-group-head">
+                <label for="palette-group" class="palette-heading">Show group</label>
+                <select id="palette-group"></select>
+              </div>
+              <div class="palette-caption" aria-hidden="true">
+                <span></span><span>R</span><span>G</span><span>B</span><span>A</span>
+              </div>
+              <div id="palette-rows" class="palette-grid"></div>
+            </fieldset>
+          </div>
+        </div>
+
+        <div class="palette-footer">
+          <div id="palette-contrast" aria-live="polite"></div>
+          <div class="palette-footer-buttons">
+            <button type="button" id="palette-undo" disabled>Undo changes</button>
+            <button type="button" id="palette-save" class="primary" disabled>Save</button>
+          </div>
+        </div>
+      </div><!-- /tab-colours -->
+
       <div class="form-footer">
         <button id="save-btn" type="button" class="primary">Save</button>
         <span id="unsaved-badge" hidden>Unsaved changes</span>
@@ -960,6 +1119,18 @@
       </div>
 
     </form>
+
+    <!-- FR-145: unsaved colour changes are never dropped silently. Outside the settings form. -->
+    <dialog id="palette-unsaved" aria-labelledby="palette-unsaved-text">
+      <form method="dialog">
+        <p id="palette-unsaved-text">You have unsaved colour changes.</p>
+        <div class="dialog-button-row">
+          <button value="save" id="palette-unsaved-save" class="primary">Save</button>
+          <button value="discard">Discard</button>
+          <button value="cancel" autofocus>Cancel</button>
+        </div>
+      </form>
+    </dialog>
 
   </main>
 

@@ -1,0 +1,4 @@
+WSJT-X: 1 ALL.TXT file(s); cycles covered 400 of 400; rows 17385; (43.5/cycle); lines with a trailing marker 0
+found by both builds: all 15651 of 16738 also in WSJT-X (94 %); at an edge 335 of 381 also in WSJT-X (88 %); next to an edge row 354 of 377 also in WSJT-X (94 %); elsewhere 14962 of 15980 also in WSJT-X (94 %)
+new only: all 118 of 160 also in WSJT-X (74 %); at an edge 2 of 16 also in WSJT-X (12 %); next to an edge row 82 of 98 also in WSJT-X (84 %); elsewhere 34 of 46 also in WSJT-X (74 %)
+old only: all 15 of 24 also in WSJT-X (62 %); at an edge 0 of 1 also in WSJT-X (0 %); next to an edge row 2 of 2 also in WSJT-X (100 %); elsewhere 13 of 21 also in WSJT-X (62 %)

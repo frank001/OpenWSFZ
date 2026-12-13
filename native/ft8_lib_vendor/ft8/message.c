@@ -293,6 +293,139 @@ ftx_message_rc_t ftx_message_encode_nonstd(ftx_message_t* msg, ftx_callsign_hash
     return FTX_MESSAGE_RC_OK;
 }
 
+/// Extract @p len (<= 32) bits starting at bit @p start (bit 0 = the most significant bit of payload[0]) of the 77-bit payload.
+static uint32_t payload_bits(const ftx_message_t* msg, int start, int len)
+{
+    uint32_t v = 0;
+    for (int i = 0; i < len; ++i)
+    {
+        int bit = start + i;
+        v = (v << 1) | (uint32_t)((msg->payload[bit >> 3] >> (7 - (bit & 7))) & 1u);
+    }
+    return v;
+}
+
+/// Longest serial number the 13-bit "s13" field carries as a serial (0-7999); 8001 and above is a state/province index.
+#define RTTY_MAX_SERIAL 7999u
+
+/// "s13" value of the first state/province entry below; 8000 itself names nothing.
+#define RTTY_MULT_FIRST 8001u
+
+/// US states and Canadian provinces, "s13" 8001 to 8065, in table order. Source: states_provinces.txt of the archive
+/// that is reference [14] of Franke, Somerville and Taylor, "The FT4 and FT8 Communication Protocols", QEX July/August
+/// 2020 (Appendix A), which places that archive's contents in the public domain.
+/// https://www.arrl.org/files/file/QEX%20Binaries/2020/ft4_ft8_protocols.tgz
+/// SHA-256 19d680a2676490a829245b90d386b72c8f2ea857fcaff3c872a7bcd9ba784f84. The file pads two-letter entries with a space.
+static const char* const rtty_multipliers[] = {
+    "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA",
+    "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD",
+    "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ",
+    "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC",
+    "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY",
+    "NB", "NS", "QC", "ON", "MB", "SK", "AB", "BC", "NWT", "NF",
+    "LB", "NU", "YT", "PEI", "DC"
+};
+#define RTTY_MULT_COUNT (sizeof(rtty_multipliers) / sizeof(rtty_multipliers[0]))
+
+/// Type 0.1 (DXpedition): n28 n28 h10 r5 (28 28 10 5), rendered "<call1> RR73; <call2> <call3> <report>" where call3 is the
+/// hashed callsign (10-bit hash) and the report is -30..+32 in steps of 2. Field layout: message.h's table; the published
+/// FT8 protocol description (QEX, July/August 2020, Table 1). Both 28-bit calls are saved to the hash table by unpack28.
+static ftx_message_rc_t ftx_message_decode_dxpedition(const ftx_message_t* msg, ftx_callsign_hash_interface_t* hash_if, char* out)
+{
+    uint32_t n28a = payload_bits(msg, 0, 28);
+    uint32_t n28b = payload_bits(msg, 28, 28);
+    uint32_t n10  = payload_bits(msg, 56, 10);
+    uint32_t n5   = payload_bits(msg, 66, 5);
+
+    char call1[16], call2[16], call3[16], rpt[8];
+    call1[0] = call2[0] = call3[0] = '\0';
+
+    if (unpack28(n28a, 0, 0, hash_if, call1) < 0)
+        return FTX_MESSAGE_RC_ERROR_CALLSIGN1;
+    if (unpack28(n28b, 0, 0, hash_if, call2) < 0)
+        return FTX_MESSAGE_RC_ERROR_CALLSIGN2;
+    lookup_callsign(hash_if, FTX_CALLSIGN_HASH_10_BITS, n10, call3);
+    int_to_dd(rpt, 2 * (int)n5 - 30, 2, true);
+
+    // Never truncate a message: a clipped text is a wrong text.
+    if (strlen(call1) + strlen(" RR73; ") + strlen(call2) + 1 + strlen(call3) + 1 + strlen(rpt) > FTX_MAX_MESSAGE_LENGTH)
+        return FTX_MESSAGE_RC_ERROR_TYPE;
+
+    strcpy(out, call1);
+    strcat(out, " RR73; ");
+    strcat(out, call2);
+    strcat(out, " ");
+    strcat(out, call3);
+    strcat(out, " ");
+    strcat(out, rpt);
+    return FTX_MESSAGE_RC_OK;
+}
+
+/// Type 3 (ARRL RTTY Roundup): t1 n28 n28 R1 r3 s13 (1 28 28 1 3 13), rendered "[TU; ]<call1> <call2> [R ]<RST> <last>" with
+/// RST 529..599 (r3 = 0..7). <last> is a four-digit serial (s13 0-7999) or a state/province abbreviation (s13 8001-8065,
+/// rtty_multipliers). A s13 of 8000, or of 8066 and above, names nothing and is NOT rendered (returned as unhandled) rather
+/// than guessed. That check stays before unpack28, so no call is saved from a dropped payload. Both 28-bit calls of a
+/// rendered payload are saved to the hash table by unpack28.
+static ftx_message_rc_t ftx_message_decode_arrl_rtty(const ftx_message_t* msg, ftx_callsign_hash_interface_t* hash_if, char* out)
+{
+    uint32_t tu    = payload_bits(msg, 0, 1);
+    uint32_t n28a  = payload_bits(msg, 1, 28);
+    uint32_t n28b  = payload_bits(msg, 29, 28);
+    uint32_t r     = payload_bits(msg, 57, 1);
+    uint32_t r3    = payload_bits(msg, 58, 3);
+    uint32_t s13   = payload_bits(msg, 61, 13);
+    uint8_t  i3    = 3;
+
+    const char* multiplier = NULL;
+    if (s13 > RTTY_MAX_SERIAL)
+    {
+        if (s13 < RTTY_MULT_FIRST || s13 - RTTY_MULT_FIRST >= RTTY_MULT_COUNT)
+            return FTX_MESSAGE_RC_ERROR_TYPE;
+        multiplier = rtty_multipliers[s13 - RTTY_MULT_FIRST];
+    }
+
+    char call1[16], call2[16], rst[4], serial[8];
+    call1[0] = call2[0] = '\0';
+
+    if (unpack28(n28a, 0, i3, hash_if, call1) < 0)
+        return FTX_MESSAGE_RC_ERROR_CALLSIGN1;
+    if (unpack28(n28b, 0, i3, hash_if, call2) < 0)
+        return FTX_MESSAGE_RC_ERROR_CALLSIGN2;
+
+    rst[0] = '5';
+    rst[1] = (char)('2' + r3);   // r3 0..7 -> reports 2..9 -> 529..599
+    rst[2] = '9';
+    rst[3] = '\0';
+    {
+        uint32_t v = s13;
+        serial[0] = (char)('0' + (v / 1000u) % 10u);
+        serial[1] = (char)('0' + (v / 100u) % 10u);
+        serial[2] = (char)('0' + (v / 10u) % 10u);
+        serial[3] = (char)('0' + v % 10u);
+        serial[4] = '\0';
+    }
+    const char* last = multiplier ? multiplier : serial;
+
+    // Never truncate a message: a clipped text is a wrong text.
+    if ((tu ? strlen("TU; ") : 0) + strlen(call1) + 1 + strlen(call2) + 1 + (r ? 2 : 0) + 3 + 1 + strlen(last) > FTX_MAX_MESSAGE_LENGTH)
+        return FTX_MESSAGE_RC_ERROR_TYPE;
+
+    out[0] = '\0';
+    if (tu)
+        strcat(out, "TU; ");
+    strcat(out, call1);
+    strcat(out, " ");
+    strcat(out, call2);
+    strcat(out, " ");
+    if (r)
+        strcat(out, "R ");
+    strcat(out, rst);
+    strcat(out, " ");
+    strcat(out, last);
+    return FTX_MESSAGE_RC_OK;
+}
+
+
 ftx_message_rc_t ftx_message_decode(const ftx_message_t* msg, ftx_callsign_hash_interface_t* hash_if, char* message)
 {
     ftx_message_rc_t rc;
@@ -325,6 +458,11 @@ ftx_message_rc_t ftx_message_decode(const ftx_message_t* msg, ftx_callsign_hash_
         field3 = NULL;
         rc = FTX_MESSAGE_RC_OK;
         break;
+    case FTX_MESSAGE_TYPE_DXPEDITION:
+        // 0.1 and 3 build the whole text themselves (their shape is not "field field field"); see their own comments.
+        return ftx_message_decode_dxpedition(msg, hash_if, message);
+    case FTX_MESSAGE_TYPE_ARRL_RTTY:
+        return ftx_message_decode_arrl_rtty(msg, hash_if, message);
     default:
         // not handled yet
         field1 = NULL;

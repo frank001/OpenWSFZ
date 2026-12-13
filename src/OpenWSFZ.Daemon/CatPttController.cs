@@ -66,6 +66,9 @@ public sealed class CatPttController : IPttController
     private readonly SemaphoreSlim _txLock = new(1, 1);
     private volatile bool          _txLockHeld;
 
+    /// <summary>True when no key-down holds the call-serialisation lock; for tests.</summary>
+    internal bool TxLockFree => _txLock.CurrentCount == 1;
+
     // ── Constructors ─────────────────────────────────────────────────────────
 
     /// <summary>Production constructor — uses the real CAT gate and real WASAPI output.</summary>
@@ -188,19 +191,42 @@ public sealed class CatPttController : IPttController
     {
         _watchdog.Disarm();
 
-        if (_playerOverride is null)
-            await _player.StopAsync(ct).ConfigureAwait(false);
+        await StopPlaybackBeforeReleaseAsync(ct).ConfigureAwait(false);
 
         if (!_pttAsserted) return;
 
-        var ptt = _configStore.Current.Ptt;
-        if (ptt.TailTimeMs > 0)
-            await Task.Delay(ptt.TailTimeMs, CancellationToken.None).ConfigureAwait(false);
+        // FR-135: the call-serialisation lock is released even when the unkey write throws. The
+        // asserted flag is cleared only once the unkey went out, so a later KeyUpAsync (an abort)
+        // or DisposeAsync tries again.
+        try
+        {
+            var ptt = _configStore.Current.Ptt;
+            if (ptt.TailTimeMs > 0)
+                await Task.Delay(ptt.TailTimeMs, CancellationToken.None).ConfigureAwait(false);
 
-        await _pttGate.SetPttAsync(false, CancellationToken.None).ConfigureAwait(false);
-        _pttAsserted = false;
-        _logger.LogInformation("CatPttController: KeyUp — PTT released (CAT).");
-        ReleaseTxLockOnce();
+            await _pttGate.SetPttAsync(false, CancellationToken.None).ConfigureAwait(false);
+            _pttAsserted = false;
+            _logger.LogInformation("CatPttController: KeyUp — PTT released (CAT).");
+        }
+        finally
+        {
+            ReleaseTxLockOnce();
+        }
+    }
+
+    /// <summary>Stops playback; a failure here must never keep the unkey from being written.</summary>
+    private async Task StopPlaybackBeforeReleaseAsync(CancellationToken ct)
+    {
+        if (_playerOverride is not null) return;
+
+        try
+        {
+            await _player.StopAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "CatPttController: stopping playback failed — releasing PTT anyway.");
+        }
     }
 
     /// <summary>
@@ -211,11 +237,15 @@ public sealed class CatPttController : IPttController
         if (!_pttAsserted) return;
         _pttAsserted = false; // set first so a racing KeyUpAsync becomes a no-op
 
-        if (_playerOverride is null)
-            await _player.StopAsync(CancellationToken.None).ConfigureAwait(false);
-
-        await _pttGate.SetPttAsync(false, CancellationToken.None).ConfigureAwait(false);
-        ReleaseTxLockOnce();
+        try
+        {
+            await StopPlaybackBeforeReleaseAsync(CancellationToken.None).ConfigureAwait(false);
+            await _pttGate.SetPttAsync(false, CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            ReleaseTxLockOnce();
+        }
     }
 
     /// <summary>
@@ -237,7 +267,10 @@ public sealed class CatPttController : IPttController
                 _logger.LogWarning(ex,
                     "CatPttController: PTT release during DisposeAsync threw — ignoring.");
             }
-            ReleaseTxLockOnce();
+            finally
+            {
+                ReleaseTxLockOnce();
+            }
         }
 
         await _player.DisposeAsync().ConfigureAwait(false);

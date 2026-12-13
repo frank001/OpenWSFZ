@@ -240,7 +240,7 @@ public sealed class SubfeasNativeSpeedTests
         Pool().Leased.Should().Be(0);
 
         // (c) a "no valid fit" (-3) outcome also returns its lease, and the next fit can use the same workspace
-        (int rc3, _) = Ft8LibInterop.SubfeasFitSignal(re, im, tones, 6.0f, freq); // dt far beyond the buffer: every candidate off the edge
+        (int rc3, _) = Ft8LibInterop.SubfeasFitSignal(re, im, tones, 12.0f, freq); // dt far beyond the buffer: every candidate overlaps it by less than half the signal (#328; 6.0 s now fits as an edge signal)
         rc3.Should().Be(-3);
         Pool().Leased.Should().Be(0);
         Ft8LibInterop.SubfeasFitSignal(re, im, tones, dt, freq).ReturnCode.Should().Be(0);

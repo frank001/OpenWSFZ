@@ -284,7 +284,7 @@ public sealed class LeanEngineWiringTests
             "wall_ms spectrogram=11.0 candidates=2.0 tierA=30.0 tierB=40.0 cqAp=3.0 unpack=0.5 total=44.0 " +
             "cpu_ms spectrogram=10.0 candidates=2.0 tierA=55.0 tierB=70.0 cqAp=5.0 unpack=0.4 total=67.4 " +
             "s3: rounds=0 ungated=0 fitSkipped=0 wall_ms=0.0 cpu_ms=0.0 fitCpu_ms=0.0 searchCpu_ms=0.0 decodeCpu_ms=0.0 otherCpu_ms=0.0 " +
-            "effort=normal batches: b1=0 b2=0 b3=0 xc=off xcDetected=0.");
+            "effort=normal batches: b1=0 b2=0 b3=0 xc=off xcDetected=0 fit_edge=0.");
         foreach (var (_, message) in log.Entries)
             foreach (var token in new[] { "Q1ABC", "Q2DEF", "Q3GHI", "JO22", "-07", "CQ " })
                 message.Should().NotContain(token, "counts and times only, never a callsign or a message (HK-037)");
@@ -334,6 +334,70 @@ public sealed class LeanEngineWiringTests
         fake.Requests[1].Rounds.Should().BeTrue("the loop does not depend on the fallback audio mode");
         fake.Requests[1].ResidualUngated.Should().BeFalse("the ungating acts only in Both mode, as in the classic path");
         fake.Requests[1].ResidualCandidates.Should().BeFalse("the residual-candidates rule acts only in Both mode, as in the classic path");
+    }
+
+    [Fact(DisplayName = "FR-152: T1-ROUND0 T3: the lean cycle carries the round-0 ungating when set, in every fallback audio mode, and never with effort fast; a bare decoder object starts off (the daemon sets the configured value, default true); a change reaches the next cycle")]
+    public async Task Request_CarriesThePrimaryUngating_InEveryAudioMode_NotWithFast()
+    {
+        var fake = new LeanFake();
+        var (decoder, _) = Build(fake);
+
+        decoder.CoherentFallbackPrimaryUngated.Should().BeFalse("the object itself starts off; the daemon sets the configured value (default true) before the first cycle");
+        await decoder.DecodeAsync(LoudPcm(), Start, null);                               // [0] default
+        decoder.SetCoherentFallbackPrimaryUngated(true);
+        decoder.CoherentFallbackPrimaryUngated.Should().BeTrue();
+        foreach (var mode in new[] { CoherentFallbackAudio.Both, CoherentFallbackAudio.Original, CoherentFallbackAudio.Residual })
+        {
+            decoder.SetCoherentFallbackAudio(mode);
+            await decoder.DecodeAsync(LoudPcm(), Start, null);                           // [1..3] on, each mode
+        }
+        decoder.SetEffort(DecoderEffort.Fast);
+        await decoder.DecodeAsync(LoudPcm(), Start, null);                               // [4] fast
+        decoder.SetEffort(DecoderEffort.Normal);
+        decoder.SetCoherentFallbackPrimaryUngated(false);
+        await decoder.DecodeAsync(LoudPcm(), Start, null);                               // [5] off again
+
+        fake.Requests.Select(r => r.PrimaryUngated).Should().Equal(false, true, true, true, false, false);
+    }
+
+    [Fact(DisplayName = "FR-168: the lean cycle carries the start-cut retry when set, in every fallback audio mode and also with effort fast; a bare decoder object starts off (the daemon sets the configured value, default true); a change reaches the next cycle")]
+    public async Task Request_CarriesTheStartCutRetry_InEveryAudioModeAndEffort()
+    {
+        var fake = new LeanFake();
+        var (decoder, _) = Build(fake);
+
+        decoder.StartCutRetry.Should().BeFalse();
+        await decoder.DecodeAsync(LoudPcm(), Start, null);                               // [0] default
+        decoder.SetStartCutRetry(true);
+        decoder.StartCutRetry.Should().BeTrue();
+        foreach (var mode in new[] { CoherentFallbackAudio.Both, CoherentFallbackAudio.Original, CoherentFallbackAudio.Residual })
+        {
+            decoder.SetCoherentFallbackAudio(mode);
+            await decoder.DecodeAsync(LoudPcm(), Start, null);                           // [1..3] on, each mode
+        }
+        decoder.SetEffort(DecoderEffort.Fast);
+        await decoder.DecodeAsync(LoudPcm(), Start, null);                               // [4] fast: tier A still runs
+        decoder.SetStartCutRetry(false);
+        await decoder.DecodeAsync(LoudPcm(), Start, null);                               // [5] off again
+
+        fake.Requests.Select(r => r.StartRetry).Should().Equal(false, true, true, true, true, false);
+    }
+
+    [Fact(DisplayName = "FR-169: the lean cycle line shows the number of decodes from the start-cut retry when it is on, and is unchanged when it is off")]
+    public async Task CycleLine_ShowsTheStartRetryCount()
+    {
+        var fake = new LeanFake();
+        fake.Outcomes.Enqueue(() => new LeanCycleOutcome([Native("CQ Q1ABC JO22")], Stats(results: 1) with { StartRetryDecodes = 3 }));
+        var (decoder, log) = Build(fake);
+        decoder.SetStartCutRetry(true);
+        await decoder.DecodeAsync(LoudPcm(), Start, null);
+        decoder.SetStartCutRetry(false);
+        await decoder.DecodeAsync(LoudPcm(), Start, null);
+
+        var lines = log.Entries.Where(e => e.Message.Contains("lean:")).Select(e => e.Message).ToArray();
+        lines.Should().HaveCount(2);
+        lines[0].Should().Contain(" startRetry=3 ");
+        lines[1].Should().NotContain("startRetry");
     }
 
     [Fact(DisplayName = "FR-108: DR-2 D5: a lean cycle still writes the ordinary 'decode(s) found' cycle line that log parsers read")]

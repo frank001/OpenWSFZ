@@ -9,7 +9,7 @@ namespace OpenWSFZ.Web;
 /// <c>POST /api/v1/config</c> (config-save-preserves-unsent-settings, Part D).
 /// </summary>
 /// <remarks>
-/// 🔒 NFR-021 / HK-037: only dotted <b>paths</b> are printed, plus the value of the six fields in
+/// 🔒 NFR-021 / HK-037: only dotted <b>paths</b> are printed, plus the value of the seven fields in
 /// <see cref="ValueAllowlist"/> (enum or boolean, never personal). A callsign, a passphrase, a host or a
 /// directory path can therefore never reach the log through this line, whatever changed. The allowlist
 /// is explicit code, not a "looks harmless" heuristic: a new field is path-only until someone adds it
@@ -27,6 +27,8 @@ internal static class ConfigChangeSummary
             ["tx.holdTxFreq"]          = c => c.Tx is null ? "unset" : Bool(c.Tx.HoldTxFreq),
             ["cat.enabled"]            = c => c.Cat is null ? "unset" : Bool(c.Cat.Enabled),
             ["remoteAccess.enabled"]   = c => Bool(c.RemoteAccess.Enabled),
+            // FR-137: only the three known words are printed; anything else a client posted is not.
+            ["ptt.method"]             = c => c.Ptt.Method is "AudioVox" or "CatCommand" or "SerialRtsDtr" ? c.Ptt.Method : "other",
         };
 
     private static string Bool(bool value) => value ? "true" : "false";

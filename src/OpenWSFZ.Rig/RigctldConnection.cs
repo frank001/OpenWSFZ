@@ -25,7 +25,7 @@ namespace OpenWSFZ.Rig;
 /// acknowledgement the same way.
 /// </para>
 /// </summary>
-public sealed class RigctldConnection : IRadioConnection, IDisposable
+public sealed partial class RigctldConnection : IRadioConnection, IRigControl, IDisposable
 {
     private readonly string          _host;
     private readonly int             _port;
@@ -45,12 +45,18 @@ public sealed class RigctldConnection : IRadioConnection, IDisposable
 
     // ── Internal constructor (test use) ──────────────────────────────────────
 
-    internal RigctldConnection(string host, int port, ITcpConnection tcpConnection)
+    internal RigctldConnection(string host, int port, ITcpConnection tcpConnection,
+        TimeSpan? commandTimeout = null, TimeSpan? reconnectAttemptTimeout = null)
     {
         _host = host;
         _port = port;
         _tcp  = tcpConnection;
+        _commandTimeout          = commandTimeout ?? ExtraCommandTimeout;
+        _reconnectAttemptTimeout = reconnectAttemptTimeout ?? ReconnectAttemptTimeout;
     }
+
+    private readonly TimeSpan _commandTimeout;
+    private readonly TimeSpan _reconnectAttemptTimeout;
 
     // ── IRadioConnection ─────────────────────────────────────────────────────
 

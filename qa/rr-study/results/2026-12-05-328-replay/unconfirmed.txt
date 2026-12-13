@@ -1,0 +1,9 @@
+found by both: 16738 rows; WSJT-X lists the text in the same cycle 15651, only in another cycle of the night 897, never 190
+new only: 160 rows; WSJT-X lists the text in the same cycle 118, only in another cycle of the night 20, never 22
+  new only, starts earlier than -1.6 s: 14 rows; WSJT-X lists the text in the same cycle 0, only in another cycle of the night 0, never 14
+  new only, starts early but later than -1.6 s: 2 rows; WSJT-X lists the text in the same cycle 2, only in another cycle of the night 0, never 0
+  new only, wholly inside: 144 rows; WSJT-X lists the text in the same cycle 116, only in another cycle of the night 20, never 8
+found by both, ends past the window: 66 rows; WSJT-X lists the text in the same cycle 52, only in another cycle of the night 8, never 6
+found by both, starts before the window: 315 rows; WSJT-X lists the text in the same cycle 283, only in another cycle of the night 25, never 7
+the earlier-than-1.6-s rows: DT min -2.1 median -2.1 max -2.0; distinct frequencies (10 Hz bins) 1; distinct texts 1
+  of those, text also printed by the new build in another cycle of the slice: 14 of 14

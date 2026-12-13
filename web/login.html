@@ -102,6 +102,13 @@
     .notice.visible {
       display: block;
     }
+
+    /* Issue #309 (M7): a phone is centred, full width with a 16 px gutter. */
+    @media (max-width: 600px), (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+      body { padding: 16px; }
+      .card { max-width: none; padding: 1.25rem 1rem; }
+      input[type="password"], button[type="submit"] { min-height: 44px; }
+    }
   </style>
 </head>
 <body>

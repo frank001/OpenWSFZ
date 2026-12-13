@@ -1,0 +1,67 @@
+{
+ "1_off_arm": {
+  "matched": 87886,
+  "no_trace": 7288,
+  "matched_by_batch": {
+   "batch 1": 61715,
+   "batch 2": 23416,
+   "batch 3": 2297,
+   "batch 4": 458
+  },
+  "no_trace_by_batch": {
+   "batch 1": 682,
+   "batch 2": 1441,
+   "batch 3": 4721,
+   "batch 4": 444
+  },
+  "matched_CQ": 25630,
+  "no_trace_CQ": 3209
+ },
+ "1_stand_in_tier_split_older_build": {
+  "matched": {
+   "tier A": 72720,
+   "tier B": 10348,
+   "CQ-AP": 1029,
+   "cross-cycle": 3122,
+   "not joined": 3
+  },
+  "no_trace": {
+   "tier A": 751,
+   "tier B": 924,
+   "cross-cycle": 5071,
+   "CQ-AP": 368
+  }
+ },
+ "2_added_rows": {
+  "only_in_ON": 406,
+  "matched": 232,
+  "no_trace": 174,
+  "no_trace_CQ": 24,
+  "matched_CQ": 10,
+  "only_in_OFF": 17,
+  "net_no_trace": 162,
+  "net_no_trace_CQ": 18
+ },
+ "3_floor": {
+  "none": {
+   "gains": 232,
+   "no_trace": 174,
+   "gains_per_no_trace": 1.33
+  },
+  "our SNR >= -15": {
+   "gains": 136,
+   "no_trace": 84,
+   "gains_per_no_trace": 1.62
+  },
+  "our SNR >= -12": {
+   "gains": 92,
+   "no_trace": 59,
+   "gains_per_no_trace": 1.56
+  },
+  "our SNR >= -10": {
+   "gains": 70,
+   "no_trace": 47,
+   "gains_per_no_trace": 1.49
+  }
+ }
+}

@@ -8,6 +8,7 @@ using OpenWSFZ.Config;
 using OpenWSFZ.Daemon;
 using OpenWSFZ.Daemon.Cat;
 using OpenWSFZ.Daemon.Logging;
+using OpenWSFZ.Daemon.Rigctld;
 using OpenWSFZ.Ft8;
 using OpenWSFZ.Ft8.Dsp;
 using OpenWSFZ.Web;
@@ -343,14 +344,15 @@ var allTxtWriter = new AllTxtWriter(configStore, loggerFactory.CreateLogger<AllT
 //   avoids the fallback-to-UtcNow bug (D-TX-UI-004).  The decode pump fan-outs to both channels;
 //   QsoControllerRouter activates the appropriate service via IsActive flags.
 // late-batches-in-qso (D1): up to 3 batches per cycle reach each QSO service, so the capacity is 8, not 2 (see LateBatch).
-// COH-FALLBACK step 4 (R14), REMOVE-CLASSIC: a cycle can deliver a 4th batch (the lean engine's XC round), so the capacity in force is 4 x 2 + 2 = 10, always.
+// COH-FALLBACK step 4 (R14), REMOVE-CLASSIC: the larger capacity is always in force: 7 batches per cycle (the partial pass's batch included) x 2 + 2 = 16.
 // It used to follow decoder.coherentFallbackEnabled, which is true under the lean engine with the default config; the setting is gone, so the answer is a constant
 // (see LateBatch.CreateQsoQueue). DropOldest and the single writer are unchanged.
 var qsoAnswererChannel = LateBatch.CreateQsoQueue(() => true);
 var qsoCallerChannel   = LateBatch.CreateQsoQueue(() => true);
+var qsoHoundChannel    = LateBatch.CreateQsoQueue(() => true);
 
-// Channel 3d (psk-reporter-upload, #262): decode pump → PskReporterService. ALL SIX batches of a cycle must reach it, so it gets the
-// sizing rule of the QSO queues (14 with the coherent fallback on, 8 off, DropOldest) and NOT the capacity-2 channel above, which
+// Channel 3d (psk-reporter-upload, #262): decode pump → PskReporterService. ALL the batches of a cycle must reach it, so it gets the
+// sizing rule of the QSO queues (16 with the coherent fallback on, 8 off, DropOldest) and NOT the capacity-2 channel above, which
 // would drop batch 1 under the batches that follow it. Reuses QsoBatchQueue (Reader/Writer, trimming writer); separate instance.
 var pskReporterChannel = LateBatch.CreateQsoQueue(() => true);   // R14, REMOVE-CLASSIC: a constant, as the two QSO queues above
 
@@ -366,6 +368,14 @@ var externalReportingChannel = Channel.CreateBounded<DecodeBatch>(new BoundedCha
 });
 
 var framerOutput = Channel.CreateBounded<(float[] Pcm, DateTime CycleStart, double? DialFrequencyMHz)>(new BoundedChannelOptions(2)
+{
+    FullMode     = BoundedChannelFullMode.DropOldest,
+    SingleWriter = true,
+    SingleReader = true,
+});
+
+// decodes-before-slot-end (FR-131): the framer's partial windows. One slot, newest wins: a partial window that could not be taken in time is worthless.
+var partialOutput = Channel.CreateBounded<PartialWindow>(new BoundedChannelOptions(1)
 {
     FullMode     = BoundedChannelFullMode.DropOldest,
     SingleWriter = true,
@@ -389,7 +399,14 @@ var pipeline = PipelineController.Create(
         dataFlowMonitor.Reset();
         spectrumAnalyser.Reset();
     },
-    logger: startupLogger);
+    logger: startupLogger,
+    partialOutput: partialOutput.Writer,
+    // FR-131: read once per window, where the framer snapshots the dial frequency.
+    partialPassProvider: () =>
+    {
+        var decoder = configStore.Current.Decoder ?? new DecoderConfig();
+        return (decoder.PartialPassEnabled, decoder.PartialPassAtSeconds);
+    });
 
 // capture-device-reresolution #187: the one place all three automatic capture-start paths
 // (startup, CaptureFailed, watchdog — the latter two registered just below) converge — see
@@ -507,6 +524,10 @@ IAuthPolicy authPolicy = (remoteAccess.Enabled && !string.IsNullOrEmpty(remoteAc
     : new NullAuthPolicy();
 
 startupLogger.LogInformation(
+    "Transmitting: tx.transmitAllowed={TransmitAllowed}.",
+    configStore.Current.Tx?.TransmitAllowed ?? true);
+
+startupLogger.LogInformation(
     "Remote access: Enabled={Enabled} → bind={BindPolicy}, auth={AuthPolicy}.",
     remoteAccess.Enabled,
     bindPolicy.GetType().Name,
@@ -593,7 +614,32 @@ var app = WebApp.Create(
         // CatPollingService registered as a singleton so ICatTuner (FR-045) can
         // be resolved from DI by the web layer.  Also wired as IHostedService
         // so the ASP.NET Core host starts and stops it automatically.
+        // Rig control (issue #252): shared rig state and keyed flag, the optional rigctld supervisor
+        // (registered BEFORE CatPollingService so it starts first and the child is up before CAT
+        // connects) and the read/write seams. With every new setting at its default nothing here
+        // changes behaviour (supervisor Disabled, guard a pass-through, rig fields null).
+        services.AddSingleton<RigState>();
+        services.AddSingleton<IRigState>(sp => sp.GetRequiredService<RigState>());
+        services.AddSingleton<PttKeyTracker>();
+        services.AddSingleton<IPttKeyState>(sp => sp.GetRequiredService<PttKeyTracker>());
+        // FR-144: colour palettes live in their own files, in palettes/ beside the configuration file.
+        services.AddSingleton(sp => new PaletteStore(
+            Path.Combine(Path.GetDirectoryName(Path.GetFullPath(configPath))!, "palettes"),
+            Path.Combine(AppContext.BaseDirectory, "web", "palette-tokens.json"),
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger<PaletteStore>()));
+
+        // FR-140: after a restart, the supervisor and CAT wait for the replaced instance to exit.
+        services.AddSingleton<IPreviousInstance>(sp => new OpenWSFZ.Daemon.PreviousInstanceGate(
+            options.RelaunchedFromPid,
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger<OpenWSFZ.Daemon.PreviousInstanceGate>()));
+        services.AddSingleton<IRigctldProcessStarter, RigctldProcessStarter>();
+        services.AddSingleton<RigctldSupervisor>();
+        services.AddSingleton<IRigctldLaunchState>(sp => sp.GetRequiredService<RigctldSupervisor>());
+        services.AddHostedService(sp => sp.GetRequiredService<RigctldSupervisor>());
+
         services.AddSingleton<CatPollingService>();
+        services.AddSingleton<IRigController>(sp => sp.GetRequiredService<CatPollingService>());
+        services.AddSingleton<IRigControlsView>(sp => sp.GetRequiredService<CatPollingService>());
         services.AddSingleton<ICatTuner>(sp => sp.GetRequiredService<CatPollingService>());
         services.AddSingleton<ICatController>(sp => sp.GetRequiredService<CatPollingService>());
         // ICatPttGate (task 6.4, FR-056): the narrow seam CatPttController depends on so
@@ -618,20 +664,43 @@ var app = WebApp.Create(
         // Settings → Advanced "Restart Daemon" action.
 #pragma warning disable CA1416
 #if WASAPI_SUPPORTED
-        switch (PttControllerSelector.Resolve(configStore.Current.Ptt.Method, startupLogger))
+        // Issue #252 (FR-116): the selected controller is registered under its own type and wrapped
+        // by RigPttGuard, which is ALWAYS installed (a pass-through that tracks the keyed state when
+        // the interlock is off).
+        Func<IServiceProvider, IPttController> innerPtt;
+        var pttKind = PttControllerSelector.Resolve(configStore.Current.Ptt.Method, startupLogger);
+        services.AddSingleton(new PttRuntimeInfo(pttKind.ToString()));   // FR-137
+        switch (pttKind)
         {
             case PttControllerKind.CatCommand:
-                services.AddSingleton<IPttController, CatPttController>();
+                services.AddSingleton<CatPttController>();
+                innerPtt = sp => sp.GetRequiredService<CatPttController>();
                 break;
             case PttControllerKind.SerialRtsDtr:
-                services.AddSingleton<IPttController, SerialRtsDtrPttController>();
+                services.AddSingleton<SerialRtsDtrPttController>();
+                innerPtt = sp => sp.GetRequiredService<SerialRtsDtrPttController>();
                 break;
             default:
-                services.AddSingleton<IPttController, AudioOnlyPttController>();
+                services.AddSingleton<AudioOnlyPttController>();
+                innerPtt = sp => sp.GetRequiredService<AudioOnlyPttController>();
                 break;
         }
 #else
-        services.AddSingleton<IPttController, NullPttController>();
+        services.AddSingleton<NullPttController>();
+        services.AddSingleton(new PttRuntimeInfo(PttRuntimeInfo.None));   // FR-137: no TX here
+        Func<IServiceProvider, IPttController> innerPtt = sp => sp.GetRequiredService<NullPttController>();
+#endif
+        services.AddSingleton<IPttController>(sp => new RigPttGuard(
+            innerPtt(sp),
+            sp.GetRequiredService<IConfigStore>(),
+            sp.GetRequiredService<IRigState>(),
+            sp.GetRequiredService<PttKeyTracker>(),
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger<RigPttGuard>(),
+#if WASAPI_SUPPORTED
+            // FR-139: only where TX exists at all.
+            outputDevices: sp.GetService<IAudioOutputDeviceProvider>()));
+#else
+            outputDevices: null));
 #endif
 #pragma warning restore CA1416
 
@@ -733,6 +802,10 @@ var app = WebApp.Create(
         // proxy.  Runtime role switching (Call CQ) is thus possible without a daemon restart.
         var txRole = configStore.Current.Tx?.Role ?? TxRole.Answerer;
 
+        // Issues #313/#314: the register of recent completions and saves, shared by the answerer, the
+        // caller and the save endpoint.
+        services.AddSingleton(new RecentQsoRegister(BandTable.DeriveBand));
+
         services.AddSingleton<QsoAnswererService>(sp => {
             var svc = new QsoAnswererService(
                 qsoAnswererChannel.Reader,
@@ -745,9 +818,11 @@ var app = WebApp.Create(
                 sp.GetService<IApConstraintSink>(),
                 sp.GetService<ICatState>(),
                 sp.GetService<IDecodeFilterStore>(),
-                sp.GetService<IEngagementTargetValidator>());
+                sp.GetService<IEngagementTargetValidator>(),
+                sp.GetService<ICallsignGrammarStore>());
             // Set IsActive immediately so the service behaves correctly from the first batch.
             svc.IsActive = (txRole == TxRole.Answerer);
+            svc.Register = sp.GetRequiredService<RecentQsoRegister>();
             return svc;
         });
 
@@ -765,6 +840,24 @@ var app = WebApp.Create(
                 sp.GetService<IDecodeFilterStore>(),
                 sp.GetService<IEngagementTargetValidator>());
             svc.IsActive = (txRole == TxRole.Caller);
+            svc.Register = sp.GetRequiredService<RecentQsoRegister>();
+            return svc;
+        });
+
+        // Hound mode (FR-154 to FR-158): a third role behind the router, on the same PTT controller, event bus and ADIF writer.
+        // It does nothing until the operator switches Hound mode on and picks a Fox.
+        services.AddSingleton<QsoHoundService>(sp => {
+            var svc = new QsoHoundService(
+                qsoHoundChannel.Reader,
+                sp.GetRequiredService<IConfigStore>(),
+                sp.GetRequiredService<IPttController>(),
+                sp.GetRequiredService<ITxEventBus>(),
+                sp.GetRequiredService<IAdifLogWriter>(),
+                sp.GetRequiredService<ILogger<QsoHoundService>>(),
+                sp.GetService<ICatState>(),
+                sp.GetService<IEngagementTargetValidator>(),
+                sp.GetService<IWorkedBeforeIndex>());   // FR-163: "already in your log on this band" is asked in Prepare
+            svc.Register = sp.GetRequiredService<RecentQsoRegister>();
             return svc;
         });
 
@@ -775,6 +868,8 @@ var app = WebApp.Create(
         services.AddSingleton<QsoControllerRouter>();
         services.AddSingleton<IQsoController>(sp => sp.GetRequiredService<QsoControllerRouter>());
         services.AddSingleton<IQsoRoleSwitcher>(sp => sp.GetRequiredService<QsoControllerRouter>());
+        //   IHoundModeController — the Hound switch and the Fox pick in WebApp
+        services.AddSingleton<IHoundModeController>(sp => sp.GetRequiredService<QsoControllerRouter>());
         // IExternalReplyTarget (gridtracker-udp-reporting): the inbound Reply handler in
         // ExternalReportingService resolves this to route by whichever role is active.
         services.AddSingleton<IExternalReplyTarget>(sp => sp.GetRequiredService<QsoControllerRouter>());
@@ -788,6 +883,7 @@ var app = WebApp.Create(
         // Both services run as HostedServices; the inactive one discards batches cheaply.
         services.AddHostedService(sp => sp.GetRequiredService<QsoAnswererService>());
         services.AddHostedService(sp => sp.GetRequiredService<QsoCallerService>());
+        services.AddHostedService(sp => sp.GetRequiredService<QsoHoundService>());
     });
 
 // ── Lifecycle hooks ──────────────────────────────────────────────────────────
@@ -817,6 +913,11 @@ app.Lifetime.ApplicationStarted.Register(() =>
         initialDecoder.OsdCorrThreshold,
         initialDecoder.OsdNhardMax);
     ft8Decoder.SetCoherentFallbackAudio(initialDecoder.CoherentFallbackAudio);   // COH-FB-AUDIO: default Both (key absent = Both); read once per cycle
+    ft8Decoder.SetStartCutRetry(initialDecoder.StartCutRetry);   // START-CUT (FR-168): default true (key absent = ON; explicit false = off)
+    ft8Decoder.SetOsdRescue(initialDecoder.OsdRescue);   // OSD-RESCUE (FR-174): default true (key absent = ON; explicit false = off); read once per cycle
+    ft8Decoder.SetOsdWeak(initialDecoder.OsdWeak);       // OSD-WEAK (FR-177): default true (key absent = ON; explicit false = off); read once per cycle
+    ft8Decoder.SetOsdShowUnconfirmed(initialDecoder.OsdShowUnconfirmed);   // OSD-ACT (FR-181): default false; read once per cycle
+    ft8Decoder.SetCoherentFallbackPrimaryUngated(initialDecoder.CoherentFallbackPrimaryUngated);   // T1-ROUND0 (FR-152): default true (key absent = ON; explicit false = off)
     ft8Decoder.SetCoherentFallbackResidualUngated(initialDecoder.CoherentFallbackResidualUngated);   // COH-GATE-G R-F4: default true (key absent = ON; explicit false = off); read once per cycle
     ft8Decoder.SetCqApEnabled(initialDecoder.CqApEnabled);   // CQ-AP: default false (key absent = OFF); read once per cycle
     ft8Decoder.SetCoherentFallbackResidualCandidates(initialDecoder.CoherentFallbackResidualCandidates);   // COH-RES-CAND: default false (key absent = off); read once per cycle
@@ -874,7 +975,14 @@ app.Lifetime.ApplicationStarted.Register(() =>
         Logger:                   startupLogger)
     {
         PskReporterChannel = pskReporterChannel.Writer,
+        HoundChannel       = qsoHoundChannel.Writer,
+        // FR-131: the partial pass shares the pump's sinks and its decode gate.
+        Partial = new PartialPassDependencies(
+            Decode:     (pcm, captured, cycleStart, band, budgetMs, ct) => ft8Decoder.DecodePartialAsync(pcm, captured, cycleStart, band, budgetMs, ct),
+            CutSeconds: () => DecoderConfig.ClampPartialPassAtSeconds((configStore.Current.Decoder ?? new DecoderConfig()).PartialPassAtSeconds),
+            UtcNow:     () => clock.UtcNow),
     });
+    _ = Task.Run(() => decodePump.RunPartialAsync(partialOutput.Reader.ReadAllAsync(stoppingToken), stoppingToken));
     _ = Task.Run(() => decodePump.RunAsync(
         framerOutput.Reader.ReadAllAsync(stoppingToken),
         stoppingToken));
@@ -898,6 +1006,11 @@ configStore.OnSaved += newConfig =>
     var dec = newConfig.Decoder ?? new DecoderConfig();
     ft8Decoder.SetDecodeParams(dec.KMinScorePass2, dec.OsdCorrThreshold, dec.OsdNhardMax);
     ft8Decoder.SetCoherentFallbackAudio(dec.CoherentFallbackAudio);   // COH-FB-AUDIO: next cycle
+    ft8Decoder.SetStartCutRetry(dec.StartCutRetry);   // START-CUT (FR-168): next cycle
+    ft8Decoder.SetOsdRescue(dec.OsdRescue);   // OSD-RESCUE (FR-174): next cycle
+    ft8Decoder.SetOsdWeak(dec.OsdWeak);       // OSD-WEAK (FR-177): next cycle
+    ft8Decoder.SetOsdShowUnconfirmed(dec.OsdShowUnconfirmed);   // OSD-ACT (FR-181): next cycle
+    ft8Decoder.SetCoherentFallbackPrimaryUngated(dec.CoherentFallbackPrimaryUngated);   // T1-ROUND0 (FR-152): next cycle
     ft8Decoder.SetCoherentFallbackResidualUngated(dec.CoherentFallbackResidualUngated);   // COH-GATE-G R-F4: next cycle
     ft8Decoder.SetCqApEnabled(dec.CqApEnabled);   // CQ-AP: next cycle
     ft8Decoder.SetCoherentFallbackResidualCandidates(dec.CoherentFallbackResidualCandidates);   // COH-RES-CAND: next cycle
@@ -982,6 +1095,7 @@ app.Lifetime.ApplicationStopping.Register(() =>
                 await captureManager.DisposeAsync();
             }).GetAwaiter().GetResult();
         framerOutput.Writer.TryComplete();
+        partialOutput.Writer.TryComplete();
 
         // f-005-hash-table-saturation-diagnostic (D2): read the session's final native
         // hash-table reject count once at graceful shutdown and log it, so table
@@ -999,6 +1113,10 @@ app.Lifetime.ApplicationStopping.Register(() =>
         startupLogger.LogError(ex, "Shutdown of the capture pipeline failed.");
     }
 });
+
+// FR-159 (#354): every daemon starts disarmed. Done here, after the store and the logger exist and before app.StartAsync()/RunAsync()
+// starts the hosted QSO services, so no service can scan a decode batch while a stale tx.autoAnswer=true is still stored.
+await StartDisarm.ApplyAsync(app.Services.GetRequiredService<IConfigStore>(), startupLogger);
 
 // Load (or create) frequencies.json before starting the web host (FR-042, task 3.3).
 await frequencyStore.LoadAsync();

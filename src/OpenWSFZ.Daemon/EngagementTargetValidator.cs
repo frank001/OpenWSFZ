@@ -1,4 +1,5 @@
 using OpenWSFZ.Abstractions;
+using OpenWSFZ.Ft8;
 
 namespace OpenWSFZ.Daemon;
 
@@ -22,15 +23,19 @@ public sealed class EngagementTargetValidator : IEngagementTargetValidator
     /// <inheritdoc/>
     public EngagementValidationResult Validate(string callsignToken)
     {
+        // FR-142: a token with no letter is never a callsign. Before the seed-data shortcut: it needs
+        // no region data and is always true.
+        if (!string.IsNullOrWhiteSpace(callsignToken) && !callsignToken.Any(char.IsAsciiLetter))
+            return EngagementValidationResult.Rejected($"'{callsignToken}' has no letter");
+
         // Decision 2: gate is inactive while only the compiled-in seed table is loaded — today's
         // fully permissive engagement behaviour is preserved unchanged.
         if (_regionStore.IsSeedData) return EngagementValidationResult.Allowed;
 
         if (string.IsNullOrWhiteSpace(callsignToken)) return EngagementValidationResult.Allowed;
 
-        // Evaluate the base callsign only — same portable-suffix handling as
-        // callsign-structure-validation (task 2.1's shared helper, no second copy of this split).
-        var baseCall = CallsignTokenHelpers.StripPortableSuffix(callsignToken).ToUpperInvariant();
+        // Evaluate the base callsign only, by the decoder filter's own rule (FR-142).
+        var baseCall = Ft8Decoder.BaseCallsign(callsignToken.ToUpperInvariant(), _grammarStore);
 
         var match = _regionStore.TryMatchPrefix(baseCall);
         if (match is null) return EngagementValidationResult.Allowed; // unlisted prefix ≠ invalid

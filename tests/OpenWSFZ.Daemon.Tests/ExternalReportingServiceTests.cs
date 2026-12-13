@@ -2037,6 +2037,56 @@ public sealed class ExternalReportingServiceTests
         }
     }
 
+    [Theory(DisplayName =
+        "FR-150: A Reply naming a DXpedition or RTTY Roundup row engages nobody: no callsign is extracted, MyCall present or absent")]
+    [InlineData("Q1ABC RR73; Q2XYZ <...> -12")]
+    [InlineData("Q1OFZ RR73; Q2XYZ <...> -12")]
+    [InlineData("Q2XYZ RR73; Q1OFZ <Q3FOX> +04")]
+    [InlineData("TU; Q1ABC Q2XYZ R 579 0123")]
+    [InlineData("TU; Q2XYZ Q1OFZ 579 0123")]
+    [InlineData("Q1ABC Q2XYZ 529 0007")]
+    [InlineData("Q1OFZ Q2XYZ R 599 7999")]
+    [InlineData("Q1ABC Q2XYZ 579 CA")]
+    [InlineData("Q1OFZ Q2XYZ R 599 PEI")]
+    public async Task Reply_ContestForm_EngagesNobody(string row)
+    {
+        var port      = GetFreeUdpPort();
+        var reply     = Substitute.For<IExternalReplyTarget>();
+        var capturing = new CapturingLogger();
+
+        var config = new AppConfig() with
+        {
+            ExternalReporting = new ExternalReportingConfig(
+                enabled: true,
+                targets: [new ExternalReportingTarget("A", "127.0.0.1", port, true)],
+                honourInboundCommands: true)
+        };
+        var store   = new MutableConfigStore(config);
+        var channel = Channel.CreateBounded<DecodeBatch>(2);
+        var sut     = CreateSut(store, channel.Reader, BuildServiceProvider(reply: reply), logger: capturing);
+
+        using var cts    = new CancellationTokenSource();
+        using var sender = new UdpClient();
+        await sut.StartAsync(cts.Token);
+        try
+        {
+            await WaitForInboundBoundAsync(sut);
+
+            var datagram = BuildReplyDatagram(row);
+            await sender.SendAsync(datagram, datagram.Length, GetInboundEndpoint(sut));
+
+            await Poll.UntilAsync(
+                () => capturing.HasEntryContaining(LogLevel.Information, "no callsign could be extracted"),
+                timeout: TimeSpan.FromSeconds(5));
+
+            await reply.DidNotReceive().TryEngageAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        }
+        finally
+        {
+            await sut.StopAsync(CancellationToken.None);
+        }
+    }
+
     // ── sub-feas-speed-redesign two-stage publish, S3 (j) ───────────────────
 
     [Fact(DisplayName = "S3(j): a two-batch cycle sends one Decode datagram per decode and NO cycle-level message twice (no Clear, at most one Status)")]
@@ -2085,5 +2135,48 @@ public sealed class ExternalReportingServiceTests
         {
             await sut.StopAsync(CancellationToken.None);
         }
+    }
+
+    // ── FR-143 (#195): a leaderUrl that is not an absolute address (T9) ─────
+
+    [Theory(DisplayName = "FR-143: T9: a bad leaderUrl or a throwing send degrades to direct send, and stopping does not throw")]
+    [InlineData("192.0.2.10:8080", false)]
+    [InlineData("-nd", false)]
+    [InlineData("http://192.0.2.10:8080", true)]   // a good address whose send throws InvalidOperationException
+    public async Task Follower_BadLeaderOrThrowingSend_DegradesAndStops(string leaderUrl, bool sendThrows)
+    {
+        using var listener = new UdpClient(0, AddressFamily.InterNetwork);
+        var targetPort = ((IPEndPoint)listener.Client.LocalEndPoint!).Port;
+        var handler = new RecordingHttpHandler
+        {
+            ResponseFactory = _ => sendThrows ? throw new InvalidOperationException("boom") : null,
+        };
+        var config = new AppConfig() with
+        {
+            ExternalReporting = new ExternalReportingConfig(
+                enabled: true, role: "follower", leaderUrl: leaderUrl,
+                targets: [new ExternalReportingTarget("A", "127.0.0.1", targetPort, true)],
+                instanceId: "OpenWSFZ-Follower"),
+        };
+        var logger  = new CapturingLogger();
+        var channel = Channel.CreateBounded<DecodeBatch>(2);
+        var sut     = CreateSut(new MutableConfigStore(config), channel.Reader,
+            relayHttpClient: new HttpClient(handler), logger: logger);
+
+        await sut.StartAsync(CancellationToken.None);
+        channel.Writer.TryWrite(new DecodeBatch(DateTimeOffset.UtcNow,
+            [new DecodeResult(Time: "12:00:00", Snr: -5, Dt: 0.1, FreqHz: 1500, Message: "CQ Q1TST JO22",
+                Region: new RegionInfo(Continent: "EU", Entity: "TestLand", Synthetic: false))]));
+
+        var received = await ReceiveAllAsync(listener, 2, TimeSpan.FromSeconds(5));
+        received.Should().NotBeEmpty("the datagrams go direct");
+
+        await FluentActions.Awaiting(() => sut.StopAsync(CancellationToken.None)).Should().NotThrowAsync();
+
+        logger.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("degrading to direct send"))
+              .Should().Be(1);
+        logger.Entries.Count(e => e.Message.Contains("not an absolute http(s) address"))
+              .Should().Be(sendThrows ? 0 : 1, "one Warning per distinct bad value");
+        if (!sendThrows) handler.Requests.Should().BeEmpty("nothing is posted to a bad address");
     }
 }

@@ -491,7 +491,13 @@ internal static class Ft8LibInterop
     /// <c>ft8_coherent_fallback_set_groups</c>) with the new structs <c>FT8CohSetOutcome</c> and <c>FT8CohSetsResult</c>; nothing in the
     /// decode path calls them, no existing export or struct changes.
     /// </remarks>
-    private const int ExpectedShimVersion = 20260087;
+    /// <remarks>
+    /// OSD-RESCUE, shim 20260093: new flag <c>FTZ_FLAG_OSD_RESCUE</c> and tier <c>FTZ_TIER_OSD</c>, a 32-byte block at the end of <c>ftz_stats_t</c>, two test exports.
+    /// </remarks>
+    /// <remarks>
+    /// OSD-WEAK, shim 20260094: new flag <c>FTZ_FLAG_OSD_WEAK</c>, a second 32-byte block at the end of <c>ftz_stats_t</c>, three test exports.
+    /// </remarks>
+    private const int ExpectedShimVersion = 20260094;
 
     /// <summary>
     /// The native shim's actual loaded ABI version, as read once by the startup ABI
@@ -848,6 +854,10 @@ internal static class Ft8LibInterop
             Flags         = (request.CqAp ? FtzParamsWire.FlagCqAp : 0) | (request.BudgetMs.HasValue ? FtzParamsWire.FlagBudget : 0)
                           | (request.Rounds ? FtzParamsWire.FlagRounds : 0)
                           | (request.ResidualUngated ? FtzParamsWire.FlagResidualUngated : 0)
+                          | (request.PrimaryUngated ? FtzParamsWire.FlagPrimaryUngated : 0)
+                          | (request.StartRetry ? FtzParamsWire.FlagStartRetry : 0)
+                          | (request.OsdRescue ? FtzParamsWire.FlagOsdRescue : 0)
+                          | (request.OsdWeak ? FtzParamsWire.FlagOsdWeak : 0)
                           | (request.ResidualCandidates ? FtzParamsWire.FlagResidualCandidates : 0)
                           | (request.NoTierB ? FtzParamsWire.FlagNoTierB : 0)
                           | (request.SkipFits ? FtzParamsWire.FlagSkipFits : 0)
@@ -1014,6 +1024,8 @@ internal static class Ft8LibInterop
             MaxCandidates = request.MaxCandidates,
             Flags         = (request.CqAp ? FtzParamsWire.FlagCqAp : 0) | (request.BudgetMs.HasValue ? FtzParamsWire.FlagBudget : 0)
                           | (request.ResidualUngated ? FtzParamsWire.FlagResidualUngated : 0)
+                          | (request.PrimaryUngated ? FtzParamsWire.FlagPrimaryUngated : 0)
+                          | (request.StartRetry ? FtzParamsWire.FlagStartRetry : 0)
                           | (request.ResidualCandidates ? FtzParamsWire.FlagResidualCandidates : 0)
                           | (request.NoTierB ? FtzParamsWire.FlagNoTierB : 0)
                           | (request.Probe ? FtzParamsWire.FlagProbe : 0)
@@ -1136,6 +1148,33 @@ internal static class Ft8LibInterop
         NativeSubfeasSetTestPark(on ? 1 : 0);
     }
 
+    [DllImport("libft8.dll", EntryPoint = "ft8_subfeas_set_edge_fit", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void NativeSubfeasSetEdgeFit(int on);
+
+    /// <summary>
+    /// #328 (FR-133, test seam): on (the default) a signal only partly inside the window is fitted and subtracted; off, only a segment wholly inside it is. Call with no fit in flight.
+    /// </summary>
+    internal static void SubfeasSetEdgeFit(bool on)
+    {
+        EnsureInitialized();
+        NativeSubfeasSetEdgeFit(on ? 1 : 0);
+    }
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_test_grid_capacity", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzTestGridCapacity(int protocol, int numBins, int timeOsr, int freqOsr, [Out] int[] result);
+
+    /// <summary>
+    /// #328 (test seam): the candidate search's time-offset range [First, End) in symbols for a protocol (0 = FT4, 1 = FT8) and the grid capacity the lean engine sizes for it.
+    /// </summary>
+    internal static (int First, int End, int Capacity) LeanTestGridCapacity(int protocol, int numBins, int timeOsr, int freqOsr)
+    {
+        EnsureInitialized();
+        var result = new int[3];
+        int rc = NativeFtzTestGridCapacity(protocol, numBins, timeOsr, freqOsr, result);
+        if (rc != 0) throw new ArgumentException($"ftz_test_grid_capacity returned {rc}.");
+        return (result[0], result[1], result[2]);
+    }
+
     [DllImport("libft8.dll", EntryPoint = "ftz_fit_needed", CallingConvention = CallingConvention.Cdecl)]
     private static extern int NativeFtzFitNeeded(float resultHz, [In] float[] failedHz, int nFailed);
 
@@ -1195,6 +1234,126 @@ internal static class Ft8LibInterop
 
     [DllImport("libft8.dll", EntryPoint = "ftz_residual_b_accept", CallingConvention = CallingConvention.Cdecl)]
     private static extern int NativeFtzResidualBAccept(int f1bPassed, int publishedFreqHz, int ungatedOn, int rescandOn, out int ungatedOut);
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_b_take_rule", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzBTakeRule(int round, int f1bPassed, int residualUngatedOn, int primaryUngatedOn, out int ungatedOut);
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_gated_out_decoded", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzGatedOutDecoded(int round, int residualUngatedOn, int primaryUngatedOn);
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_start_retry_eligible", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzStartRetryEligible(int flagOn, int round, int score);
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_test_start_retry", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzTestStartRetry([In] float[] llr174, int maxIterations, [In, Out] byte[] payload10);
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_test_osd", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzTestOsd([In] float[] llr174, [In, Out] byte[] plain174);
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_test_osd_rescue", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzTestOsdRescue([In] float[] llr174, int maxIterations, [In, Out] byte[] payload10);
+
+    /// <summary>OSD-RESCUE (FR-170, test export): the order-2 OSD on a 174-LLR vector (positive = bit 1); the codeword (one byte per bit), or <c>null</c>.</summary>
+    internal static byte[]? LeanOsd(float[] llr174)
+    {
+        ArgumentNullException.ThrowIfNull(llr174);
+        if (llr174.Length != 174) throw new ArgumentException("Exactly 174 likelihoods.", nameof(llr174));
+        EnsureInitialized();
+        var plain = new byte[174];
+        return NativeFtzTestOsd(llr174, plain) != 0 ? plain : null;
+    }
+
+    /// <summary>OSD-RESCUE (FR-170, test export): the whole rescue on a 174-LLR vector. <c>Start</c> is the number of blanked data symbols of the variant that succeeded, -1 if none.</summary>
+    internal static (int Start, byte[] Payload) LeanOsdRescue(float[] llr174, int maxIterations = 50)
+    {
+        ArgumentNullException.ThrowIfNull(llr174);
+        if (llr174.Length != 174) throw new ArgumentException("Exactly 174 likelihoods.", nameof(llr174));
+        EnsureInitialized();
+        var payload = new byte[10];
+        return (NativeFtzTestOsdRescue(llr174, maxIterations, payload), payload);
+    }
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_osd_weak_eligible", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzOsdWeakEligible(int flagOn, int round, int decoded, int v3NoCrc, int score);
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_test_osd_weak", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzTestOsdWeak([In] float[] llr174, [In, Out] byte[] payload10);
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_test_payload_from_codeword", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzTestPayloadFromCodeword([In] byte[] codeword174, [In, Out] byte[] payload10);
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_test_v3_llr", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzTestV3Llr([In] float[] pcm, float freqHz, float timeS, [In, Out] float[] llr174, [In, Out] byte[] payload10);
+
+    /// <summary>OSD-WEAK (FR-176, test export): the V3 likelihoods tier B holds at a coarse position, and V3's word, or <c>null</c> when V3 did not decode there.</summary>
+    internal static (float[] Llr, byte[] Payload)? LeanV3Llr(float[] pcm, float freqHz, float timeS)
+    {
+        ArgumentNullException.ThrowIfNull(pcm);
+        if (pcm.Length != 180_000) throw new ArgumentException("A full 15 s window.", nameof(pcm));
+        EnsureInitialized();
+        var llr = new float[174];
+        var payload = new byte[10];
+        return NativeFtzTestV3Llr(pcm, freqHz, timeS, llr, payload) == 1 ? (llr, payload) : null;
+    }
+
+    /// <summary>OSD-WEAK (FR-176, test export): the cycle's own eligibility rule.</summary>
+    internal static bool LeanOsdWeakEligible(bool flagOn, int round, bool decoded, bool v3NoCrc, int score)
+    {
+        EnsureInitialized();
+        return NativeFtzOsdWeakEligible(flagOn ? 1 : 0, round, decoded ? 1 : 0, v3NoCrc ? 1 : 0, score) != 0;
+    }
+
+    /// <summary>OSD-WEAK (FR-176, test export): one order-2 OSD and the CRC-14 and non-zero checks on a 174-LLR vector; the 10-byte payload, or <c>null</c>.</summary>
+    internal static byte[]? LeanOsdWeak(float[] llr174)
+    {
+        ArgumentNullException.ThrowIfNull(llr174);
+        if (llr174.Length != 174) throw new ArgumentException("Exactly 174 likelihoods.", nameof(llr174));
+        EnsureInitialized();
+        var payload = new byte[10];
+        return NativeFtzTestOsdWeak(llr174, payload) != 0 ? payload : null;
+    }
+
+    /// <summary>OSD-WEAK (FR-176, test export): the CRC-14 and non-zero checks on a codeword (one byte per bit); the 10-byte payload, or <c>null</c>.</summary>
+    internal static byte[]? LeanPayloadFromCodeword(byte[] codeword174)
+    {
+        ArgumentNullException.ThrowIfNull(codeword174);
+        if (codeword174.Length != 174) throw new ArgumentException("Exactly 174 bits.", nameof(codeword174));
+        EnsureInitialized();
+        var payload = new byte[10];
+        return NativeFtzTestPayloadFromCodeword(codeword174, payload) != 0 ? payload : null;
+    }
+
+    /// <summary>START-CUT (FR-167, test export): whether a candidate with sync score <paramref name="score"/> in <paramref name="round"/> is retried.</summary>
+    internal static bool LeanStartRetryEligible(bool flagOn, int round, int score)
+    {
+        EnsureInitialized();
+        return NativeFtzStartRetryEligible(flagOn ? 1 : 0, round, score) != 0;
+    }
+
+    /// <summary>START-CUT (FR-167, test export): the retry on a 174-LLR vector (positive = bit 1). <c>N</c> is the number of blanked data symbols that succeeded (0 = none).</summary>
+    internal static (int N, byte[] Payload) LeanStartRetry(float[] llr174, int maxIterations = 50)
+    {
+        ArgumentNullException.ThrowIfNull(llr174);
+        if (llr174.Length != 174) throw new ArgumentException("Exactly 174 likelihoods.", nameof(llr174));
+        EnsureInitialized();
+        var payload = new byte[10];
+        return (NativeFtzTestStartRetry(llr174, maxIterations, payload), payload);
+    }
+
+    /// <summary>T1-ROUND0 (FR-151, test export): the take rule of a CRC-valid, new tier-B row in <paramref name="round"/>, and whether it is published only because of the ungating that applies to that round.</summary>
+    internal static (bool Taken, bool Ungated) LeanBTakeRule(int round, bool f1bPassed, bool residualUngated, bool primaryUngated)
+    {
+        EnsureInitialized();
+        int taken = NativeFtzBTakeRule(round, f1bPassed ? 1 : 0, residualUngated ? 1 : 0, primaryUngated ? 1 : 0, out int ungated);
+        return (taken != 0, ungated != 0);
+    }
+
+    /// <summary>T1-ROUND0 (FR-151, test export): whether a GATED_OUT tier-B row of <paramref name="round"/> counts as decoded in the fail list.</summary>
+    internal static bool LeanGatedOutDecoded(int round, bool residualUngated, bool primaryUngated)
+    {
+        EnsureInitialized();
+        return NativeFtzGatedOutDecoded(round, residualUngated ? 1 : 0, primaryUngated ? 1 : 0) != 0;
+    }
 
     /// <summary>DR-2 step 2c (test export): whether a residual candidate at <paramref name="baseHz"/> lies in [f - 50, f + 100] Hz of any signal subtracted in the round.</summary>
     internal static bool LeanPatchKeep(float baseHz, float[] subtractedHz)

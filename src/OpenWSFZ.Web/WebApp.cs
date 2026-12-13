@@ -323,6 +323,50 @@ public static class WebApp
         var configApiLogger = app.Services.GetRequiredService<ILoggerFactory>()
                                           .CreateLogger("OpenWSFZ.Web.ConfigApi");
 
+        // ── State notices (FR-130) ────────────────────────────────────────────
+        // Every configuration change passes through the store, so one subscription covers them all,
+        // including the saves the daemon makes by itself.
+        var notifierStore  = app.Services.GetRequiredService<IConfigStore>();
+
+        // FR-141: the bind address and the passphrase are read once, at startup. Compared here so
+        // neither ever leaves the daemon.
+        var startupRemoteAccess = notifierStore.Current.RemoteAccess;
+        bool RemoteAccessRestartDue(AppConfig config)
+            => config.RemoteAccess.Enabled != startupRemoteAccess.Enabled
+               || !string.Equals(config.RemoteAccess.Passphrase ?? "", startupRemoteAccess.Passphrase ?? "",
+                                 StringComparison.Ordinal);
+        var stateNotifier  = new StateNotifier(
+            scope,
+            notifierStore.Current,
+            () => WebSocketHub.BuildStatusMessage(
+                notifierStore, captureHealthMonitor, catState, shimVersion,
+                hashTableRejectCountProvider?.Invoke() ?? 0,
+                cycleArchiveDroppedCyclesProvider?.Invoke() ?? 0,
+                captureLossProvider?.Invoke() ?? default,
+                dataFlowMonitor?.LastChunkAgeMs,
+                captureRecoveryState,
+                notifierStore.Current.AudioDeviceId is not null && notifierStore.Current.DecodingEnabled,
+                app.Services.GetService<PttRuntimeInfo>()?.Method,
+                RemoteAccessRestartDue(notifierStore.Current)),
+            app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("OpenWSFZ.Web.StateNotifier"));
+        notifierStore.OnSaved += stateNotifier.ConfigSaved;
+        app.Lifetime.ApplicationStopping.Register(() => notifierStore.OnSaved -= stateNotifier.ConfigSaved);
+
+        // Every TX action tells the pages, whatever its outcome: the controller may not publish for a
+        // whole slot, the configuration may not change, and a refused engage can already have aborted a QSO.
+        app.Use(async (ctx, next) =>
+        {
+            try
+            {
+                await next(ctx);
+            }
+            finally
+            {
+                if (HttpMethods.IsPost(ctx.Request.Method) && ctx.Request.Path.StartsWithSegments("/api/v1/tx"))
+                    stateNotifier.Changed();
+            }
+        });
+
         // ── REST Endpoints ────────────────────────────────────────────────────
 
         // capture-device-reresolution #187 (FR-072): shared by all three DaemonStatus construction
@@ -342,9 +386,18 @@ public static class WebApp
                 captureRecoveryState?.LastCaptureError);
         }
 
+        // Rig fields (issue #252, FR-113): captured from the container, null in fixtures that
+        // register neither service.
+        var rigStateForStatus  = app.Services.GetService<IRigState>();
+        var rigLaunchForStatus = app.Services.GetService<IRigctldLaunchState>();
+
+        // FR-137: the PTT method registered at startup; absent in fixtures without a TX subsystem.
+        var pttRuntime = app.Services.GetService<PttRuntimeInfo>();
+
         app.MapGet("/api/v1/status", (IConfigStore store) =>
         {
             var effectiveFreq = ResolveEffectiveFrequency(catState, store.Current);
+            var rigFields = RigStatusFields.From(rigStateForStatus, rigLaunchForStatus);
             // capture-stall-detection-unattended #188 (FR-067/068/069): captureHealthSnapshot is
             // the single source for audioActive/dataFlowing/watchdogRestartCount on every
             // surface. lastChunkAgeMs is computed fresh here, at request time, from
@@ -374,7 +427,20 @@ public static class WebApp
                 CaptureState:        recovery.CaptureState,
                 CaptureRestartCount: recovery.CaptureRestartCount,
                 ConsecutiveCaptureFailures: recovery.ConsecutiveCaptureFailures,
-                LastCaptureError:    recovery.LastCaptureError));
+                LastCaptureError:    recovery.LastCaptureError)
+            {
+                RigRfPowerWatts     = rigFields.RfPowerWatts,
+                RigRfPowerFraction  = rigFields.RfPowerFraction,
+                RigMode             = rigFields.Mode,
+                RigStateAgeMs       = rigFields.StateAgeMs,
+                RigctldLaunchState  = rigFields.LaunchState,
+                RigctldRestartCount = rigFields.RestartCount,
+                TransmitAllowed     = store.Current.Tx?.TransmitAllowed ?? true,
+                CatReason           = catState?.Reason,
+                CatPttNote          = catState?.PttNote,
+                PttMethodRunning    = pttRuntime?.Method,
+                RemoteAccessRestartDue = RemoteAccessRestartDue(store.Current),
+            });
         });
 
         app.MapGet("/api/v1/audio/devices", async (
@@ -619,6 +685,18 @@ public static class WebApp
                         "externalReporting.role is \"follower\" but leaderUrl is missing or empty — " +
                         "a follower requires a leaderUrl to relay to.");
                 }
+
+                // FR-143 (#195): an address without a scheme used to be saved and then stopped the relay.
+                // Only when the body sends role or leaderUrl, so a bad value already in the file (treated
+                // as not configured by the service) never blocks an unrelated save.
+                if (bodyObject["externalReporting"] is JsonObject extBody
+                    && (extBody.ContainsKey("leaderUrl") || extBody.ContainsKey("role"))
+                    && string.Equals(extRep.Role, "follower", StringComparison.Ordinal)
+                    && !LeaderUrl.IsAbsoluteHttp(extRep.LeaderUrl))
+                {
+                    return Results.BadRequest(
+                        "leaderUrl must be an absolute http(s) address, for example http://192.0.2.10:8080");
+                }
             }
 
             // ── Cycle audio archive config validation (design D5) ──────────────────
@@ -769,7 +847,14 @@ public static class WebApp
                 CaptureState:        startRecovery.CaptureState,
                 CaptureRestartCount: startRecovery.CaptureRestartCount,
                 ConsecutiveCaptureFailures: startRecovery.ConsecutiveCaptureFailures,
-                LastCaptureError:    startRecovery.LastCaptureError));
+                LastCaptureError:    startRecovery.LastCaptureError)
+            {
+                TransmitAllowed = store.Current.Tx?.TransmitAllowed ?? true,
+                CatReason       = catState?.Reason,
+                CatPttNote      = catState?.PttNote,
+                PttMethodRunning = pttRuntime?.Method,
+                RemoteAccessRestartDue = RemoteAccessRestartDue(store.Current),
+            });
         });
 
         app.MapPost("/api/v1/decode/stop", async (
@@ -802,7 +887,14 @@ public static class WebApp
                 CaptureState:        stopRecovery.CaptureState,
                 CaptureRestartCount: stopRecovery.CaptureRestartCount,
                 ConsecutiveCaptureFailures: stopRecovery.ConsecutiveCaptureFailures,
-                LastCaptureError:    stopRecovery.LastCaptureError));
+                LastCaptureError:    stopRecovery.LastCaptureError)
+            {
+                TransmitAllowed = store.Current.Tx?.TransmitAllowed ?? true,
+                CatReason       = catState?.Reason,
+                CatPttNote      = catState?.PttNote,
+                PttMethodRunning = pttRuntime?.Method,
+                RemoteAccessRestartDue = RemoteAccessRestartDue(store.Current),
+            });
         });
 
         // ── Decode filter endpoints (decode-panel-filtering) ──────────────────
@@ -865,6 +957,7 @@ public static class WebApp
                 return Results.BadRequest("Missing or empty request body.");
 
             await freqStore.SaveAsync(entries, ct);
+            stateNotifier.Changed();
             return TypedResults.Ok(freqStore.Entries.ToList());
         });
 
@@ -893,6 +986,7 @@ public static class WebApp
                 return Results.BadRequest("Missing or empty request body.");
 
             await pmStore.SaveAsync(entries, ct);
+            stateNotifier.Changed();
             return TypedResults.Ok(pmStore.Entries.ToList());
         });
 
@@ -956,6 +1050,7 @@ public static class WebApp
             try
             {
                 await regionStore.SaveAsync(converted, ct);
+                stateNotifier.Changed();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -1060,6 +1155,11 @@ public static class WebApp
         // Capture IQsoController (may be null in tests or when the TX subsystem is not wired).
         var qsoController = app.Services.GetService<IQsoController>();
 
+        // "TX armed" as the status reports it: the saved auto-answer setting, or a session that is armed without saving it
+        // (a Hound engagement, FR-158).
+        bool TxArmed(IConfigStore store)
+            => (store.Current.Tx?.AutoAnswer ?? false) || qsoController?.SessionArmed == true;
+
         // Capture IPttController (cat-tx-ptt, task 17.3) — the currently-running singleton
         // resolved by Program.cs's Ptt.Method switch at DI-registration time. May be null in
         // test fixtures that don't wire the TX subsystem; POST /api/v1/ptt/test treats that
@@ -1067,6 +1167,18 @@ public static class WebApp
         // after a daemon restart (remote-daemon-restart: no longer requires physical/console
         // access — see POST /api/v1/system/restart below).
         var pttController = app.Services.GetService<IPttController>();
+
+        // Colour palettes (FR-144): mapped only where the host gave them a folder (the daemon does;
+        // most test fixtures do not).
+        if (app.Services.GetService<PaletteStore>() is { } palettes)
+            PaletteEndpoints.Map(app, palettes, () => _ = WebSocketHub.BroadcastPaletteChanged(scope));
+
+        // Rig set endpoints (issue #252, FR-114).
+        RigEndpoints.Map(app, app.Services.GetService<IRigController>(), app.Services.GetService<IRigControlsView>());
+        var recentQsos     = app.Services.GetService<RecentQsoRegister>();   // issues #313/#314
+        var rigStateForLog = app.Services.GetService<IRigState>();
+        var rigLogLogger   = app.Services.GetRequiredService<ILoggerFactory>()
+                                         .CreateLogger("OpenWSFZ.Web.RigApi");
 
         // Capture IDaemonRelauncher (remote-daemon-restart) — the narrow seam
         // POST /api/v1/system/restart spawns a replacement process through. Null in test
@@ -1077,6 +1189,9 @@ public static class WebApp
         // Capture IQsoRoleSwitcher for runtime role switching (Call CQ, task 11.5).
         // Null in tests that register a plain IQsoController stub rather than the full router.
         var qsoRoleSwitcher = app.Services.GetService<IQsoRoleSwitcher>();
+
+        // Hound mode (FR-154, FR-155). Null where the router is not wired: Hound mode then does not exist.
+        var houndMode = app.Services.GetService<IHoundModeController>();
 
         // Capture AudioOffsetEventBus (may be null in tests that don't register it).
         var audioOffsetEventBus = app.Services.GetService<AudioOffsetEventBus>();
@@ -1246,13 +1361,21 @@ public static class WebApp
 
         app.MapPost("/api/v1/ptt/test", async (IConfigStore store, CancellationToken ct) =>
         {
+            // FR-134: before everything else, so the operator gets the same answer whatever the method.
+            if (!(store.Current.Tx?.TransmitAllowed ?? true))
+                return Results.Json(
+                    PttTestResponse.Refused("transmit-off"),
+                    AppJsonContext.Default.PttTestResponse,
+                    statusCode: StatusCodes.Status409Conflict);
+
             if (qsoController?.Keying == true)
                 return Results.Problem(
                     statusCode: StatusCodes.Status409Conflict,
                     detail: "a QSO is currently transmitting");
 
-            var method = store.Current.Ptt?.Method ?? "AudioVox";
-            if (string.Equals(method, "AudioVox", StringComparison.OrdinalIgnoreCase))
+            // FR-137: the RUNNING method decides, not the saved one (a change needs a restart).
+            var method = pttRuntime?.Method ?? store.Current.Ptt?.Method ?? "AudioVox";
+            if (PttRuntimeInfo.NeverKeys(method))
                 return Results.Problem(
                     statusCode: StatusCodes.Status409Conflict,
                     detail: "PTT method is AudioVox — OpenWSFZ never asserts PTT itself in this " +
@@ -1269,6 +1392,14 @@ public static class WebApp
                 await pttController.KeyDownAsync(ct).ConfigureAwait(false);
                 await pttController.KeyUpAsync(ct).ConfigureAwait(false);
                 return TypedResults.Ok(new PttTestResponse("pass"));
+            }
+            catch (PttRefusedException refused)
+            {
+                // FR-116, FR-135, FR-139: refused; nothing was transmitted.
+                return Results.Json(
+                    PttTestResponse.Refused(refused.Reason),
+                    AppJsonContext.Default.PttTestResponse,
+                    statusCode: StatusCodes.Status409Conflict);
             }
             catch (Exception ex)
             {
@@ -1370,12 +1501,15 @@ public static class WebApp
         {
             var state                = qsoController?.State   ?? QsoState.Idle;
             var partner              = qsoController?.Partner;
-            var autoAnswerEnabled    = store.Current.Tx?.AutoAnswer ?? false;
+            var autoAnswerEnabled    = TxArmed(store);
             var role                 = qsoController?.Role.ToString().ToLowerInvariant() ?? "answerer";
             var callerPartnerSelect  = store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First";
             var keying               = qsoController?.Keying ?? false;
             var lastTxMessage        = qsoController?.LastTxMessage;
-            return TypedResults.Ok(new TxStatusResponse(state.ToString(), partner, autoAnswerEnabled, role, callerPartnerSelect, keying, lastTxMessage));
+            var resendArmedFor       = qsoController?.ResendArmedUtc?.UtcDateTime.ToString("O");
+            return TypedResults.Ok(new TxStatusResponse(
+                state.ToString(), partner, autoAnswerEnabled, role, callerPartnerSelect, keying, lastTxMessage, resendArmedFor,
+                HoundClickStarted: houndMode?.IsClickStarted ?? false));
         });
 
         app.MapPost("/api/v1/tx/enable", async (IConfigStore store, CancellationToken ct) =>
@@ -1401,7 +1535,26 @@ public static class WebApp
             var callerPartnerSelect = store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First";
             var keying              = qsoController?.Keying ?? false;
             var lastTxMessage       = qsoController?.LastTxMessage;
-            return TypedResults.Ok(new TxStatusResponse(state.ToString(), partner, AutoAnswerEnabled: false, Role: role, CallerPartnerSelect: callerPartnerSelect, Keying: keying, LastTxMessage: lastTxMessage));
+            return TypedResults.Ok(new TxStatusResponse(state.ToString(), partner, AutoAnswerEnabled: TxArmed(store), Role: role, CallerPartnerSelect: callerPartnerSelect, Keying: keying, LastTxMessage: lastTxMessage));
+        });
+
+        // ── POST /api/v1/tx/resend-last (#314, FR-125) ────────────────────────────
+        //
+        // Arms the last transmitted message for the START of the next own slot (never late). The
+        // refusals are 409: tx-disabled, transmitting, nothing-to-resend.
+        app.MapPost("/api/v1/tx/resend-last", async (CancellationToken ct) =>
+        {
+            var result = qsoController is null
+                ? new QsoResendResult(false, "nothing-to-resend")
+                : await qsoController.ResendLastAsync(ct);
+            return result.Accepted
+                ? Results.Json(
+                    new ResendLastResponse(result.Message, result.ArmedForUtc?.UtcDateTime.ToString("O"), null),
+                    AppJsonContext.Default.ResendLastResponse)
+                : Results.Json(
+                    new ResendLastResponse(null, null, result.Reason),
+                    AppJsonContext.Default.ResendLastResponse,
+                    statusCode: StatusCodes.Status409Conflict);
         });
 
         app.MapPost("/api/v1/tx/abort", async (IConfigStore store, CancellationToken ct) =>
@@ -1440,7 +1593,7 @@ public static class WebApp
 
             var state               = qsoController.State;
             var partner             = qsoController.Partner;
-            var autoAnswerEnabled   = store.Current.Tx?.AutoAnswer ?? false;
+            var autoAnswerEnabled   = TxArmed(store);
             var role                = qsoController.Role.ToString().ToLowerInvariant();
             var callerPartnerSelect = store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First";
             var keying              = qsoController.Keying;
@@ -1459,8 +1612,8 @@ public static class WebApp
             if (qsoController is null)
                 return Results.Problem("TX controller not available.", statusCode: 503);
 
-            if (qsoController.State != QsoState.Idle)
-                return Results.Conflict();
+            if (qsoController.State != QsoState.Idle || houndMode?.IsHoundMode == true)
+                return Results.Conflict();   // FR-154: in Hound mode a Fox is picked through engage-decode
 
             AnswerCqRequest? req;
             try
@@ -1591,6 +1744,40 @@ public static class WebApp
                     out var cycleStart))
             {
                 return Results.BadRequest("cycleStartUtc is not a valid ISO 8601 date-time.");
+            }
+
+            // ── Hound mode (FR-155): the picked row names the Fox ──────────────────
+            // FR-161: also a Fox row picked while Hound mode is off (houndPick): the daemon checks the pick, then switches on.
+            if (houndMode is not null && (houndMode.IsHoundMode || req.HoundPick))
+            {
+                var pick = await houndMode.PickAsync(req.Message, cycleStart, req.Confirm, req.HoundPick, ct).ConfigureAwait(false);
+                if (pick.FallThrough)
+                {
+                    // FR-164 rule M2: an ordinary row during a click-started call ended Hound mode; it goes on as with Hound mode off.
+                }
+                else
+                {
+                    if (pick.RequiresConfirmation)
+                        return Results.Json(
+                            new EngagementRejectedResponse(pick.Reason ?? "Rejected."),
+                            AppJsonContext.Default.EngagementRejectedResponse,
+                            statusCode: StatusCodes.Status409Conflict);
+                    if (!pick.Accepted)
+                        return Results.Json(
+                            new HoundRefusedResponse(pick.Reason ?? "refused"),
+                            AppJsonContext.Default.HoundRefusedResponse,
+                            statusCode: StatusCodes.Status409Conflict);
+
+                    return TypedResults.Ok(new TxStatusResponse(
+                        qsoController.State.ToString(),
+                        qsoController.Partner,
+                        AutoAnswerEnabled:   TxArmed(store),
+                        Role:                qsoController.Role.ToString().ToLowerInvariant(),
+                        CallerPartnerSelect: store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First",
+                        Keying:              qsoController.Keying,
+                        LastTxMessage:       qsoController.LastTxMessage,
+                        HoundClickStarted:   houndMode.IsClickStarted));
+                }
             }
 
             // ── Abort-if-not-Idle helper ───────────────────────────────────────────
@@ -1785,7 +1972,7 @@ public static class WebApp
             var partner_out         = qsoController.Partner;
             var role                = qsoController.Role.ToString().ToLowerInvariant();
             var callerPartnerSelect = store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First";
-            var autoAnswer          = store.Current.Tx?.AutoAnswer ?? false;
+            var autoAnswer          = TxArmed(store);
             var keying               = qsoController.Keying;
             var lastTxMessage        = qsoController.LastTxMessage;
 
@@ -1807,8 +1994,8 @@ public static class WebApp
             if (qsoController is null)
                 return Results.Problem("TX controller not available.", statusCode: 503);
 
-            // 409 if any QSO is already in progress.
-            if (qsoController.State != QsoState.Idle)
+            // 409 if any QSO is already in progress, or in Hound mode (FR-154).
+            if (qsoController.State != QsoState.Idle || houndMode?.IsHoundMode == true)
                 return Results.Conflict();
 
             if (qsoRoleSwitcher is not null)
@@ -1833,6 +2020,43 @@ public static class WebApp
             return TypedResults.Ok(new TxStatusResponse(
                 newState.ToString(), newPartner, AutoAnswerEnabled: true, Role: "caller",
                 CallerPartnerSelect: callerPartnerSelect, Keying: keying, LastTxMessage: lastTxMessage));
+        });
+
+        // ── POST /api/v1/tx/hound-mode (FR-154) ───────────────────────────────
+
+        app.MapPost("/api/v1/tx/hound-mode", async (
+            HttpRequest       request,
+            IConfigStore      store,
+            CancellationToken ct) =>
+        {
+            if (houndMode is null || qsoController is null)
+                return Results.Problem("Hound mode is not available.", statusCode: 503);
+
+            HoundModeRequest? body;
+            try
+            {
+                body = await request.ReadFromJsonAsync(AppJsonContext.Default.HoundModeRequest, ct);
+            }
+            catch (JsonException)
+            {
+                return Results.BadRequest("Malformed JSON.");
+            }
+
+            if (body?.Enabled is not { } enabled)
+                return Results.BadRequest("enabled must be true or false.");
+
+            if (!await houndMode.SetHoundModeAsync(enabled, ct).ConfigureAwait(false))
+                return Results.Problem("The running transmission did not stop in time; please retry.", statusCode: 503);
+
+            return TypedResults.Ok(new TxStatusResponse(
+                qsoController.State.ToString(),
+                qsoController.Partner,
+                AutoAnswerEnabled:   TxArmed(store),
+                Role:                qsoController.Role.ToString().ToLowerInvariant(),
+                CallerPartnerSelect: store.Current.Tx?.CallerPartnerSelect.ToString() ?? "First",
+                Keying:              qsoController.Keying,
+                LastTxMessage:       qsoController.LastTxMessage,
+                HoundClickStarted:   houndMode.IsClickStarted));
         });
 
         // ── POST /api/v1/tx/caller-partner-select (FR-PILEUP-001) ────────────
@@ -1871,7 +2095,7 @@ public static class WebApp
             var lastTxMessage = qsoController?.LastTxMessage;
             return TypedResults.Ok(new TxStatusResponse(
                 state.ToString(), partner,
-                AutoAnswerEnabled: store.Current.Tx?.AutoAnswer ?? false,
+                AutoAnswerEnabled: TxArmed(store),
                 Role: role,
                 CallerPartnerSelect: body.Mode,
                 Keying: keying,
@@ -1910,6 +2134,17 @@ public static class WebApp
                     System.Globalization.DateTimeStyles.RoundtripKind, out var endUtc))
                 return Results.BadRequest("endUtc is not a valid ISO 8601 date-time.");
 
+            // Decision D2 (issue #252, FR-118): an empty power field takes the rig's read-back
+            // (whole watts, state at most 5 s old); a typed value always wins.
+            var rigNow = rigStateForLog?.CanReport == true ? rigStateForLog.Reading : null;
+            var (txPowerText, txPowerFromRig) = TxPowerFallback.Resolve(req.TxPower, rigNow, DateTimeOffset.UtcNow);
+            if (txPowerFromRig)
+                rigLogLogger.LogInformation(
+                    "ADIF TX_PWR taken from the rig read-back at {Utc}: {Watts} W.",
+                    DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",
+                        System.Globalization.CultureInfo.InvariantCulture),
+                    txPowerText);
+
             // Build QsoRecord from the request body.
             var record = new QsoRecord
             {
@@ -1923,15 +2158,32 @@ public static class WebApp
                 OperatorGrid     = store.Current.Tx?.Grid ?? string.Empty,
                 DialFrequencyMHz = req.FreqMHz,
                 PartnerName      = req.Name,
-                TxPower          = req.TxPower,
+                TxPower          = txPowerText,
                 Comment          = req.Comment,
                 PropMode         = req.PropMode,
                 ExchSent         = req.ExchSent,
                 ExchRcvd         = req.ExchRcvd,
             };
 
+            // Issue #313 (FR-124): a record of this QSO was already saved within 10 minutes: refuse
+            // unless the operator confirmed (the dialog's "Save anyway"); nothing is written on the refusal.
+            var recordBand = recentQsos?.BandOf(record.DialFrequencyMHz) ?? "unknown";
+            if (recentQsos?.RecentlyLoggedAt(record.PartnerCallsign, recordBand) is { } alreadyLoggedAt)
+            {
+                if (!req.ConfirmDuplicate)
+                    return Results.Json(
+                        new LogQsoDuplicateResponse("duplicate", alreadyLoggedAt.UtcDateTime.ToString("O")),
+                        AppJsonContext.Default.LogQsoDuplicateResponse,
+                        statusCode: StatusCodes.Status409Conflict);
+                rigLogLogger.LogInformation(
+                    "Log QSO: a duplicate record of {Partner} was confirmed by the operator (first saved at {LoggedAt:HH:mm:ss}Z).",
+                    record.PartnerCallsign, alreadyLoggedAt.UtcDateTime);
+            }
+
             // Write ADIF log entry.
             await adifLogSvc.AppendQsoAsync(record);
+            recentQsos?.RecordLogged(record.PartnerCallsign, recordBand);
+            await WebSocketHub.BroadcastQsoLogged(scope, req.Callsign, req.StartUtc);
 
             // Update retained fields in config for any field whose retain flag is set.
             var currentTxForRetain = store.Current.Tx ?? new TxConfig();
@@ -2066,6 +2318,8 @@ internal sealed class InMemoryConfigStore : IConfigStore
     public AppConfig Current => _current;
 
     public event Action<AppConfig>? OnSaved;
+
+    public void ForceCurrentInMemory(AppConfig config) => _current = config;
 
     public Task SaveAsync(AppConfig config, CancellationToken ct = default)
     {

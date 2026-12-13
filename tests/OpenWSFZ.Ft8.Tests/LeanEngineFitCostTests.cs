@@ -41,7 +41,11 @@ public sealed class LeanEngineFitCostTests(ITestOutputHelper output) : IDisposab
         return Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2.0 * Math.PI * u2);
     }
 
-    /// <summary>One 8-FSK message with a linear carrier drift at a known place, in seeded Gaussian noise.</summary>
+    /// <summary>
+    /// One 8-FSK message with a linear carrier drift at a known place, in seeded Gaussian noise. #328: the returned Dt is NOT the decoder's convention (which is
+    /// start / 12000 + 0.16 s): it puts the signal about 3 100 samples from the fit's nominal start, outside its +-1 200 search range, so cases built on it test that the two
+    /// fits agree WITHOUT a correlation peak. They are kept as FIT-COST measured them; the cases with the signal inside the search range are <see cref="InRangeCases"/>.
+    /// </summary>
     private static (float[] Pcm, byte[] Tones, float Dt, float FreqHz) Signal(int seed, double freqHz, int startSample, double amp, double sigma, double driftHz, string message)
     {
         var tones = new byte[79];
@@ -53,7 +57,7 @@ public sealed class LeanEngineFitCostTests(ITestOutputHelper output) : IDisposab
             {
                 long idx = startSample + (long)sym * 1920 + i;
                 double f = freqHz + 6.25 * tones[sym] + driftHz * ((sym * 1920.0 + i) / 151_680.0 - 0.5);
-                if (idx < pcm.Length) pcm[idx] += (float)(amp * Math.Sin(phase));
+                if (idx >= 0 && idx < pcm.Length) pcm[idx] += (float)(amp * Math.Sin(phase));
                 phase += 2.0 * Math.PI * f / 12000.0;
             }
         var rng = new Random(seed);
@@ -65,7 +69,7 @@ public sealed class LeanEngineFitCostTests(ITestOutputHelper output) : IDisposab
     /// <summary>One grid step of each of the fit's own searches (subfeas_fit.h): the bars of check C1 (spec-fit-cost.md section 5).</summary>
     private const double DtBarS = 0.001, DfBarHz = 12000.0 / 262144.0, FdotBarHzPerS = 0.005, ResidualBarDb = 0.1, GridSlack = 1e-9;
 
-    private static (float[] Pcm, byte[] Tones, float Dt, float FreqHz, string Label)[] FitCases()
+    internal static (float[] Pcm, byte[] Tones, float Dt, float FreqHz, string Label)[] FitCases()
     {
         var cases = new List<(float[] Pcm, byte[] Tones, float Dt, float FreqHz, string Label)>();
         for (int n = 0; n < 36; n++)
@@ -95,18 +99,60 @@ public sealed class LeanEngineFitCostTests(ITestOutputHelper output) : IDisposab
         return [.. cases];
     }
 
-    /// <summary>Sum of (pcm - shat)^2 over [from, from + 151 680).</summary>
+    private const int InRangeCasesPerGroup = 6;
+
+    /// <summary>
+    /// #328 (R4): signals INSIDE the fit's search range (Dt = start / 12000 + 0.16 s, a few ms off), in four groups of <see cref="InRangeCasesPerGroup"/>: every search position
+    /// wholly inside the window; starting before it; ending after it (in both, no position wholly inside); and straddling (some positions wholly inside, some not).
+    /// </summary>
+    private static IEnumerable<(string Group, float[] Pcm, byte[] Tones, float Dt, float FreqHz, string Label)> InRangeCases()
+    {
+        var groups = new (string Group, int[] Starts)[]
+        {
+            ("inside",     [2_000, 6_000, 12_000, 18_000, 24_000, 26_500]),
+            ("early",      [-2_400, -6_000, -10_000, -14_000, -19_000, -22_800]),
+            ("late",       [29_900, 31_200, 33_000, 35_000, 38_000, 40_000]),
+            ("straddling", [-900, -300, 600, 27_600, 28_300, 29_000]),
+        };
+        int n = 0;
+        foreach (var (group, starts) in groups)
+            foreach (int start in starts)
+            {
+                double amp = 0.02 + 0.015 * (n % 7), sigma = 0.01 + 0.012 * (n % 5), drift = ((n % 9) - 4) * 0.08;
+                var s = Signal(300 + n, 300.0 + (n * 97) % 2500, start, amp, sigma, drift, n % 2 == 0 ? StrongMessage : WeakMessage);
+                float dt = (float)(start / 12000.0 + 0.16 + ((n % 7) - 3) * 0.004);
+                yield return (group, s.Pcm, s.Tones, dt, s.FreqHz, $"{group} seed {300 + n}: start {start}, amp {amp:F3}, sigma {sigma:F3}, drift {drift:F2}");
+                n++;
+            }
+    }
+
+    /// <summary>How many of a fit's 201 time positions hold the whole signal inside the window (the rule of shim 20260087), from its decoded Dt.</summary>
+    private static int PositionsWhollyInside(float dt)
+    {
+        double nominal = (double)dt - 0.16;
+        int baseStart = (int)(nominal * 12000.0 + (nominal >= 0 ? 0.5 : -0.5)), n = 0;
+        for (int k = -100; k <= 100; k++)
+        {
+            int start = baseStart + k * 12;
+            if (start >= 0 && start + 151_680 <= 180_000) n++;
+        }
+        return n;
+    }
+
+    /// <summary>Sum of (pcm - shat)^2 over [from, from + 151 680), the part of it inside the window (#328: a fitted start may lie outside).</summary>
     private static double ResidualEnergy(float[] pcm, float[] shat, int from)
     {
         double e = 0.0;
-        for (int i = from; i < from + 151_680 && i < pcm.Length; i++) { double d = (double)pcm[i] - shat[i]; e += d * d; }
+        for (int i = Math.Max(0, from); i < from + 151_680 && i < pcm.Length; i++) { double d = (double)pcm[i] - shat[i]; e += d * d; }
         return e;
     }
 
-    [Fact(DisplayName = "FR-108: FIT-COST C1: the FIT-COST fit and the reference fit (the D2 fit) agree on 38 signals: same return code; where both fit |dt| <= 1 ms, |df| <= 1 bin, |fdot| <= 1 step, and the residual energy over the span within 0.1 dB. C2 (the |k3 - k1| distribution) is reported")]
+    [Fact(DisplayName = "FR-108: FIT-COST C1: the FIT-COST fit and the reference fit (the D2 fit) agree: same return code on every case (38 signals, and #328's 24 with the signal inside the search range, inside, early, late and straddling); where compared |dt| <= 1 ms, |df| <= 1 bin, |fdot| <= 1 step, and the residual energy over the span within 0.1 dB. C2 (the |k3 - k1| distribution) is reported")]
     public void FitCost_Fit_AgreesWithTheReferenceFit_WithinTheGridSteps()
     {
-        var cases = FitCases();
+        // "peakless" is FIT-COST's population (see Signal): the bars apply to those the build before #328 could fit at all (at least one position wholly inside the window)
+        var cases = FitCases().Select(c => (Group: "peakless", c.Pcm, c.Tones, c.Dt, c.FreqHz, c.Label)).Concat(InRangeCases()).ToArray();
+        var comparedByGroup = new Dictionary<string, int>();
         Ft8LibInterop.SubfeasPoolConfigure(1);
         int fitted = 0;
         double maxDt = 0, maxDf = 0, maxFdot = 0, maxDb = 0;
@@ -128,6 +174,12 @@ public sealed class LeanEngineFitCostTests(ITestOutputHelper output) : IDisposab
 
             if (fresh.ReturnCode != reference.ReturnCode) { failures.Add($"{c.Label}: return code {fresh.ReturnCode}, reference {reference.ReturnCode}"); continue; }
             if (reference.ReturnCode != 0) continue;
+            int inside = PositionsWhollyInside(c.Dt);
+            if (c.Group == "peakless" && inside == 0) continue;   // never compared before #328: no position was valid; with no peak in range the two searches need not agree
+            if (c.Group == "inside") inside.Should().Be(201, c.Label);
+            if (c.Group is "early" or "late") inside.Should().Be(0, c.Label);
+            if (c.Group == "straddling") inside.Should().BeInRange(1, 200, c.Label);
+            comparedByGroup[c.Group] = comparedByGroup.GetValueOrDefault(c.Group) + 1;
             fitted++;
             double dDt = Math.Abs(fresh.Params[0] - reference.Params[0]);
             double dDf = Math.Abs(fresh.Params[1] - reference.Params[1]);
@@ -141,8 +193,11 @@ public sealed class LeanEngineFitCostTests(ITestOutputHelper output) : IDisposab
             if (dFd > FdotBarHzPerS + GridSlack) failures.Add($"{c.Label}: |fdot| {dFd:F4} Hz/s > 1 step");
             if (Math.Abs(db) > ResidualBarDb) failures.Add($"{c.Label}: residual energy {db:+0.000;-0.000} dB against the reference (bar 0.1 dB)");
         }
-        fitted.Should().BeGreaterThanOrEqualTo(20, "most cases must actually fit, or the comparison is vacuous");
-        output.WriteLine($"C1: {fitted} of {cases.Length} fitted; max |dt| {maxDt * 1000:F3} ms, max |df| {maxDf:F4} Hz, max |fdot| {maxFdot:F4} Hz/s, worst residual {maxDb:F4} dB");
+        comparedByGroup.GetValueOrDefault("peakless").Should().Be(35, "FIT-COST's population, as before #328");
+        foreach (string group in new[] { "inside", "early", "late", "straddling" })
+            comparedByGroup.GetValueOrDefault(group).Should().Be(InRangeCasesPerGroup, "every {0} case is compared", group);
+        output.WriteLine($"C1: compared by group: {string.Join(", ", comparedByGroup.Select(g => $"{g.Key} {g.Value}"))}");
+        output.WriteLine($"C1: {fitted} of {cases.Length} compared; max |dt| {maxDt * 1000:F3} ms, max |df| {maxDf:F4} Hz, max |fdot| {maxFdot:F4} Hz/s, worst residual {maxDb:F4} dB");
         output.WriteLine($"C2: |k3 - k1| on the reference path, counts by value: {string.Join(", ", k3MinusK1.Select(Math.Abs).GroupBy(v => v).OrderBy(g => g.Key).Select(g => $"{g.Key}: {g.Count()}"))}; cases >= 8: {k3MinusK1.Count(v => Math.Abs(v) >= 8)}");
         output.WriteLine($"timing (wall, reported not asserted): reference {cpuRef.ElapsedMilliseconds / (double)cases.Length:F0} ms, FIT-COST {cpuNew.ElapsedMilliseconds / (double)cases.Length:F0} ms per fit");
         failures.Should().BeEmpty("C1: every signal agrees within the bars (not loosened silently; a failure is reported to QA)");

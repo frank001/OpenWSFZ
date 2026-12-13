@@ -12,9 +12,7 @@ channel, and the Settings-page "External Programs" tab. The feature is fully ine
 (`enabled: false`, `targets: []`) until an operator opts in; see the `configuration` capability for
 the `externalReporting` config schema and `qso-answerer` for the external-reply engagement entry
 point this service calls into.
-
 ## Requirements
-
 ### Requirement: ExternalReportingService is inert by default
 
 A new `ExternalReportingService : IHostedService` SHALL be registered unconditionally in the DI
@@ -518,3 +516,18 @@ follower decoded.
   leader's own
 - **THEN** no engagement SHALL occur on the leader, and an Information log entry SHALL record that the
   named callsign was not found in this instance's own current decode batch
+
+### Requirement: A follower's `leaderUrl` is an absolute address and never faults the relay
+
+`POST /api/v1/config` SHALL answer 400 for a follower whose `leaderUrl` is not an absolute `http` or `https` URI. A non-absolute value found at load or before a relay SHALL be treated as not configured, with one Warning per distinct value. Any failure of the relay send other than shutdown cancellation SHALL take the fallback with the reason logged, and stopping the service SHALL NOT rethrow a faulted loop.
+
+#### Scenario: Address without a scheme
+
+- **WHEN** a follower is saved with `192.0.2.10:8080`
+- **THEN** the save SHALL be refused with 400
+
+#### Scenario: A bad value already in the file
+
+- **WHEN** a follower starts with a non-absolute `leaderUrl`
+- **THEN** it SHALL send direct and keep running
+

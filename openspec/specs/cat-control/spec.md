@@ -46,14 +46,33 @@ The earlier p16 restriction prohibiting frequency-set commands was amended by th
 
 - **Frequency query**: `GetDialFrequencyMhzAsync` sends `FA;` and parses the VFO-A frequency from the rig's response.
 - **Frequency set**: `SetDialFrequencyMhzAsync` sends `FA<Hz>;` with the Hz value zero-padded to the rig's native digit width (self-calibrated from the first successful query response). No mode-set commands SHALL be sent by this class.
-- **PTT set**: `SetPttAsync` sends `TX;` to key the transmitter (`transmitting = true`) or `RX;` to unkey it (`transmitting = false`) — the same Kenwood/Yaesu command dialect family used by the existing `FA;`/`FA<Hz>;` frequency commands. No read-back confirmation is performed.
+- **PTT set**: `SetPttAsync` uses a command set fixed, for the life of the connection object, by the digit count of that connection's validated probe reply:
 
-The rig's native digit width SHALL be discovered automatically: on the first successful `GetDialFrequencyMhzAsync` call, the class SHALL record the digit count of the FA response and use that same width for all subsequent `SetDialFrequencyMhzAsync` calls. Until the first successful query, `SetDialFrequencyMhzAsync` SHALL fall back to an 11-digit format.
+| `FA` digits | key | unkey | read-back |
+|---|---|---|---|
+| 9 | `TX1;` | `TX0;` | `TX;` answered `TXn;` |
+| 11 | `TX;` | `RX;` | none |
+| 8, 10 | refused | nothing is written | none |
+
+No setting and no default SHALL choose a command set. With no command set, a key request SHALL be refused with reason `cat-ptt-unsupported` and no PTT byte SHALL ever be written.
+
+For 9 digits, the input buffer SHALL be discarded before each `TX;` read. The key SHALL be confirmed only by `TX1;` or `TX2;`. After `TX1;` has been written, every exit that is not a confirmation, including cancellation and an I/O exception, SHALL write `TX0;` before the exception leaves; an unconfirmed key SHALL be refused with reason `ptt-not-confirmed`. A release SHALL write `TX0;` first and SHALL then read `TX;` at once and every 100 ms for up to 1000 ms, until the answer is `TX0;`, which confirms the release (the elapsed time is logged). `TX2;` is only waited on. The first `TX1;`, timeout or malformed answer SHALL get one more `TX0;`, once per release. If the window ends without `TX0;`: after `TX1;` or no usable answer, an Error and the page reason that the radio may still be transmitting; after `TX2;`, a Warning and the page reason that the radio reports it is transmitting by itself. The read-back SHALL NOT throw.
+
+No serial CAT command SHALL carry a carriage return or any byte after its `;`: a radio may treat it as a command of its own and lose the command written next. A lone `?` or an empty reply SHALL be skipped within the same read deadline and SHALL never count as a frequency or a confirmation. The production connection SHALL be given a logger.
+
+For 11 digits there is no read-back: the key SHALL be logged and shown as "PTT sent, not confirmed".
+
+The rig's native digit width SHALL be discovered automatically from the first valid frequency reply, and that width SHALL be used for all subsequent `SetDialFrequencyMhzAsync` calls. Until then, `SetDialFrequencyMhzAsync` SHALL fall back to an 11-digit format. `ConnectAsync` SHALL accept only a valid frequency reply.
 
 #### Scenario: ConnectAsync opens the serial port
 
-- **WHEN** `ConnectAsync` is called with a valid port name and baud rate
+- **WHEN** `ConnectAsync` is called with a valid port name and baud rate and the probe is answered with a valid frequency reply
 - **THEN** the serial port SHALL be opened and `IsConnected` SHALL return `true`
+
+#### Scenario: ConnectAsync refuses a reply that is not a frequency
+
+- **WHEN** the probe is answered with `?;` or any other reply that is not a valid frequency reply
+- **THEN** `ConnectAsync` SHALL throw and `IsConnected` SHALL return `false`
 
 #### Scenario: ConnectAsync throws when port is unavailable
 
@@ -67,8 +86,8 @@ The rig's native digit width SHALL be discovered automatically: on the first suc
 
 #### Scenario: GetDialFrequencyMhzAsync calibrates digit width on first success
 
-- **WHEN** `GetDialFrequencyMhzAsync` succeeds for the first time on a given connection
-- **THEN** the class SHALL record the digit count from the FA response and use that count as the zero-pad width for all subsequent `SetDialFrequencyMhzAsync` calls on that connection
+- **WHEN** a valid frequency reply is received for the first time on a given connection
+- **THEN** the class SHALL record the digit count and use that count as the zero-pad width for all subsequent `SetDialFrequencyMhzAsync` calls on that connection
 
 #### Scenario: GetDialFrequencyMhzAsync throws on malformed response
 
@@ -82,23 +101,33 @@ The rig's native digit width SHALL be discovered automatically: on the first suc
 
 #### Scenario: SetDialFrequencyMhzAsync sends FA set command using calibrated width
 
-- **WHEN** `SetDialFrequencyMhzAsync` is called after at least one successful `GetDialFrequencyMhzAsync` has recorded the rig's digit width
-- **THEN** the implementation SHALL write `FA<Hz>;` to the serial port with the Hz value rounded to the nearest integer and zero-padded to the previously recorded digit width (e.g. for a 9-digit rig: `14.074 MHz → FA014074000;`)
+- **WHEN** `SetDialFrequencyMhzAsync` is called after the digit width has been recorded
+- **THEN** the implementation SHALL write `FA<Hz>;` to the serial port with the Hz value rounded to the nearest integer and zero-padded to the recorded width (e.g. for 9 digits: `14.074 MHz → FA014074000;`)
 
-#### Scenario: SetDialFrequencyMhzAsync uses 11-digit fallback before first poll
+#### Scenario: SetDialFrequencyMhzAsync uses 11-digit fallback before first reply
 
-- **WHEN** `SetDialFrequencyMhzAsync` is called before any successful `GetDialFrequencyMhzAsync` has completed on the current connection
+- **WHEN** `SetDialFrequencyMhzAsync` is called before any valid frequency reply on the current connection
 - **THEN** the implementation SHALL format the FA set command using an 11-digit zero-padded Hz value (e.g. `FA00014074000;`)
 
-#### Scenario: SetPttAsync sends TX; to key the transmitter
+#### Scenario: 9-digit key is confirmed
 
-- **WHEN** `SetPttAsync(true)` is called on a connected instance
-- **THEN** the implementation SHALL write `TX;` to the serial port and return without waiting for a response
+- **WHEN** `SetPttAsync(true)` is called on a 9-digit connection and the read-back answers `TX1;`
+- **THEN** the bytes written SHALL be `TX1;` then `TX;` and the call SHALL succeed
 
-#### Scenario: SetPttAsync sends RX; to unkey the transmitter
+#### Scenario: 9-digit key is not confirmed
 
-- **WHEN** `SetPttAsync(false)` is called on a connected instance
-- **THEN** the implementation SHALL write `RX;` to the serial port and return without waiting for a response
+- **WHEN** the read-back answers `TX0;`, answers something malformed, times out, throws, or is cancelled
+- **THEN** `TX0;` SHALL be written before the call fails
+
+#### Scenario: 11-digit key and unkey
+
+- **WHEN** `SetPttAsync(true)` and then `SetPttAsync(false)` are called on an 11-digit connection
+- **THEN** `TX;` and then `RX;` SHALL be written and nothing SHALL be read
+
+#### Scenario: Unsupported width never writes a PTT byte
+
+- **WHEN** PTT is requested on, or released on, an 8-digit or 10-digit connection
+- **THEN** no PTT byte SHALL be written, a key request SHALL be refused, and frequency read and set SHALL keep working
 
 #### Scenario: DisconnectAsync closes the serial port
 
@@ -340,4 +369,22 @@ The main page status bar SHALL display the current effective dial frequency and 
 
 - **WHEN** the `cat_status` payload contains `"status": "Disabled"`
 - **THEN** no CAT indicator SHALL be shown in the status bar (the frequency field still shows the manual fallback value if non-zero)
+
+### Requirement: CAT PTT release is never refused, and gate failures are refusals
+
+An unkey SHALL NOT be refused because CAT is disabled; it SHALL be written whenever a connection exists. A key request while CAT is disabled or not connected SHALL be refused with reason `cat-off` or `cat-not-connected`. The CAT PTT controller SHALL release its transmit lock even when the unkey write throws.
+
+#### Scenario: CAT disabled while keyed
+
+- **WHEN** CAT is disabled during a CAT-keyed transmission and the release runs
+- **THEN** the unkey SHALL be written
+
+### Requirement: CAT failures carry a reason and "connected" means the radio answered
+
+"CAT connected" SHALL be logged only after the first valid frequency read. The `cat_status` payload SHALL carry `reason` (string or null), an operator sentence for the last failure, cleared on the next connected state; the sentences are those of the spec's C2 table, naming another program using the radio's CAT first. The main page and the Settings CAT tab SHALL show it. Settings SHALL carry a setup note of at most four lines (spec C4).
+
+#### Scenario: The radio does not answer
+
+- **WHEN** the port opens and no frequency reply arrives
+- **THEN** `cat_status` SHALL carry a reason that names another program using the radio's CAT
 

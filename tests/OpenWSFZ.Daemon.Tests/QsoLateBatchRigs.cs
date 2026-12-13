@@ -13,11 +13,61 @@ namespace OpenWSFZ.Daemon.Tests;
 // This file deliberately uses nothing that exists only after the change (no BatchNumber, no LateBatch), so the same file
 // builds on origin/main 0c7124db for the replay comparison (AC1 / R4).
 
-/// <summary>Controllable clock: the services read it for the window-boundary clamp and the 2.36 s guard.</summary>
+/// <summary>
+/// Controllable clock: the services read it for the window-boundary clamp and the 2.36 s guard. Its timers (the queued reply's) are manual: setting
+/// <see cref="Now"/> fires nothing; only <see cref="FireDueTimers"/> and <see cref="FireAllTimers"/> do, on the calling thread.
+/// </summary>
 internal sealed class QsoRigClock(DateTimeOffset initial) : TimeProvider
 {
+    private readonly object _gate = new();
+    private readonly List<ManualTimer> _timers = [];
+
     public DateTimeOffset Now { get; set; } = initial;
     public override DateTimeOffset GetUtcNow() => Now;
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        var timer = new ManualTimer(this, callback, state);
+        timer.Change(dueTime, period);
+        lock (_gate) _timers.Add(timer);
+        return timer;
+    }
+
+    /// <summary>The due times of the timers that are armed.</summary>
+    public IReadOnlyList<DateTimeOffset> ArmedTimers
+    {
+        get { lock (_gate) return _timers.Where(t => t.Due is not null).Select(t => t.Due!.Value).ToList(); }
+    }
+
+    /// <summary>Sets the clock to <paramref name="to"/> and fires every timer due by then.</summary>
+    public void FireDueTimers(DateTimeOffset to)
+    {
+        Now = to;
+        Fire(t => t.Due <= to);
+    }
+
+    /// <summary>Fires every armed timer WITHOUT moving the clock (a timer that fires early).</summary>
+    public void FireAllTimers() => Fire(t => t.Due is not null);
+
+    private void Fire(Func<ManualTimer, bool> which)
+    {
+        List<ManualTimer> due;
+        lock (_gate) due = _timers.Where(t => t.Due is not null && which(t)).ToList();
+        foreach (var t in due) t.Run();
+    }
+
+    private sealed class ManualTimer(QsoRigClock clock, TimerCallback callback, object? state) : ITimer
+    {
+        public DateTimeOffset? Due { get; private set; }
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            Due = dueTime == Timeout.InfiniteTimeSpan ? null : clock.Now + dueTime;
+            return true;
+        }
+        public void Run() { Due = null; callback(state); }
+        public void Dispose() => Due = null;
+        public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
+    }
 }
 
 /// <summary>Cycle arithmetic for the scripts: cycle n starts at T0 + 15 s x n; even n is the A phase (:00/:30).</summary>
@@ -138,10 +188,10 @@ internal sealed class AnswererRig : QsoRigBase
     public override IReadOnlyList<(DateTimeOffset At, string Message)> Tx => Log.Tx;
     public override IReadOnlyList<string> LogLines => Log.Lines;
 
-    private AnswererRig(bool autoAnswer, int retryCount)
+    private AnswererRig(bool autoAnswer, int retryCount, IConfigStore? realStore = null)
     {
         Log = new RigLog<QsoAnswererService>(() => Clock.Now);
-        var store = Store(new TxConfig
+        var store = realStore ?? Store(new TxConfig
         {
             AutoAnswer = autoAnswer, Callsign = Ours, Grid = Grid, RetryCount = retryCount, WatchdogMinutes = 4,
         });
@@ -150,9 +200,12 @@ internal sealed class AnswererRig : QsoRigBase
             watchdogDurationOverride: TimeSpan.FromMinutes(4), timeProvider: Clock);
     }
 
-    public static async Task<AnswererRig> CreateAsync(bool autoAnswer = true, int retryCount = 2)
+    /// <summary>A service that was never started, so its loop never runs (as on a stop right after start).</summary>
+    public static AnswererRig CreateUnstarted() => new(autoAnswer: false, retryCount: 2);
+
+    public static async Task<AnswererRig> CreateAsync(bool autoAnswer = true, int retryCount = 2, IConfigStore? store = null)
     {
-        var rig = new AnswererRig(autoAnswer, retryCount);
+        var rig = new AnswererRig(autoAnswer, retryCount, store);
         await rig.Sut.StartAsync(rig.Stop.Token);
         return rig;
     }
@@ -182,22 +235,22 @@ internal sealed class CallerRig : QsoRigBase
     public override IReadOnlyList<(DateTimeOffset At, string Message)> Tx => Log.Tx;
     public override IReadOnlyList<string> LogLines => Log.Lines;
 
-    private CallerRig(int retryCount)
+    private CallerRig(int retryCount, CallerPartnerSelectMode mode, IConfigStore? realStore = null)
     {
         Log = new RigLog<QsoCallerService>(() => Clock.Now);
-        var store = Store(new TxConfig
+        var store = realStore ?? Store(new TxConfig
         {
             AutoAnswer = true, Callsign = Ours, Grid = Grid, RetryCount = retryCount, WatchdogMinutes = 4,
-            CallerPartnerSelect = CallerPartnerSelectMode.First,
+            CallerPartnerSelect = mode,
         });
         Sut = new QsoCallerService(Channel.Reader, store, Ptt, Bus,
             Substitute.For<IAdifLogWriter>(), new AudioOffsetEventBus(), Log,
             watchdogDurationOverride: TimeSpan.FromMinutes(4), timeProvider: Clock);
     }
 
-    public static async Task<CallerRig> CreateAsync(int retryCount = 2)
+    public static async Task<CallerRig> CreateAsync(int retryCount = 2, CallerPartnerSelectMode mode = CallerPartnerSelectMode.First, IConfigStore? store = null)
     {
-        var rig = new CallerRig(retryCount);
+        var rig = new CallerRig(retryCount, mode, store);
         await rig.Sut.StartAsync(rig.Stop.Token);
         return rig;
     }

@@ -31,6 +31,8 @@
   },
   "decoder": {
     "effort": "normal",
-    "threads": 0
+    "threads": 0,
+    "partialPassEnabled": true,
+    "partialPassAtSeconds": 13.0
   }
 }

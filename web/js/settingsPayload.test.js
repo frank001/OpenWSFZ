@@ -22,9 +22,11 @@ import { dirname, join } from 'node:path';
 
 const here     = dirname(fileURLToPath(import.meta.url));
 const source   = readFileSync(join(here, 'settings.js'), 'utf8');
-const expected = JSON.parse(
+const fixture  = JSON.parse(
   readFileSync(join(here, '..', '..', 'tests', 'OpenWSFZ.Web.Tests', 'settings-payload-shape.json'), 'utf8')
-).shape;
+);
+const expected    = fixture.shape;
+const conditional = fixture.conditional;
 
 /**
  * Returns the text between the `{` at `openIndex` and its matching `}`, skipping string literals,
@@ -59,6 +61,9 @@ function topLevelKeys(body) {
     const part = body.slice(start, end).replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
     start = end + 1;
     if (!part) return;
+    // A key posted only when changed: `...changedSetting('name', loaded, current)`.
+    const changed = /^\.\.\.\s*changedSetting\(\s*'([A-Za-z_$][\w$]*)'/.exec(part);
+    if (changed) { keys.push('?' + changed[1]); return; }
     const spread = /^\.\.\.\s*([A-Za-z_$][\w$]*)/.exec(part);
     if (spread) { keys.push('...' + spread[1]); return; }
     const m = /^(?:['"]([^'"]+)['"]|([A-Za-z_$][\w$]*))\s*(?::|$)/.exec(part);
@@ -115,7 +120,7 @@ const postedKeys = topLevelKeys(braceBody(saveHandler, postCall.index + postCall
 const sorted = (a) => [...a].sort();
 
 test('the top-level key set posted by settings.js equals the shared fixture', () => {
-  assert.deepEqual(sorted(postedKeys), sorted(Object.keys(expected)),
+  assert.deepEqual(sorted(postedKeys.filter((k) => !k.startsWith('?'))), sorted(Object.keys(expected)),
     'settings.js posts a different set of top-level keys than tests/OpenWSFZ.Web.Tests/settings-payload-shape.json. ' +
     'Update both together (and check ConfigSaveOverlayTests).');
 });
@@ -126,6 +131,20 @@ for (const [section, keys] of Object.entries(expected)) {
     assert.deepEqual(sorted(sectionKeys(section)), sorted(keys));
   });
 }
+
+test('FR-137: ptt is posted only when changed, with exactly the fixture\'s keys', () => {
+  assert.deepEqual(postedKeys.filter((k) => k.startsWith('?')), ['?ptt']);
+  const m = /function collectPtt\(\) \{\s*return \{/.exec(source);
+  assert.ok(m, 'settings.js: collectPtt() not found');
+  assert.deepEqual(sorted(topLevelKeys(braceBody(source, m.index + m[0].length - 1))), sorted(conditional.ptt));
+  assert.match(saveHandler, /const ptt = collectPtt\(\);/);
+});
+
+test('FR-134: tx.transmitAllowed is added only when changed', () => {
+  assert.ok('tx.transmitAllowed' in conditional);
+  assert.match(saveHandler, /changedSetting\('transmitAllowed', _loadedTransmitAllowed, /);
+  assert.ok(!sectionKeys('tx').includes('transmitAllowed'));
+});
 
 test('the fixture describes the PSK Reporter group as exactly enabled, antennaInformation and locator (host and port are file-only)', () => {
   assert.deepEqual(sorted(expected.pskReporter), ['antennaInformation', 'enabled', 'locator']);

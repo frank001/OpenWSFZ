@@ -28,7 +28,9 @@ public sealed record CatConfig
         string  rigctldHost            = "127.0.0.1",
         int     rigctldPort            = 4532,
         int     pollIntervalSeconds    = 1,
-        double? lastPolledFrequencyMHz = null)
+        double? lastPolledFrequencyMHz = null,
+        double? maxRfPowerWatts        = null,
+        RigctldLaunchConfig? rigctldLaunch = null)
     {
         Enabled                = enabled;
         RigModel               = rigModel;
@@ -38,6 +40,8 @@ public sealed record CatConfig
         RigctldPort            = rigctldPort;
         PollIntervalSeconds    = pollIntervalSeconds;
         LastPolledFrequencyMHz = lastPolledFrequencyMHz;
+        MaxRfPowerWatts        = maxRfPowerWatts;
+        RigctldLaunch          = rigctldLaunch ?? new RigctldLaunchConfig();
     }
 
     private static string DefaultSerialPort =>
@@ -101,4 +105,15 @@ public sealed record CatConfig
     /// <c>null</c> until at least one successful poll has been persisted.
     /// </summary>
     public double? LastPolledFrequencyMHz { get; init; } = null;
+
+    /// <summary>
+    /// Power cap in watts (issue #252, FR-114). A power set above it is rejected before any
+    /// command is sent; it also feeds the transmit interlock. <c>null</c> (default) = no cap.
+    /// </summary>
+    public double? MaxRfPowerWatts { get; init; } = null;
+
+    /// <summary>
+    /// Optional launch of <c>rigctld</c> by the daemon (issue #252, FR-111). Off by default.
+    /// </summary>
+    public RigctldLaunchConfig RigctldLaunch { get; init; } = new();
 }

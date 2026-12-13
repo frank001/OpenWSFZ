@@ -890,6 +890,23 @@ extern "C" {
  *              (time_sub, freq_sub). THIN drops a candidate when an already kept, higher-scoring candidate lies within 6.25 Hz and 0.16 s, before the cap (ftz_find_candidates; the vendored
  *              ftx_find_candidates is untouched). FINE makes the search grid 4 x 4: time by the hop, frequency by zero-padding the 2-symbol window (monitor_config_t.window_len, 0 = nfft = unchanged).
  *              An invalid thin or osr value returns FTZ_ERR_PARAM. Every default is off; the classic decoder is bit-identical.
+ *   20260088 - #328 (FR-133): a signal only partly inside the window is fitted and subtracted (a fit position is valid when the segment overlaps the window by at least half its
+ *              length; samples outside count as zero; the envelope's denominator covers the inside part only; out_shat is written inside the window only). A fit whose whole search
+ *              range lies inside is bit-identical to 20260087. The FT8 candidate search starts at time offset -13 symbols (was -10); FT4 unchanged. ftz_round_stats_t's reserved int
+ *              is n_fit_edge. New test exports ft8_subfeas_set_edge_fit and ftz_test_grid_capacity (rebuild_shim.bat /EXPORT).
+ *   20260089 - #225 (FR-147..FR-150): ftx_message_decode renders type 0.1 (DXpedition: '<call> RR73; <call> <hash> <report>') and type 3 (ARRL RTTY Roundup:
+ *              '[TU; ]<call> <call> [R ]<RST> <serial>'), so such a payload is remembered, fitted and subtracted like any other and its two 28-bit calls are saved to the hash
+ *              table; a type 3 payload with a state/province multiplier (s13 >= 8000) is still not rendered. The 10-bit hash lookup (type 0.1's hashed call) gets the 12-bit path's
+ *              multiplicity rule: two or more entries on the probe chain = not found (<...>); the tls_h12_* / g_h12_* counters are untouched. No new export, no new static.
+ *   20260090 - T1-ROUND0 (FR-151..FR-153): new flag FTZ_FLAG_PRIMARY_UNGATED = 512 in ftz_params_t.flags (the params version is unchanged): round 0 also publishes a tier-B row whose F1b is above T1 (GATED_OUT),
+ *              marked ungated, exactly as a residual round does under FTZ_FLAG_RESIDUAL_UNGATED, and such a row counts as decoded in the fail list. Flag off: round 0 is byte-identical to 20260089. Counted by the
+ *              existing n_ungated counters. Two new pure test exports, ftz_b_take_rule and ftz_gated_out_decoded (rebuild_shim.bat /EXPORT).
+ *   20260091 - #343 (FR-147): a type 3 (ARRL RTTY Roundup) payload with s13 8001 to 8065 is rendered with its state or province abbreviation (message.c rtty_multipliers, from the
+ *              public-domain states_provinces.txt of the published protocol description), so it is remembered, fitted and subtracted like any other. 8000 and 8066 and above stay
+ *              unrendered. No new export, no struct change.
+ *   20260092 - START-CUT (FR-167..FR-169, #347): new flag FTZ_FLAG_START_RETRY = 1024 (params version unchanged): in round 0 a candidate with sync score 14 or above on which tier A
+ *              failed is retried with the LLRs of its first 4, 8, 12, 16 or 20 data symbols set to zero; the first CRC-valid, non-zero word is its tier-A result. ftz_stats_t's reserved
+ *              int is n_start_retry (size unchanged). Flag off: round 0 as in 20260091. Test exports ftz_start_retry_eligible, ftz_test_start_retry (rebuild_shim.bat /EXPORT).
  *   20260087 - FIT-COST follow-up: new test export ft8_subfeas_set_test_park (a fit that has leased a workspace waits, while it is on, until released or cancelled), so the lease and cancel
  *              tests no longer race a ~30 ms fit. Off by default; the fit is otherwise unchanged.
  *   20260086 - FIT-COST: the signal fit (subfeas_fit.c) is cheaper, and no longer bit-identical to the D2 fit. F1: the drift search (41 values) multiplies the decimated image of the product by a
@@ -906,8 +923,15 @@ extern "C" {
  *              bits 0-27 = Pack28(MyCall) and 29-56 = Pack28(HisCall); a CRC-valid word whose bits at those positions differ from the forced values is dropped and counted. New tier FTZ_TIER_QSO (3),
  *              probe outcomes FTZ_PO_QSO_OK 16 / FTZ_PO_QSO_FAIL 17; two test exports (ft8_qso_ap_pattern, ft8_qso_ap_probe_llrs). Flag off: every row, counter and probe row is as in 20260083.
  *              The classic decoder and every classic export are untouched.
+ *   20260093 - OSD-RESCUE (FR-170..FR-174, #347): new flag FTZ_FLAG_OSD_RESCUE = 2048 and tier FTZ_TIER_OSD = 4: last in round 0, a candidate with sync score 14 or above
+ *              that no tier decoded gets amplitude likelihoods, belief propagation and an order-2 OSD (ftz_osd.c). The row is returned only (no subtraction, de-duplication,
+ *              fit-skip or hash write). ftz_stats_t gains a 32-byte block at its end (704 bytes). Test exports ftz_test_osd, ftz_test_osd_rescue. Flag off: as 20260092.
+*   20260094 - OSD-WEAK (FR-176..FR-178): new flag FTZ_FLAG_OSD_WEAK = 4096: last in round 0, after the OSD rescue, a candidate with sync score below 14 that no tier
+ *              decoded and on which tier B ran V3's belief propagation without a CRC-valid word gets one order-2 OSD of those V3 likelihoods; a CRC-valid, non-zero word is
+ *              a tier FTZ_TIER_OSD row at tier B's refined frequency and time. ftz_stats_t gains a 32-byte block at its end (736 bytes). Test exports ftz_osd_weak_eligible,
+ *              ftz_test_osd_weak, ftz_test_payload_from_codeword, ftz_test_v3_llr. Flag off: as 20260093.
 */
-#define FT8_SHIM_VERSION 20260087
+#define FT8_SHIM_VERSION 20260094
 
 /* One decoded FT8 message. sizeof(FT8Result) == 48. */
 typedef struct

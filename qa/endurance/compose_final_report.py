@@ -44,6 +44,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import anova_common as ac  # noqa: E402
+import call_column as cc  # noqa: E402
 
 
 def fmt(v, spec="{}"):
@@ -209,6 +210,13 @@ def build(args) -> str:
               f"{n_m/n_b*100 if n_b else 0:.1f}% of reference).")
     L.append(f"- OpenWSFZ-only: **{n_a-n_m:,}** ({(n_a-n_m)/n_a*100 if n_a else 0:.1f}%). "
               f"Reference-only: **{n_b-n_m:,}** ({(n_b-n_m)/n_b*100 if n_b else 0:.1f}%).\n")
+
+    # CALL-COLUMN (#362 a): how many of the OWS-only rows look real. Counts only, also written beside the report.
+    column = cc.call_column(a_rows, b_rows)
+    L.append(cc.format_line(column) + "\n")
+    report_path = args.out or os.path.join(run_dir, "FINAL_REPORT.md")
+    with open(os.path.splitext(report_path)[0] + ".call_column.json", "w", encoding="utf-8") as fh:
+        json.dump(column, fh, indent=1)
 
     chart_stems = {"snr": ("SNR (dB)", "anova_report_snr"), "dt": ("DT (time offset) (s)", "anova_report_dt"),
                     "freq_hz": ("Frequency offset (Hz)", "anova_report_freq_hz")}

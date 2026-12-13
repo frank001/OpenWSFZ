@@ -13,6 +13,59 @@
   --color-transmitting-hover:  #ff5c52;
   --color-warning:             #d4a017;
   --color-muted:               #8b949e;
+  /* Issue #309 (M8): the phone layout and the touch sheets. New tokens, so #308 can edit them. */
+  --color-sheet-bg:            #1c2129;
+  --color-sheet-backdrop:      rgba(0, 0, 0, 0.6);
+  --color-sticky-bar-bg:       #11161d;
+  --color-bar-toggle-bg:       #1c2129;
+  --color-tx-idle-text:        color-mix(in srgb, var(--color-text) 40%, transparent);
+  --color-abort-bg:            #b3261e;
+  --color-abort-text:          #ffffff;
+  /* FR-146: one token per role, so a palette (#308) can change each on its own. The same list,
+     with groups and labels, is web/palette-tokens.json. */
+  /* Base */
+  --color-popup-shadow:               rgba(0, 0, 0, 0.45);
+  --color-dialog-backdrop:            rgba(0, 0, 0, 0.65);
+  /* Buttons */
+  --color-btn-primary-text:           #0d1117;
+  --color-btn-primary-hover:          #79c0ff;
+  --color-delete-hover:               #f85149;
+  --color-decode-on-text:             #0d1117;
+  --color-decode-on-hover:            #56d364;
+  --color-decode-off-text:            #fff;
+  --color-decode-off-hover:           #ff6a61;
+  /* Status */
+  --color-badge-success-text:         #0d1117;
+  --color-badge-info-text:            #0d1117;
+  --color-badge-danger-text:          #fff;
+  /* Transmit */
+  --color-armed-text:                 #fff;
+  --color-transmitting-text:          #fff;
+  --color-cq-armed-text:              #0d1117;
+  --color-cq-armed-hover:             #35a247;
+  --color-radio-keyed-bg:             #b3261e;
+  --color-radio-keyed-text:           #fff;
+  /* Decode rows */
+  --color-row-cq-bg:                  #103115;
+  --color-row-cq-hover-bg:            #1b5324;
+  --color-row-partner-bg:             rgba(180, 40, 40, 0.18);
+  --color-row-responder-bg:           rgba(40, 160, 130, 0.18);
+  --color-row-responder-hover-bg:     rgba(40, 160, 130, 0.32);
+  --color-row-fox-bg:                 rgba(140, 100, 220, 0.22);
+  --color-row-fox-hover-bg:           rgba(140, 100, 220, 0.36);
+  /* Waterfall and spectrum */
+  --color-waterfall-panel-bg:         #000;
+  --color-wf-axis-tick:               rgba(255, 255, 255, 0.35);
+  --color-wf-axis-label:              rgba(255, 255, 255, 0.55);
+  --color-wf-cycle-marker:            rgba(255, 255, 255, 0.35);
+  --color-wf-cursor-rx:               rgba(0, 210, 80, 0.8);
+  --color-wf-cursor-tx:               rgba(240, 60, 60, 0.8);
+  --color-wf-cursor-both:             rgba(255, 220, 0, 0.8);
+  --wf-stop-0:                        #000000;
+  --wf-stop-1:                        #00461e;
+  --wf-stop-2:                        #009646;
+  --wf-stop-3:                        #50e650;
+  --wf-stop-4:                        #e6ffe6;
   --radius:                    6px;
   --font-mono:                 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
 }
@@ -61,12 +114,12 @@ button:disabled {
 button.primary {
   background: var(--color-accent);
   border-color: var(--color-accent);
-  color: #0d1117;
+  color: var(--color-btn-primary-text);
   font-weight: 600;
 }
 button.primary:hover:not(:disabled) {
-  background: #79c0ff;
-  border-color: #79c0ff;
+  background: var(--color-btn-primary-hover);
+  border-color: var(--color-btn-primary-hover);
 }
 
 input, select {
@@ -149,6 +202,19 @@ label {
   text-decoration: none;
 }
 
+/* The header stays on one line with a mouse from 900 px up (design D7; #app below assumes one line).
+   The audio device name gives way, cut with an ellipsis; its tooltip holds the full text. Only when it
+   is down to its floor, with a long frequency description, is the dial cut too (never a sideways scroll). */
+@media (min-width: 900px) and (pointer: fine) {
+  #status-bar > * { flex-shrink: 0; white-space: nowrap; }
+  #status-bar #audio-device { flex-shrink: 1000; min-width: 3rem; overflow: hidden; text-overflow: ellipsis; }
+  #status-bar #dial-freq { flex-shrink: 1; min-width: 7rem; overflow: hidden; text-overflow: ellipsis; }
+}
+/* Below 1280 px the gaps close up so the other items fit; from 1280 px the header is as it was. */
+@media (min-width: 900px) and (max-width: 1279.98px) and (pointer: fine) {
+  #status-bar { gap: 0.5rem; padding-left: 0.6rem; padding-right: 0.6rem; }
+}
+
 /* ── Main page layout ──────────────────────────────────────────────────── */
 #app {
   display: flex;
@@ -158,7 +224,7 @@ label {
 
 #waterfall-panel {
   flex: 0 0 30%;
-  background: #000;
+  background: var(--color-waterfall-panel-bg);
   overflow: hidden;
   border-bottom: 1px solid var(--color-border);
   position: relative;
@@ -255,6 +321,77 @@ html::-webkit-scrollbar-thumb:hover,
   gap: 0.5rem;
 }
 
+/* The Colours tab (FR-145): palettes on the left; the waterfall and one group of colours on the right. */
+.palette-layout { display: flex; gap: 1rem; align-items: flex-start; }
+.palette-side { flex: 0 0 190px; display: flex; flex-direction: column; gap: 0.5rem; }
+.palette-side .field-hint { margin: 0; }
+.palette-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.palette-heading { color: var(--color-muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; }
+.palette-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.palette-buttons button { padding: 0.25rem 0.5rem; }
+.palette-wide { grid-column: 1 / -1; }
+.palette-panel { margin: 0; padding: 0.5rem 0.6rem; min-width: 0; border: 1px solid var(--color-border); border-radius: var(--radius); }
+.palette-panel > legend { color: var(--color-muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; padding: 0 0.3rem; }
+#palette-bar { height: 18px; border: 1px solid var(--color-border); border-radius: 3px; margin-bottom: 0.5rem; }
+.palette-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.25rem; row-gap: 3px; }
+.palette-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) repeat(4, 32px);
+  align-items: center;
+  column-gap: 4px;
+}
+.palette-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.85rem; }
+input.palette-swatch { width: 20px; height: 20px; min-height: 0; padding: 0; border: 1px solid var(--color-muted); background: none; cursor: pointer; }
+input.palette-swatch::-webkit-color-swatch-wrapper { padding: 0; }
+input.palette-swatch::-webkit-color-swatch { border: none; }
+input.palette-box {
+  width: 32px; min-width: 0; padding: 1px 3px; text-align: right;
+  font-family: var(--font-mono); font-size: 0.8rem;
+}
+input.palette-box[aria-invalid="true"] { border-color: var(--color-danger); }
+.palette-reason { grid-column: 2 / -1; color: var(--color-danger); font-size: 0.75rem; }
+.palette-group-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.4rem; }
+.palette-group-head select { width: auto; min-width: 14rem; }
+.palette-caption {
+  display: grid; grid-template-columns: 1fr repeat(4, 32px); column-gap: 4px;
+  width: calc(50% - 0.625rem); margin-left: auto; text-align: center; color: var(--color-muted); font-size: 0.7rem;
+}
+.palette-footer { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; margin-top: 0.75rem; }
+.palette-footer p { margin: 0; }
+.palette-footer-buttons { display: flex; gap: 0.5rem; margin-left: auto; white-space: nowrap; }
+/* The Colours tab has its own Undo and Save; the form's footer would be a second Save. */
+#settings-form.on-colours > .form-footer { display: none; }
+#palette-unsaved {
+  background: var(--color-surface); color: var(--color-text);
+  border: 1px solid var(--color-border); border-radius: var(--radius);
+}
+#palette-unsaved::backdrop { background: var(--color-dialog-backdrop); }
+#palette-unsaved .dialog-button-row { display: flex; gap: 0.5rem; justify-content: flex-end; }
+
+/* Phone (A11.7): stacked, one colour per row. */
+@media (max-width: 600px), (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  .palette-layout { flex-direction: column; align-items: stretch; }
+  .palette-side { flex: 0 0 auto; }
+  .palette-buttons { grid-template-columns: repeat(3, 1fr); }
+  .palette-wide { grid-column: span 2; }
+  .palette-grid { grid-template-columns: 1fr; row-gap: 6px; }
+  .palette-label { white-space: normal; line-height: 1.2; }
+  .palette-row { grid-template-columns: 44px minmax(0, 1fr) repeat(4, 44px); }
+  input.palette-swatch { width: 44px; height: 44px; }
+  input.palette-box { width: 44px; }
+  .palette-caption { grid-template-columns: 1fr repeat(4, 44px); width: 100%; }
+  .palette-footer { flex-direction: column; align-items: stretch; }
+}
+
+/* A line the operator must see: transmitting off, an unconfirmed PTT, a CAT failure (FR-134 to FR-136). */
+.tx-notice {
+  margin: 0;
+  color: var(--color-warning);
+  font-size: 0.85rem;
+}
+.tx-notice a { color: inherit; }
+.page-notice { padding: 0.25rem 0.75rem; }
+
 /* ── TX panel: QSO Transcript section (feat/qso-transcript-own-section) ─── */
 /* The independent scroll region: grows to fill remaining space below the
    controls, min-height: 0 lets it actually shrink/scroll instead of forcing
@@ -293,7 +430,7 @@ html::-webkit-scrollbar-thumb:hover,
 #tx-enable-btn.tx-btn-armed {
   background: var(--color-armed);
   border-color: var(--color-armed);
-  color: #fff;
+  color: var(--color-armed-text);
   font-weight: 700;
 }
 #tx-enable-btn.tx-btn-armed:hover:not(:disabled) {
@@ -308,7 +445,7 @@ html::-webkit-scrollbar-thumb:hover,
 #tx-enable-btn.tx-btn-transmitting {
   background: var(--color-transmitting);
   border-color: var(--color-transmitting);
-  color: #fff;
+  color: var(--color-transmitting-text);
   font-weight: 700;
 }
 #tx-enable-btn.tx-btn-transmitting:hover:not(:disabled) {
@@ -324,15 +461,15 @@ html::-webkit-scrollbar-thumb:hover,
 #tx-call-cq-btn.tx-call-cq-armed {
   background:   var(--color-success);
   border-color: var(--color-success);
-  color:        #0d1117;
+  color:        var(--color-cq-armed-text);
   font-weight:  700;
 }
 #tx-call-cq-btn.tx-call-cq-armed:disabled {
   opacity: 1;
 }
 #tx-call-cq-btn.tx-call-cq-armed:hover:not(:disabled) {
-  background:   #35a247;
-  border-color: #35a247;
+  background:   var(--color-cq-armed-hover);
+  border-color: var(--color-cq-armed-hover);
 }
 
 /* ── TX panel: state row ────────────────────────────────────────────────── */
@@ -400,9 +537,14 @@ html::-webkit-scrollbar-thumb:hover,
   padding-left: 0.4rem;
 }
 
-/* task 5.8 — muted rows when TX is disarmed */
+/* task 5.8 — muted rows when TX is disarmed. The colour is a palette token (its default follows the text
+   colour), so a light palette can make these lines readable; it was a fixed opacity of 0.4. */
 .tx-msg-muted .tx-msg-text {
-  opacity: 0.4;
+  color: var(--color-tx-idle-text);
+}
+/* The muted line that is also the active one keeps its accent colour, as before, at the same 40 %. */
+.tx-msg-muted.tx-msg-active .tx-msg-text {
+  color: color-mix(in srgb, var(--color-accent) 40%, transparent);
 }
 
 /* ── Decodes table ─────────────────────────────────────────────────────── */
@@ -547,7 +689,7 @@ html::-webkit-scrollbar-thumb:hover,
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 0.375rem;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 24px var(--color-popup-shadow);
   padding: 0.6rem;
   font-size: 0.82rem;
 }
@@ -666,21 +808,21 @@ html::-webkit-scrollbar-thumb:hover,
 #decode-toggle.decoding-active {
   background: var(--color-success);
   border-color: var(--color-success);
-  color: #0d1117;
+  color: var(--color-decode-on-text);
 }
 #decode-toggle.decoding-active:hover:not(:disabled) {
-  background: #56d364;
-  border-color: #56d364;
+  background: var(--color-decode-on-hover);
+  border-color: var(--color-decode-on-hover);
 }
 
 #decode-toggle.decoding-stopped {
   background: var(--color-danger);
   border-color: var(--color-danger);
-  color: #fff;
+  color: var(--color-decode-off-text);
 }
 #decode-toggle.decoding-stopped:hover:not(:disabled) {
-  background: #ff6a61;
-  border-color: #ff6a61;
+  background: var(--color-decode-off-hover);
+  border-color: var(--color-decode-off-hover);
 }
 /* "No device" (disabled) state intentionally uses no colour override — the base
    button:disabled rule (neutral opacity dim) applies, matching Decision 3. */
@@ -867,8 +1009,8 @@ html::-webkit-scrollbar-thumb:hover,
 /* ── Settings tabs (FR-035) ─────────────────────────────────────────────── */
 .settings-tabs {
   display: flex;
-  flex-wrap: wrap; /* narrow viewports: whole buttons wrap onto a new row
-                       instead of the row overflowing the container */
+  flex-wrap: nowrap; /* one row at every width (FR-145, spec A11.6); a narrow */
+  overflow-x: auto;  /* window scrolls it sideways                            */
   gap: 0;
   border-bottom: 1px solid var(--color-border);
   margin-bottom: 1.5rem;
@@ -882,7 +1024,8 @@ html::-webkit-scrollbar-thumb:hover,
   color: var(--color-muted);
   cursor: pointer;
   font-size: 0.9rem;
-  padding: 0.5rem 1.2rem;
+  flex: 0 0 auto;
+  padding: 0.5rem 0.65rem;
   white-space: nowrap; /* keep each label (e.g. "Radio hardware") on one
                           line — the wrapping bug was inside the button,
                           not the row */
@@ -938,9 +1081,9 @@ html::-webkit-scrollbar-thumb:hover,
   background: transparent;
 }
 
-.cat-connected  { background: var(--color-success); border-color: var(--color-success); color: #0d1117; }
-.cat-connecting { background: var(--color-accent);  border-color: var(--color-accent);  color: #0d1117; }
-.cat-error      { background: var(--color-danger);  border-color: var(--color-danger);  color: #fff; }
+.cat-connected  { background: var(--color-success); border-color: var(--color-success); color: var(--color-badge-success-text); }
+.cat-connecting { background: var(--color-accent);  border-color: var(--color-accent);  color: var(--color-badge-info-text); }
+.cat-error      { background: var(--color-danger);  border-color: var(--color-danger);  color: var(--color-badge-danger-text); }
 .cat-disabled   { /* inherits the transparent default above */ }
 
 /* ── CAT rig connection / PTT Config side-by-side layout (cat-tx-ptt, task 17.4) ──
@@ -977,8 +1120,8 @@ html::-webkit-scrollbar-thumb:hover,
   background: transparent;
 }
 
-.ptt-test-pass  { background: var(--color-success); border-color: var(--color-success); color: #0d1117; }
-.ptt-test-error { background: var(--color-danger);  border-color: var(--color-danger);  color: #fff; }
+.ptt-test-pass  { background: var(--color-success); border-color: var(--color-success); color: var(--color-badge-success-text); }
+.ptt-test-error { background: var(--color-danger);  border-color: var(--color-danger);  color: var(--color-badge-danger-text); }
 .ptt-test-idle  { /* inherits the transparent default above */ }
 
 /* ── Frequencies table (FR-043) ─────────────────────────────────────────── */
@@ -1022,8 +1165,8 @@ html::-webkit-scrollbar-thumb:hover,
   font-size: 0.75rem;
 }
 .freq-delete-btn:hover {
-  border-color: #f85149;
-  color: #f85149;
+  border-color: var(--color-delete-hover);
+  color: var(--color-delete-hover);
 }
 .freq-placeholder {
   text-align: center;
@@ -1098,6 +1241,33 @@ html::-webkit-scrollbar-thumb:hover,
   padding: 0.1rem 0.3rem;
 }
 
+/* FR-165: callsign text filter in the waterfall bar */
+.callsign-filter { position: relative; display: inline-flex; align-items: center; }
+#callsign-filter {
+  width: 9.5rem;
+  font-size: 0.8rem;
+  padding: 0.1rem 1.4rem 0.1rem 0.4rem;
+  text-transform: uppercase;
+}
+#callsign-filter::placeholder { text-transform: none; }
+#callsign-filter::-webkit-search-cancel-button,
+#callsign-filter::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+#callsign-filter.active { border-color: var(--color-accent); }
+#callsign-filter-clear {
+  position: absolute; right: 0.15rem; top: 50%; transform: translateY(-50%);
+  min-width: 0; padding: 0 0.3rem; line-height: 1; border: none; background: transparent;
+  color: var(--color-muted); cursor: pointer; font-size: 1rem;
+}
+#callsign-filter-clear:hover { color: var(--color-text); }
+#callsign-filter-clear[hidden] { display: none; }
+.callsign-filter-chip {
+  position: sticky; top: 0; z-index: 2; display: none; align-items: center; justify-content: center; gap: 0.5rem;
+  padding: 0.15rem 0.6rem; font-weight: 600;
+  background: var(--color-surface); border-bottom: 1px solid var(--color-accent);
+}
+.callsign-filter-chip[hidden] { display: none; }
+#app.waterfall-collapsed .callsign-filter-chip:not([hidden]) { display: flex; }
+
 /* Usage hint pushed to the right */
 .freq-readout-hint {
   margin-left: auto;
@@ -1124,7 +1294,7 @@ select#dial-freq {
 /* ── Decode table — CQ row highlight (TX-D01) ───────────────────────────── */
 /* Deep green accent draws the operator's eye to CQing stations.            */
 .decode-cq {
-  background-color: #103115;
+  background-color: var(--color-row-cq-bg);
 }
 .decode-cq:hover {
   cursor: pointer;
@@ -1136,14 +1306,59 @@ select#dial-freq {
    .decode-cq class to match td-for-td, which is strictly more specific than the
    generic rule, so it wins instead of being overridden by it. */
 #decodes-table tr.decode-cq:hover td {
-  background: #1b5324;
+  background: var(--color-row-cq-hover-bg);
+}
+
+/* ── Decode table — DXpedition Fox rows (FR-160) ───────────────────────── */
+/* An amber row, distinct from the CQ green, the partner red and the responder teal. A Fox row that
+   also names us keeps the partner colour (.decode-partner comes after this rule). The "Fox" badge
+   carries the meaning in text, so the colour is never the only mark. */
+.decode-fox {
+  background-color: var(--color-row-fox-bg);
+}
+#decodes-table tr.decode-fox:not(.decode-partner):hover td {
+  background: var(--color-row-fox-hover-bg);   /* same td-repaint-masks-tr fix as .decode-cq:hover above */
+}
+.fox-badge, .fox-worked-badge {
+  display: inline-block;
+  margin-right: 0.35em;
+  padding: 0 0.3em;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  font-size: 0.72em;
+  font-weight: 700;
+  line-height: 1.4;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+.fox-worked-badge { font-weight: 600; color: var(--color-muted); }
+.hound-notice-line2 { display: block; }
+
+/* ── Decode table — unconfirmed rescue rows (FR-181) ───────────────────── */
+/* Dimmed italic text and a warning-coloured "unconf" tag: visible at a glance, and the tag carries the
+   meaning in words. Such a row has no click or double-click. */
+#decodes-table tr.decode-unconfirmed td {
+  color: var(--color-muted);
+  font-style: italic;
+}
+.unconfirmed-badge {
+  display: inline-block;
+  margin-right: 0.35em;
+  padding: 0 0.3em;
+  border: 1px solid var(--color-warning);
+  border-radius: 3px;
+  color: var(--color-warning);
+  font-size: 0.72em;
+  font-style: normal;
+  font-weight: 700;
+  text-transform: uppercase;
 }
 
 /* ── Decode table — rows addressed to the operator ──────────────────────── */
 /* Subdued red marks any decoded row whose message contains the operator's   */
 /* callsign as a token, alerting the operator to activity directed at them.  */
 .decode-partner {
-  background-color: rgba(180, 40, 40, 0.18);
+  background-color: var(--color-row-partner-bg);
 }
 
 /* ── Decode table — responder row highlight (qso-caller) ───────────────── */
@@ -1151,14 +1366,14 @@ select#dial-freq {
 /* (first token === operator callsign) when Caller mode + None select.       */
 /* Clearly distinct from .decode-cq (deep green) and .decode-partner (dark red). */
 .decode-responder {
-  background-color: rgba(40, 160, 130, 0.18);
+  background-color: var(--color-row-responder-bg);
 }
 .decode-responder:hover {
   cursor: pointer;
 }
 /* Same td-repaint-masks-tr issue as .decode-cq:hover above — see that comment. */
 #decodes-table tr.decode-responder:hover td {
-  background: rgba(40, 160, 130, 0.32);
+  background: var(--color-row-responder-hover-bg);
 }
 
 /* ── Pileup-mode toggle row (FR-PILEUP-001) ─────────────────────────────── */
@@ -1188,7 +1403,7 @@ select#dial-freq {
 
 /* Semi-transparent backdrop */
 #qso-log-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.65);
+  background: var(--color-dialog-backdrop);
 }
 
 /* Dialog container */
@@ -1346,17 +1561,17 @@ select#dial-freq {
 .btn-primary {
   background: var(--color-accent);
   border-color: var(--color-accent);
-  color: #0d1117;
+  color: var(--color-btn-primary-text);
   font-weight: 600;
 }
-.btn-primary:hover { background: #79c0ff; border-color: #79c0ff; }
+.btn-primary:hover { background: var(--color-btn-primary-hover); border-color: var(--color-btn-primary-hover); }
 
 .btn-secondary { /* uses .btn defaults */ }
 
 /* ── Settings panel over the live main page (#212, FR-087) ─────────────── */
 
 #settings-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.65);
+  background: var(--color-dialog-backdrop);
 }
 
 /* display:flex only while open — a bare `display` would override the UA's closed-dialog hiding. */
@@ -1417,4 +1632,284 @@ select#dial-freq {
 /* Settings shown inside the panel: the dialog header already carries the title. */
 .settings-embedded #settings-page h1 {
   display: none;
+}
+
+/* ── Radio window (issue #252 step 2, FR-122): the Settings panel pattern ─────────────── */
+
+#radio-dialog::backdrop { background: var(--color-dialog-backdrop); }
+
+#radio-dialog {
+  background:    var(--color-bg);
+  color:         var(--color-text);
+  border:        1px solid var(--color-border);
+  border-radius: calc(var(--radius) * 2);
+  padding:       0;
+  width:         min(640px, 96vw);
+  height:        min(80vh, 720px);
+  max-width:     96vw;
+  max-height:    94vh;
+  overflow:      hidden;
+}
+
+#radio-dialog[open] { display: flex; flex-direction: column; }
+
+#radio-dialog-header {
+  display:         flex;
+  align-items:     center;
+  justify-content: space-between;
+  padding:         0.4rem 0.75rem;
+  background:      var(--color-surface);
+  border-bottom:   1px solid var(--color-border);
+  font-weight:     600;
+}
+
+#radio-dialog-close {
+  background:    transparent;
+  color:         var(--color-text);
+  border:        1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding:       0.15rem 0.55rem;
+  cursor:        pointer;
+}
+
+#radio-dialog-close:hover { background: var(--color-border); }
+
+#radio-dialog-body { flex: 1 1 auto; min-height: 0; display: flex; }
+
+#radio-dialog-body iframe { flex: 1 1 auto; width: 100%; border: 0; background: var(--color-bg); }
+
+.settings-embedded #radio-main { padding-top: 0.5rem; }
+
+#radio-link.disabled { opacity: 0.45; cursor: not-allowed; pointer-events: auto; }
+
+#radio-main { padding: 0 1rem 1rem; }
+.radio-row { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.radio-row input[type="number"] { width: 5.5rem; }
+.radio-msg { min-height: 1em; }
+.radio-banner {
+  margin: 0.5rem 0; padding: 0.4rem 0.6rem;
+  border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface);
+}
+.radio-indicator { padding: 0.15rem 0.6rem; border-radius: var(--radius); border: 1px solid var(--color-border); }
+.radio-indicator.on { background: var(--color-radio-keyed-bg); color: var(--color-radio-keyed-text); font-weight: 700; }
+.radio-meters th { text-align: left; font-weight: 400; padding-right: 1rem; }
+.radio-meters.greyed, .greyed { opacity: 0.45; }
+.radio-main-hidden { display: none; }
+
+/* ── QSO repeat and controls (issues #313 and #314) ─────────────────────────────────── */
+
+.decode-hold-badge {
+  position: sticky; top: 0; z-index: 2;
+  padding: 0.15rem 0.6rem; text-align: center; font-weight: 600;
+  background: var(--color-surface); border-bottom: 1px solid var(--color-border);
+}
+
+#tx-resend-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.dialog-duplicate {
+  margin: 0.5rem 0; padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
+}
+
+/* ══ Issue #309: a phone layout and touch controls (FR-127 to FR-129) ═══════════════════════════
+   THE DESKTOP MUST NOT CHANGE. Every rule below sits inside a phone media query, except the touch
+   sheet, whose classes exist only in elements the page creates for a touch pointer.
+   Portrait: (max-width: 600px). Landscape: short, landscape AND a coarse pointer, so a short, wide
+   desktop window with a mouse stays desktop (design D1). */
+
+/* ── The touch sheet (created only for a touch pointer) ─────────────────────────────────────── */
+.touch-sheet-backdrop {
+  position: fixed; inset: 0; z-index: 90;
+  background: var(--color-sheet-backdrop);
+}
+.touch-sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 91;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  background: var(--color-sheet-bg);
+  border-top: 1px solid var(--color-border);
+  max-height: 80vh; max-height: 80dvh; overflow-y: auto;
+}
+.touch-sheet-title { font-weight: 600; word-break: break-word; }
+.touch-sheet-detail { font-family: var(--font-mono); color: var(--color-muted); word-break: break-word; }
+.touch-sheet button { min-height: 44px; min-width: 44px; touch-action: manipulation; }
+
+/* ── Both phone layouts ─────────────────────────────────────────────────────────────────────── */
+@media (max-width: 600px), (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+
+  /* The compact header (design D6): dots and icons only; Settings and Radio become icon buttons. */
+  #status-bar { gap: 8px; padding: 4px 8px; }
+  #status-bar .app-name { margin-right: 0; }
+  #status-bar nav { display: flex; gap: 8px; margin-left: auto; }
+  #status-bar nav a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+  /* Not shown, but clipped rather than removed, so a screen reader still reads them. */
+  .nav-label, #status-bar #audio-device, #status-bar #rig-readout, .audio-indicator-label, .cycle-label {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  /* The connection state keeps its coloured dot (::before); its word is clipped beside it. */
+  #status-bar #ws-state { flex: 0 0 8px; width: 8px; height: 8px; gap: 0; overflow: hidden; white-space: nowrap; }
+  #audio-indicator, #cycle-timer { gap: 0; }
+  #status-bar #dial-freq {
+    flex: 1 1 0; min-width: 44px; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  /* The decode toggle looks like the desktop pill (1.4rem high) but stays a 44 px target: the button
+     itself paints nothing and ::before draws the fill behind the text. */
+  #status-bar #decode-toggle {
+    position: relative; isolation: isolate; white-space: nowrap; background: transparent; border-color: transparent;
+  }
+  #decode-toggle::before {
+    content: ""; position: absolute; z-index: -1; left: -1px; right: -1px; top: 50%; height: 1.4rem;
+    transform: translateY(-50%); border: 1px solid var(--color-border); border-radius: var(--radius);
+    background: var(--color-surface);
+  }
+  #decode-toggle.decoding-active::before  { background: var(--color-success); border-color: var(--color-success); }
+  #decode-toggle.decoding-stopped::before { background: var(--color-danger);  border-color: var(--color-danger); }
+
+  #app { flex: 1 1 0; height: auto; min-height: 0; }
+
+  /* The collapsible bars the page adds for a phone. */
+  .phone-bar {
+    display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto;
+    background: var(--color-bar-toggle-bg); border-bottom: 1px solid var(--color-border);
+  }
+  .phone-bar button { flex: 1 1 auto; text-align: left; border: none; border-radius: 0; background: transparent; min-height: 44px; }
+  #app.waterfall-collapsed #waterfall-panel,
+  #app.waterfall-collapsed #waterfall-controls { display: none; }
+  #tx-panel.transcript-collapsed #tx-transcript-section { display: none; }
+  #tx-panel:not(.transcript-collapsed) #tx-transcript-section[hidden] { display: block; }
+
+  /* M4/M5: no sideways page scroll; a wide table scrolls inside its own container. */
+  #decodes-panel { overflow-x: auto; }
+  #waterfall-controls { flex-wrap: wrap; gap: 0.35rem 0.75rem; }
+  .freq-readout-hint { display: none; }
+  #decodes-panel tr, #waterfall, #waterfall-controls label, #status-bar a { touch-action: manipulation; }
+
+  /* M1: tap targets of at least 44 x 44 px, 8 px between neighbouring buttons. */
+  button, select, textarea, [role="tab"],
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { min-height: 44px; }
+  button, [role="tab"] { min-width: 44px; touch-action: manipulation; }
+  .tx-controls-row, .dialog-button-row, .form-footer, .settings-tabs, .radio-row { gap: 8px; }
+  .checkbox-label, .dialog-retain-label, .waterfall-hold-label { min-height: 44px; display: flex; align-items: center; }
+
+}
+
+/* ── Phone portrait: one column and a sticky QSO bar ─────────────────────────────────────────── */
+@media (max-width: 600px) {
+  /* Header, two rows: name, dots and the icons; then dial, CAT, decode toggle and countdown.
+     The zero-height ::after is the line break; 4 px row gap on each side of it makes 8 px. */
+  #status-bar { flex-wrap: wrap; row-gap: 4px; }
+  #status-bar nav { order: 1; }
+  #status-bar::after { content: ""; order: 2; flex: 0 0 100%; height: 0; }
+  #status-bar #dial-freq, #status-bar #cat-badge, #status-bar #decode-toggle, #status-bar #cycle-timer { order: 3; }
+
+  /* The open waterfall's controls on one row. */
+  #waterfall-controls { flex-wrap: nowrap; gap: 6px; padding: 0.25rem 6px; }
+  #waterfall-controls .freq-readout { min-width: 3.6rem; }
+  #waterfall-controls .waterfall-hold-label { white-space: nowrap; }
+  /* FR-165: the callsign box takes its own line at full width (design D4). */
+  #waterfall-controls { flex-wrap: wrap; }
+  .callsign-filter { flex: 1 1 100%; order: 10; }
+  #callsign-filter { width: 100%; }
+  .waterfall-scale-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* The page ends where the fixed QSO bar begins (design D4). The bar's height varies (its buttons
+     wrap), so main.js measures it, safe-area inset included, into --phone-bar-height. Above the bar,
+     the list and the transcript share what is left; a very short screen takes it from the waterfall. */
+  #app { padding-bottom: var(--phone-bar-height, 5.5rem); }
+  #waterfall-panel { flex: 0 1 20vh; flex-basis: 20dvh; min-height: 0; }
+  #content-row { flex-direction: column; min-height: 12rem; }
+  #decodes-panel { flex: 1 1 0; min-height: 4rem; }
+  #tx-panel { flex: 0 1 auto; min-height: 0; border-left: none; gap: 0; }
+  #tx-transcript-section {
+    flex: 0 1 auto; max-height: 30vh; margin-top: 0; border-top: 1px solid var(--color-border);
+  }
+
+  /* The sticky bar: STATE and partner on one line, then Enable TX, Call CQ, Resend last, Abort. */
+  #tx-controls-section {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    padding: 0.4rem 0.6rem calc(0.4rem + env(safe-area-inset-bottom));
+    background: var(--color-sticky-bar-bg); border-top: 1px solid var(--color-border);
+    gap: 0.35rem;
+  }
+  #tx-controls-section .tx-state-row { order: -1; }
+  #tx-controls-section .tx-controls-row { flex-wrap: wrap; }
+  #tx-abort-btn {
+    order: 99; margin-left: auto;
+    background: var(--color-abort-bg); border-color: var(--color-abort-bg);
+    color: var(--color-abort-text); font-weight: 700;
+  }
+  .tx-msg-row { padding: 0.15rem 0; }
+}
+
+/* ── Phone landscape: the decode list left (about 60 %), the QSO block right ─────────────────── */
+@media (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  #content-row { flex-direction: row; min-height: 0; }
+  #decodes-panel { flex: 0 0 60%; min-height: 0; }
+  #tx-panel { flex: 1 1 0; min-width: 0; overflow-y: auto; }
+  #waterfall-panel { flex: 0 0 25vh; flex-basis: 25dvh; }
+  #tx-panel .tx-controls-row { flex-wrap: wrap; }
+  /* FR-165: the bar stays on one line; the box may shrink (design D4). */
+  #callsign-filter { width: auto; min-width: 5.5rem; flex: 1 1 5.5rem; }
+  .callsign-filter { flex: 1 1 5.5rem; min-width: 5.5rem; }
+}
+
+/* Landscape header, one row with the waterfall toggle in it. min-width keeps this off a screen the
+   portrait query also matches (phoneLayout() answers portrait there). */
+@media (min-width: 601px) and (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  #status-bar { flex-wrap: nowrap; }
+  #status-bar .phone-bar { flex: 0 0 auto; margin-left: auto; background: transparent; border-bottom: none; }
+  #status-bar .phone-bar button {
+    border: 1px solid var(--color-border); border-radius: var(--radius); font-size: 0.8rem; white-space: nowrap;
+  }
+  #status-bar nav { margin-left: 0; }
+}
+
+/* ── Issue #309 (M6, M7): the windows and pages on a phone ─────────────────────────────────────── */
+@media (max-width: 600px), (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  /* M6: Settings, Radio, the log-QSO dialog and the filter popup are full screen. */
+  #settings-dialog, #radio-dialog, #qso-log-dialog {
+    width: 100vw; max-width: 100vw; height: 100vh; height: 100dvh; max-height: none;
+    margin: 0; border-radius: 0; border: none;
+  }
+  #settings-dialog-close, #radio-dialog-close { min-width: 44px; min-height: 44px; }
+  #qso-log-dialog { overflow-y: auto; }
+  #qso-log-dialog .dialog-field-row { display: block; }
+  #qso-log-dialog .dialog-input, #qso-log-dialog .dialog-select { width: 100%; }
+  #qso-log-dialog .dialog-button-row {
+    position: sticky; bottom: 0; z-index: 2; padding: 0.5rem 0 calc(0.5rem + env(safe-area-inset-bottom));
+    background: var(--color-sticky-bar-bg);
+  }
+  .decode-filter-popup {
+    position: fixed; inset: 0; z-index: 80; width: auto; max-width: none; max-height: none;
+    border-radius: 0; overflow-y: auto;
+  }
+
+  /* M6 Settings: one column, labels above fields, full-width inputs, tabs scroll sideways. */
+  #settings-main { max-width: 100%; padding: 0 0.75rem; }
+  #settings-form { padding: 0.75rem; }
+  .settings-tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .settings-tab-btn { flex: 0 0 auto; white-space: nowrap; }
+  .field-group label { display: block; margin-bottom: 0.25rem; }
+  .field-group input:not([type="checkbox"]):not([type="radio"]), .field-group select, .field-group textarea { width: 100%; }
+  .input-with-action { flex-wrap: wrap; }
+  .settings-tab-panel table { display: block; max-width: 100%; overflow-x: auto; }
+  .form-footer {
+    position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; flex-wrap: wrap;
+    padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom));
+    background: var(--color-sticky-bar-bg); border-top: 1px solid var(--color-border);
+  }
+  .settings-nav a, #back-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  #waterfall-scale { min-width: 44px; }
+
+  /* M6 Radio: full-width sliders with a thumb of at least 44 px; the tab row scrolls sideways. */
+  #radio-main { max-width: 100%; }
+  #radio-main input[type="range"] { width: 100%; min-height: 44px; }
+  #radio-main input[type="range"]::-webkit-slider-thumb { width: 44px; height: 44px; }
+  #radio-main input[type="range"]::-moz-range-thumb { width: 44px; height: 44px; }
+  .radio-row { flex-wrap: wrap; }
+
+  /* M7 Logs: the lines wrap. */
+  .logs-full-page, #logs-full-output { white-space: pre-wrap; word-break: break-word; overflow-x: hidden; }
 }

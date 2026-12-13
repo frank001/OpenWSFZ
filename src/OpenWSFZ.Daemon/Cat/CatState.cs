@@ -45,6 +45,25 @@ public sealed class CatState : ICatState
     /// <inheritdoc/>
     public CatConnectionStatus Status => _status;
 
+    // ── PTT notices (CatPollingService only) ──────────────────────────────────
+
+    private volatile string? _txAlert;
+    private volatile string? _pttNote;
+
+    private volatile string? _failureReason;
+
+    /// <summary>"The radio may still be transmitting" (FR-135), until a release is confirmed.</summary>
+    internal string? TxAlert { get => _txAlert; set => _txAlert = value; }
+
+    /// <summary>Why CAT last failed (FR-136); cleared by the next <c>Connected</c> or <c>Disabled</c>.</summary>
+    internal string? FailureReason { get => _failureReason; set => _failureReason = value; }
+
+    /// <inheritdoc/>
+    public string? Reason => _txAlert ?? _failureReason;
+
+    /// <inheritdoc/>
+    public string? PttNote { get => _pttNote; internal set => _pttNote = value; }
+
     // ── Internal mutation (CatPollingService only) ────────────────────────────
 
     /// <summary>
@@ -61,5 +80,8 @@ public sealed class CatState : ICatState
 
         Interlocked.Exchange(ref _dialFreqBits, bits);
         _status = status;
+
+        if (status is CatConnectionStatus.Connected or CatConnectionStatus.Disabled)
+            _failureReason = null;
     }
 }

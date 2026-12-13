@@ -1,0 +1,2412 @@
+<!DOCTYPE html>
+<html lang="en" data-color-mode="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenWSFZ R&amp;R Study Report</title>
+  <style>
+/* ================================================================
+   GitHub Dark palette  (mirrors github.com dark-mode variables)
+   ================================================================ */
+:root {
+  --color-canvas-default:  #0d1117;
+  --color-canvas-subtle:   #161b22;
+  --color-canvas-inset:    #010409;
+  --color-fg-default:      #e6edf3;
+  --color-fg-muted:        #848d97;
+  --color-fg-subtle:       #6e7681;
+  --color-border-default:  #30363d;
+  --color-border-muted:    #21262d;
+  --color-accent-fg:       #58a6ff;
+  --color-success-fg:      #3fb950;
+  --color-danger-fg:       #f85149;
+  --color-attention-fg:    #d29922;
+  --color-done-fg:         #a371f7;
+  --color-neutral-muted:   rgba(110,118,129,0.4);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans",
+               Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+               "Liberation Mono", monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  font-size: 16px;
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background-color: var(--color-canvas-default);
+  color: var(--color-fg-default);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.6;
+  margin: 0;
+  padding: 0;
+  word-wrap: break-word;
+}
+
+/* ── Layout ─────────────────────────────────────────────────────── */
+.markdown-body {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 45px;
+}
+@media (max-width: 767px) {
+  .markdown-body { padding: 15px; }
+}
+
+/* ── Headings ────────────────────────────────────────────────────── */
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3,
+.markdown-body h4,
+.markdown-body h5,
+.markdown-body h6 {
+  margin-top: 24px;
+  margin-bottom: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--color-fg-default);
+}
+.markdown-body h1 {
+  font-size: 2em;
+  padding-bottom: .3em;
+  border-bottom: 1px solid var(--color-border-muted);
+}
+.markdown-body h2 {
+  font-size: 1.5em;
+  padding-bottom: .3em;
+  border-bottom: 1px solid var(--color-border-muted);
+}
+.markdown-body h3 { font-size: 1.25em; }
+.markdown-body h4 { font-size: 1em;    }
+.markdown-body h5 { font-size: .875em; }
+.markdown-body h6 { font-size: .85em;  color: var(--color-fg-muted); }
+
+/* ── Paragraphs & inline ─────────────────────────────────────────── */
+.markdown-body p {
+  margin-top: 0;
+  margin-bottom: 16px;
+}
+.markdown-body a {
+  color: var(--color-accent-fg);
+  text-decoration: none;
+  background-color: transparent;
+}
+.markdown-body a:hover { text-decoration: underline; }
+.markdown-body strong { font-weight: 600; }
+.markdown-body em     { font-style: italic; }
+.markdown-body del    { text-decoration: line-through; color: var(--color-fg-muted); }
+
+/* ── Horizontal rule ─────────────────────────────────────────────── */
+.markdown-body hr {
+  border: 0;
+  border-top: 1px solid var(--color-border-default);
+  height: 0;
+  margin: 24px 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+/* ── Images ──────────────────────────────────────────────────────── */
+.markdown-body img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 20px auto;
+  border-radius: 6px;
+  background-color: var(--color-canvas-subtle);
+  box-shadow: 0 0 0 1px var(--color-border-muted);
+}
+
+/* ── Blockquotes ─────────────────────────────────────────────────── */
+.markdown-body blockquote {
+  border-left: .25em solid var(--color-border-default);
+  color: var(--color-fg-muted);
+  margin: 0 0 16px 0;
+  padding: 0 1em;
+}
+.markdown-body blockquote > :first-child { margin-top: 0; }
+.markdown-body blockquote > :last-child  { margin-bottom: 0; }
+
+/* ── Lists ───────────────────────────────────────────────────────── */
+.markdown-body ul,
+.markdown-body ol {
+  margin-top: 0;
+  margin-bottom: 16px;
+  padding-left: 2em;
+}
+.markdown-body li { margin-top: .25em; }
+.markdown-body li + li { margin-top: .25em; }
+.markdown-body ul ul, .markdown-body ul ol,
+.markdown-body ol ul, .markdown-body ol ol {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+/* ── Inline code ─────────────────────────────────────────────────── */
+.markdown-body code {
+  font-family: var(--font-mono);
+  font-size: 85%;
+  background: var(--color-neutral-muted);
+  border-radius: 6px;
+  padding: .2em .4em;
+  margin: 0;
+  white-space: break-spaces;
+}
+/* Reset inside fenced blocks */
+.markdown-body pre code {
+  background: transparent;
+  border: 0;
+  font-size: 100%;
+  margin: 0;
+  overflow: visible;
+  overflow-wrap: normal;
+  padding: 0;
+  white-space: pre;
+  word-break: normal;
+  line-height: inherit;
+}
+
+/* ── Code blocks ─────────────────────────────────────────────────── */
+.markdown-body pre {
+  background: var(--color-canvas-subtle);
+  border: 1px solid var(--color-border-default);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 85%;
+  line-height: 1.45;
+  margin-bottom: 16px;
+  margin-top: 0;
+  overflow: auto;
+  padding: 16px;
+  tab-size: 4;
+  word-wrap: normal;
+}
+
+/* ── Tables ──────────────────────────────────────────────────────── */
+.markdown-body table {
+  border-collapse: collapse;
+  border-spacing: 0;
+  display: block;
+  font-size: 14px;
+  margin-bottom: 16px;
+  margin-top: 0;
+  max-width: 100%;
+  overflow: auto;
+  width: max-content;
+}
+.markdown-body table th {
+  font-weight: 600;
+}
+.markdown-body table th,
+.markdown-body table td {
+  border: 1px solid var(--color-border-default);
+  padding: 6px 13px;
+  text-align: left;
+  vertical-align: top;
+}
+.markdown-body table thead tr {
+  background-color: var(--color-canvas-subtle);
+  border-top: 1px solid var(--color-border-muted);
+}
+.markdown-body table tbody tr:nth-child(even) {
+  background-color: var(--color-canvas-subtle);
+}
+
+/* ── Verdict badge colours (applied by JS below) ─────────────────── */
+.verdict-pass     { color: var(--color-success-fg);   font-weight: 600; }
+.verdict-fail     { color: var(--color-danger-fg);    font-weight: 600; }
+.verdict-marginal { color: var(--color-attention-fg); font-weight: 600; }
+.verdict-info     { color: var(--color-fg-muted);     font-weight: 600; }
+
+/* ── Syntax highlighting (Pygments, overrides for dark canvas) ───── */
+.highlight {
+  background: var(--color-canvas-subtle) !important;
+  border-radius: 6px;
+  overflow: auto;
+}
+.highlight pre { background: transparent; border: none; margin: 0; }
+
+  </style>
+</head>
+<body>
+  <div class="markdown-body">
+<h1 id="openwsfz-rr-study-report">OpenWSFZ R&amp;R Study Report</h1>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Run date</td>
+<td>2026-12-03</td>
+</tr>
+<tr>
+<td>OpenWSFZ SHA</td>
+<td><code>37897ef3f3875a8c6e9f6cb3d926a3e72e893aa2</code> (the daemon build, from arm_config.json; the analysis worktree's HEAD was <code>37897ef3</code>)</td>
+</tr>
+<tr>
+<td><code>libft8.dll</code> SHA-256</td>
+<td><code>c60ddeac9addaccd4a2e18f90e71cfc140a9e00477ae4b59ae259a2beda84885</code> (shim 20260087, daemon 1.6)</td>
+</tr>
+<tr>
+<td>Decoder flags (read back)</td>
+<td><code>coherentFallbackAudio</code> = Both, <code>coherentFallbackResidualCandidates</code> = True, <code>coherentFallbackResidualUngated</code> = True, <code>cqApEnabled</code> = True, <code>crossCyclePrior</code> = True, <code>crossCyclePriorShadow</code> = False, <code>effort</code> = normal, <code>kMinScorePass2</code> = 5, <code>nhard24MigrationApplied</code> = True, <code>nhard40MigrationApplied</code> = True, <code>osdCorrThreshold</code> = 0.05, <code>osdNhardMax</code> = 24, <code>threads</code> = 0</td>
+</tr>
+<tr>
+<td>WSJT-X version</td>
+<td>WSJT-X 2.7.0 (inferred from binary date 2025-02-04)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="section-1-study-hypothesis">Section 1 — Study hypothesis</h2>
+<p><strong>Purpose.</strong> The Captain's go of 2026-12-03 21:51Z (sent by the Architect): repeat the S1-S8 sweep on <code>sol</code> <strong>at his station's decoder settings</strong>, same build and same battery, because the first lean sweep ran at the code defaults and S7, S8 and S3c-E50 fell. No numeric bar was pre-registered.</p>
+<p><strong>Question.</strong> Do the station settings recover S7 overlap recovery, S8 station F and S3c-E50?</p>
+<p><strong>Answer. No.</strong> S7 59.07 % (default 60.00 %), S8 83.33 % with station F 0 of 5 (same), S3c-E50 0 of 32 (same). Overall verdict MARGINAL, as before (S3 DT %GR&amp;R). No false positive.</p>
+<p><strong>Provenance.</strong> <code>main</code> <code>37897ef3</code> (VERSION 1.6, shim 20260087), <code>libft8.so</code> <code>c60ddeac…4885</code>, the same publish as the default sweep. Played 2026-12-03 21:52Z to 2026-12-04 01:30Z; 10 scenario attempts, none failed; no WSJT-X stall; no orphan. 56 files copied and checked against <code>sol</code> by SHA-256.</p>
+<p><strong>Settings that differ from the default sweep (read back from the daemon):</strong> <code>kMinScorePass2</code> 5 (default 10), <code>osdCorrThreshold</code> 0.05 (0.10), <code>cqApEnabled</code> true (false), <code>crossCyclePrior</code> true (false), <code>coherentFallbackResidualCandidates</code> true (false). All other decoder keys equal.</p>
+<p><strong>Series.</strong> Host <code>sol</code>, same series as the default sweep. One run of each: differences between the two columns are descriptive, and the cause of the drops is <strong>not</strong> established by this sweep.</p>
+<h2 id="default-settings-against-station-settings">Default settings against station settings</h2>
+<p>OpenWSFZ unless stated. Same build, same host, same battery, one run each.</p>
+<table>
+<thead>
+<tr>
+<th>Measure</th>
+<th style="text-align: right;">Default settings</th>
+<th style="text-align: right;">Station settings</th>
+<th style="text-align: right;">WSJT-X (default / station run)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Overall verdict</td>
+<td style="text-align: right;">MARGINAL</td>
+<td style="text-align: right;">MARGINAL</td>
+<td style="text-align: right;"></td>
+</tr>
+<tr>
+<td>S1 %GR&amp;R (%StudyVar)</td>
+<td style="text-align: right;">4.7 %</td>
+<td style="text-align: right;">4.9 %</td>
+<td style="text-align: right;"></td>
+</tr>
+<tr>
+<td>S3 %GR&amp;R (%StudyVar)</td>
+<td style="text-align: right;">12.1 %</td>
+<td style="text-align: right;">12.8 %</td>
+<td style="text-align: right;"></td>
+</tr>
+<tr>
+<td>SNR bias, S1</td>
+<td style="text-align: right;">+1.18 dB</td>
+<td style="text-align: right;">+1.25 dB</td>
+<td style="text-align: right;">+0.82 / +0.85 dB</td>
+</tr>
+<tr>
+<td>S5 false positives</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0 / 0</td>
+</tr>
+<tr>
+<td><strong>S7 overlap recovery</strong></td>
+<td style="text-align: right;"><strong>60.00 % (129/215)</strong></td>
+<td style="text-align: right;"><strong>59.07 % (127/215)</strong></td>
+<td style="text-align: right;">96.28 / 95.35 %</td>
+</tr>
+<tr>
+<td>S7 weak signal of a capture pair</td>
+<td style="text-align: right;">0 %</td>
+<td style="text-align: right;">0 %</td>
+<td style="text-align: right;">100 / 100 %</td>
+</tr>
+<tr>
+<td>S7 three-signal stack (P2)</td>
+<td style="text-align: right;">0/15</td>
+<td style="text-align: right;">0/15</td>
+<td style="text-align: right;">15/15 / 15/15</td>
+</tr>
+<tr>
+<td><strong>S8 band scene</strong></td>
+<td style="text-align: right;"><strong>83.33 % (50/60)</strong></td>
+<td style="text-align: right;"><strong>83.33 % (50/60)</strong></td>
+<td style="text-align: right;">91.67 / 91.67 %</td>
+</tr>
+<tr>
+<td>S8 station F</td>
+<td style="text-align: right;">0/5</td>
+<td style="text-align: right;">0/5</td>
+<td style="text-align: right;">5/5 / 5/5</td>
+</tr>
+<tr>
+<td><strong>S3c-E50 (2.0 s early)</strong></td>
+<td style="text-align: right;"><strong>0/32</strong></td>
+<td style="text-align: right;"><strong>0/32</strong></td>
+<td style="text-align: right;">32/32 / 32/32</td>
+</tr>
+<tr>
+<td>S6 decodes per WAV</td>
+<td style="text-align: right;">16.70</td>
+<td style="text-align: right;">16.97</td>
+<td style="text-align: right;">19.30 / 19.39</td>
+</tr>
+<tr>
+<td>S6 positive agreement</td>
+<td style="text-align: right;">84.7 %</td>
+<td style="text-align: right;">85.0 %</td>
+<td style="text-align: right;"></td>
+</tr>
+<tr>
+<td>S6 decode time, median / p95 / max ms</td>
+<td style="text-align: right;">1315 / 2161 / 2551</td>
+<td style="text-align: right;">1829 / 2792 / 3503</td>
+<td style="text-align: right;"></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Same signals, not just the same totals.</strong> S7: 120 signals decoded in both runs, 79 in neither, 9 only at default, 7 only at station. S8: the same 50 of 60 in both runs.</p>
+<h2 id="s1-reported_snr_db">S1 — reported_snr_db</h2>
+<h3 id="variance-components">Variance Components</h3>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>σ²</th>
+<th>%Contribution</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Repeatability</td>
+<td>0.07</td>
+<td>0.08%</td>
+</tr>
+<tr>
+<td>Reproducibility</td>
+<td>0.13</td>
+<td>0.16%</td>
+</tr>
+<tr>
+<td>Part-to-Part</td>
+<td>82.71</td>
+<td>99.76%</td>
+</tr>
+<tr>
+<td>Total GR&amp;R</td>
+<td>0.20</td>
+<td>0.24%</td>
+</tr>
+<tr>
+<td>Total</td>
+<td>82.91</td>
+<td>100.00%</td>
+</tr>
+</tbody>
+</table>
+<h3 id="study-metrics">Study Metrics</h3>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Value</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>%Contribution (GR&amp;R)</td>
+<td>0.24%</td>
+<td>—</td>
+</tr>
+<tr>
+<td>%Tolerance (GR&amp;R)</td>
+<td>26.83%</td>
+<td>—</td>
+</tr>
+<tr>
+<td>%GR&amp;R (%StudyVar)</td>
+<td>4.91%</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>ndc</td>
+<td>28</td>
+<td>PASS</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="S1 GR&amp;R panel" src="S1_grr_panel.png" /></p>
+<h3 id="bias-linearity-s1">Bias &amp; Linearity (S1)</h3>
+<table>
+<thead>
+<tr>
+<th>Appraiser</th>
+<th>Mean Bias (dB)</th>
+<th>Slope</th>
+<th>Intercept</th>
+<th>R²</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>WSJT-X</td>
+<td>+0.85</td>
+<td>-0.003</td>
+<td>0.855</td>
+<td>0.006</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>OpenWSFZ</td>
+<td>+1.25</td>
+<td>0.003</td>
+<td>1.245</td>
+<td>0.006</td>
+<td>PASS</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="S1 Bias &amp; Linearity" src="S1_bias_linearity.png" /></p>
+<h2 id="s2-reported_freq_hz">S2 — reported_freq_hz</h2>
+<h3 id="variance-components_1">Variance Components</h3>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>σ²</th>
+<th>%Contribution</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Repeatability</td>
+<td>0.07</td>
+<td>0.00%</td>
+</tr>
+<tr>
+<td>Reproducibility</td>
+<td>0.08</td>
+<td>0.00%</td>
+</tr>
+<tr>
+<td>Part-to-Part</td>
+<td>652618.18</td>
+<td>100.00%</td>
+</tr>
+<tr>
+<td>Total GR&amp;R</td>
+<td>0.15</td>
+<td>0.00%</td>
+</tr>
+<tr>
+<td>Total</td>
+<td>652618.33</td>
+<td>100.00%</td>
+</tr>
+</tbody>
+</table>
+<h3 id="study-metrics_1">Study Metrics</h3>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Value</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>%Contribution (GR&amp;R)</td>
+<td>0.00%</td>
+<td>—</td>
+</tr>
+<tr>
+<td>%Tolerance (GR&amp;R)</td>
+<td>29.05%</td>
+<td>—</td>
+</tr>
+<tr>
+<td>%GR&amp;R (%StudyVar)</td>
+<td>0.05%</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>ndc</td>
+<td>2941</td>
+<td>PASS</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="S2 GR&amp;R panel" src="S2_grr_panel.png" /></p>
+<h2 id="s3-reported_dt_s">S3 — reported_dt_s</h2>
+<h3 id="variance-components_2">Variance Components</h3>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>σ²</th>
+<th>%Contribution</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Repeatability</td>
+<td>0.00</td>
+<td>0.04%</td>
+</tr>
+<tr>
+<td>Reproducibility</td>
+<td>0.01</td>
+<td>1.59%</td>
+</tr>
+<tr>
+<td>Part-to-Part</td>
+<td>0.76</td>
+<td>98.37%</td>
+</tr>
+<tr>
+<td>Total GR&amp;R</td>
+<td>0.01</td>
+<td>1.63%</td>
+</tr>
+<tr>
+<td>Total</td>
+<td>0.77</td>
+<td>100.00%</td>
+</tr>
+</tbody>
+</table>
+<h3 id="study-metrics_2">Study Metrics</h3>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Value</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>%Contribution (GR&amp;R)</td>
+<td>1.63%</td>
+<td>—</td>
+</tr>
+<tr>
+<td>%Tolerance (GR&amp;R)</td>
+<td>168.35%</td>
+<td>—</td>
+</tr>
+<tr>
+<td>%GR&amp;R (%StudyVar)</td>
+<td>12.77%</td>
+<td>MARGINAL</td>
+</tr>
+<tr>
+<td>ndc</td>
+<td>10</td>
+<td>PASS</td>
+</tr>
+</tbody>
+</table>
+<p><em>S3 reproducibility is dominated by a fixed OpenWSFZ − WSJT-X DT offset (+0.12 s, Section 3.3 of the 2026-10-14 full-ANOVA report), not by run-to-run noise.</em></p>
+<p><img alt="S3 GR&amp;R panel" src="S3_grr_panel.png" /></p>
+<blockquote>
+<p><strong>WSJT-X DT correction applied.</strong> A +0.55 s offset was added to WSJT-X <code>reported_dt_s</code> before ANOVA to remove the ≈ −0.55 s convention difference between WSJT-X (DT relative to nominal FT8 TX start) and the harness (DT relative to UTC slot boundary). This correction removes the calibration artefact from SS_appraiser so %GR&amp;R measures genuine app-to-app measurement disagreement. Raw reported values are preserved in the matched CSV. See scenario <code>wsjt_dt_correction_s</code> field and R&amp;R-003 (GitHub #1).</p>
+</blockquote>
+<h2 id="s1b-low-snr-threshold-study">S1b — Low-SNR threshold study</h2>
+<p><em>Decode rate (% of injected messages recovered) at SNRs excluded from the redesigned S1 ladder (−24 to −15 dB).  Companion to S1; separates 'does it decode at this SNR?' from 'how accurately does it measure SNR?'.  Informational — no AIAG threshold.</em></p>
+<h3 id="per-part-decode-rate">Per-part decode rate</h3>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>True SNR (dB)</th>
+<th>WSJT-X decoded</th>
+<th>WSJT-X rate</th>
+<th>OpenWSFZ decoded</th>
+<th>OpenWSFZ rate</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P0</td>
+<td>-24.00</td>
+<td>0/3</td>
+<td>0.00%</td>
+<td>0/3</td>
+<td>0.00%</td>
+</tr>
+<tr>
+<td>P1</td>
+<td>-21.00</td>
+<td>3/3</td>
+<td>100.00%</td>
+<td>3/3</td>
+<td>100.00%</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>-18.00</td>
+<td>3/3</td>
+<td>100.00%</td>
+<td>3/3</td>
+<td>100.00%</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>-15.00</td>
+<td>3/3</td>
+<td>100.00%</td>
+<td>3/3</td>
+<td>100.00%</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Overall decode rate — WSJT-X: 75.00%  OpenWSFZ: 75.00%</strong></p>
+<p><img alt="S1b decode rate" src="S1b_decode_rate.png" /></p>
+<h2 id="attribute-agreement-analysis-s4-positives-s5-negatives">Attribute Agreement Analysis (S4 positives + S5 negatives)</h2>
+<p><em>κ is computed over a pooled population: S4 injected messages (truth = present) and S5 signal-free slots (truth = absent), so the truth vector has both classes. <strong>κ verdicts below are advisory</strong> — the §10 attribute gate is pending Captain ratification of this pooled method.</em></p>
+<h3 id="confusion-vs-truth">Confusion vs truth</h3>
+<table>
+<thead>
+<tr>
+<th>Appraiser</th>
+<th>TP</th>
+<th>FN</th>
+<th>FP</th>
+<th>TN</th>
+<th>Recovery</th>
+<th>Specificity</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>WSJT-X</td>
+<td>102</td>
+<td>6</td>
+<td>0</td>
+<td>180</td>
+<td>94.44%</td>
+<td>100.00%</td>
+</tr>
+<tr>
+<td>OpenWSFZ</td>
+<td>102</td>
+<td>6</td>
+<td>0</td>
+<td>180</td>
+<td>94.44%</td>
+<td>100.00%</td>
+</tr>
+</tbody>
+</table>
+<h3 id="kappa-advisory">Kappa (advisory)</h3>
+<table>
+<thead>
+<tr>
+<th>Pair</th>
+<th>κ</th>
+<th>95% CI</th>
+<th>Verdict (advisory)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OpenWSFZ_vs_truth</td>
+<td>0.955</td>
+<td>[0.92, 0.99]</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>WSJT-X_vs_truth</td>
+<td>0.955</td>
+<td>[0.92, 0.99]</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>between_appraisers</td>
+<td>1.000</td>
+<td>—</td>
+<td>PASS</td>
+</tr>
+</tbody>
+</table>
+<h3 id="within-app-repeatability-decision-consistency-across-trials">Within-app repeatability (decision consistency across trials)</h3>
+<table>
+<thead>
+<tr>
+<th>Appraiser</th>
+<th>Consistent groups</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>WSJT-X</td>
+<td>100.00%</td>
+</tr>
+<tr>
+<td>OpenWSFZ</td>
+<td>100.00%</td>
+</tr>
+</tbody>
+</table>
+<h3 id="kappa-decodable-snr-restricted-positives-informational-floor-12-db">Kappa — decodable-SNR-restricted positives (informational, floor -12 dB)</h3>
+<p>_S4 positives below the decodable-SNR floor are excluded (S5 negatives unchanged); shown alongside the full-population figures above per STUDY-SPEC.md §9.3's second ratification condition. <strong>Informational only — does not affect the §10 gate or the overall verdict.</strong></p>
+<table>
+<thead>
+<tr>
+<th>Appraiser</th>
+<th>TP</th>
+<th>FN</th>
+<th>FP</th>
+<th>TN</th>
+<th>Recovery</th>
+<th>Specificity</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>WSJT-X</td>
+<td>81</td>
+<td>0</td>
+<td>0</td>
+<td>180</td>
+<td>100.00%</td>
+<td>100.00%</td>
+</tr>
+<tr>
+<td>OpenWSFZ</td>
+<td>81</td>
+<td>0</td>
+<td>0</td>
+<td>180</td>
+<td>100.00%</td>
+<td>100.00%</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Pair</th>
+<th>κ</th>
+<th>95% CI</th>
+<th>Verdict (informational)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OpenWSFZ_vs_truth</td>
+<td>1.000</td>
+<td>[1.00, 1.00]</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>WSJT-X_vs_truth</td>
+<td>1.000</td>
+<td>[1.00, 1.00]</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>between_appraisers</td>
+<td>1.000</td>
+<td>—</td>
+<td>PASS</td>
+</tr>
+</tbody>
+</table>
+<h3 id="false-positive-rate-s5-gate-a-awgn-parts-01">False-positive rate (S5) — Gate A (AWGN, parts 0/1)</h3>
+<table>
+<thead>
+<tr>
+<th>Appraiser</th>
+<th>FP events / slots</th>
+<th>Event rate</th>
+<th>95% UB</th>
+<th>Decode rate</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>WSJT-X</td>
+<td>0 / 120</td>
+<td>0.00%</td>
+<td>2.47%</td>
+<td>0.00%</td>
+<td>INFO</td>
+</tr>
+<tr>
+<td>OpenWSFZ</td>
+<td>0 / 120</td>
+<td>0.00%</td>
+<td>2.47%</td>
+<td>0.00%</td>
+<td>INFO</td>
+</tr>
+</tbody>
+</table>
+<p><em>Per-sweep reading (STUDY-SPEC §10, ratified 2026-07-04, R&amp;R-004; population re-affirmed S5-GATE-SIZING Amendment 1, 2026-09-06) of the per-slot FP <strong>event rate</strong> on AWGN slots (parts 0/1) ONLY, one-sided 95% Clopper–Pearson <strong>upper bound</strong> shown for reference. Decode rate is reported for reference only. <strong>SUPERSEDED as a gate by R&amp;R-011 (2026-09-08): always INFO.</strong> At N=120 this reading cannot separate 'unchanged' (P(FAIL)=0.739 at the established 3.182% rate) from 'twice as bad' (P(FAIL)=0.984) — see the ratified compliance verdict in <strong>Gate A-W</strong> below, which reads this same quantity on a trailing 480-slot window instead. <strong>Never pooled with Check B below, nor with Gate A-W/Gate A-Δ</strong> — see those tables' own notes.</em></p>
+<h3 id="false-positive-rate-s5-gate-a-w-gate-a-trailing-window-rr-011">False-positive rate (S5) — Gate A-W / Gate A-Δ (trailing window, R&amp;R-011)</h3>
+<table>
+<thead>
+<tr>
+<th>Gate</th>
+<th>Value</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Gate A-W</strong> (compliance)</td>
+<td>0/480 = 0.000%, 95% UB 0.622% (PASS iff ≤ 6%)</td>
+<td><strong>PASS</strong></td>
+</tr>
+<tr>
+<td><strong>Gate A-Δ</strong> (change)</td>
+<td>0/120 (newest) vs 0/360 (rest of window), Fisher(greater) p=1.0000 (FAIL iff ≤ 0.05)</td>
+<td><strong>PASS</strong></td>
+</tr>
+</tbody>
+</table>
+<p>_Gate A-W (R&amp;R-011, PO ruling Option A, 2026-09-08) — the ratified 6% UB (STUDY-SPEC §10, unchanged, not re-ratified) read on a trailing <strong>at least 480</strong>-AWGN-slot window (unit is the slot, not the sweep; the fill loop admits whole runs, so actual N can overshoot up to the largest single run's slot count — reported above as 480, never quoted as a bare "480". Amendment 1, §3: overshoot only adds power, never loosens the ceiling, since P(UB₉₅≤C|p=C)≤0.05 holds at every N). Gate A-Δ — newest sweep vs the rest of that same window, one-sided Fisher at 0.05. <strong>Two separate rows, never pooled</strong>: ROW 1 (Gate A-W FAIL) and ROW 2 (Gate A-Δ FAIL) can both fire independently. <strong>Honest costs</strong>: the window lags — a regression introduced this sweep is diluted 1:4 and takes up to four sweeps to reach full weight; Gate A-Δ is blind below ~2× (power 0.40 at 2×, 0.82 at 3×). <strong>A PASS may not be read as "nothing moved".</strong></p>
+<p><em>Leave-one-sweep-out (spec Sec.4.7): all 4 single-sweep deletions leave Gate A-W's verdict unchanged — <strong>not FRAGILE</strong>.</em></p>
+<p><strong>Window members (newest first; events/slots):</strong> this run <code>37897ef</code> 0/120, 2026-10-08 <code>0a1ff63</code> 0/120, 2026-10-04 <code>766f9cc</code> 0/120, 2026-10-02 <code>96077a0</code> 0/120.</p>
+<p><em>Reading the members: a trend row with the same SHA7 as this run is excluded from the window (the key is the analysis worktree's HEAD, shared by two runs of one baseline), so a repeat run does not see the run before it. <code>trend.csv</code> has no flag column: <strong>until four flag-ON <code>main</code> sweeps exist (4 x 120 AWGN slots) the window is MIXED</strong> (older rows are flag-OFF or other builds). Read Gate A-W as a compliance reading across builds, not as a flag-ON-only one, and never as evidence about the flag.</em></p>
+<h3 id="false-positive-rate-s5-check-b-narrowband-parts-23">False-positive rate (S5) — Check B (narrowband, parts 2/3)</h3>
+<table>
+<thead>
+<tr>
+<th>Appraiser</th>
+<th>FP events / slots</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>WSJT-X</td>
+<td>0 / 60</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>OpenWSFZ</td>
+<td>0 / 60</td>
+<td>PASS</td>
+</tr>
+</tbody>
+</table>
+<p><em>Check (S5-GATE-SIZING Amendment 1, PO ruling Option 3, 2026-09-06 20:29 UTC): a coverage net for narrowband hallucination (steady carrier / birdies), scored on its OWN 60-slot denominator — FAIL iff events ≥ 2. Threshold derived in the spec's A1.2 from the measured all-history per-slot narrowband base rate (0.2347%, <code>s5_narrowband_exposure_verify.py</code>, ROW 0 cleared 2026-09-06), well under the ~1% re-derivation trigger. This is a raw event-count check, not a Clopper–Pearson UB gate, so there is no STATISTICAL small-N demotion analogous to <code>MIN_N_FOR_FP_GATE</code> — but <strong>INFO</strong> here means something distinct: zero narrowband slots were injected at all (Check B did not run this battery, e.g. a targeted <code>--parts 0,1</code> recheck). That is a coverage gap, never a PASS — asserting PASS with no slots run would reproduce the exact blindness this design exists to remove. <strong>Never pooled with Gate A above into one S5 rate or one verdict line</strong> — the same 180 slots FAIL under no change 21% of the time scored as one gate; scored as two, Gate A alone FAILs under no change 77% of the time (its own false-alarm rate at N=120, corrected 2026-09-08 — see R&amp;R-011; not a detection rate).</em></p>
+<h2 id="s7-compounding-co-channel-overlap">S7 — Compounding / co-channel overlap</h2>
+<p><em>Per-message recovery when 2–3 signals occupy the same or near-same audio frequency / time slot (the pileup case S4 does not exercise). Informational — no AIAG threshold is defined for co-channel separation.</em></p>
+<h3 id="recovery-by-overlap-family">Recovery by overlap family</h3>
+<table>
+<thead>
+<tr>
+<th>Overlap family</th>
+<th>WSJT-X</th>
+<th>OpenWSFZ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>capture</td>
+<td>100.00%</td>
+<td>50.00%</td>
+</tr>
+<tr>
+<td>co_channel</td>
+<td>100.00%</td>
+<td>37.14%</td>
+</tr>
+<tr>
+<td>co_channel_sweep</td>
+<td>90.00%</td>
+<td>56.67%</td>
+</tr>
+<tr>
+<td>near_collision</td>
+<td>92.00%</td>
+<td>66.00%</td>
+</tr>
+<tr>
+<td>time_freq</td>
+<td>100.00%</td>
+<td>90.00%</td>
+</tr>
+<tr>
+<td><strong>all</strong></td>
+<td><strong>95.35%</strong></td>
+<td><strong>59.07%</strong></td>
+</tr>
+</tbody>
+</table>
+<h3 id="capture-effect-co-channel-unequal-snr">Capture effect (co-channel, unequal SNR)</h3>
+<table>
+<thead>
+<tr>
+<th>Signal</th>
+<th>WSJT-X</th>
+<th>OpenWSFZ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>strong</td>
+<td>100.00%</td>
+<td>100.00%</td>
+</tr>
+<tr>
+<td>weak</td>
+<td>100.00%</td>
+<td>0.00%</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Between-app per-signal agreement:</strong> 61.86%</p>
+<h3 id="per-part-detail">Per-part detail</h3>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Family</th>
+<th>Condition</th>
+<th>WSJT-X</th>
+<th>OpenWSFZ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P0</td>
+<td>co_channel</td>
+<td>2-stack, equal 0 dB, Δ7 Hz</td>
+<td>10/10</td>
+<td>8/10</td>
+</tr>
+<tr>
+<td>P1</td>
+<td>co_channel</td>
+<td>2-stack, equal -5 dB, Δ13 Hz</td>
+<td>10/10</td>
+<td>5/10</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>co_channel</td>
+<td>3-stack, equal 0 dB, Δ8 / Δ11 Hz asymmetric</td>
+<td>15/15</td>
+<td>0/15</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>near_collision</td>
+<td>delta 3 Hz</td>
+<td>6/10</td>
+<td>5/10</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>near_collision</td>
+<td>delta 6 Hz</td>
+<td>10/10</td>
+<td>5/10</td>
+</tr>
+<tr>
+<td>P5</td>
+<td>near_collision</td>
+<td>delta 12 Hz</td>
+<td>10/10</td>
+<td>5/10</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>near_collision</td>
+<td>delta 25 Hz</td>
+<td>10/10</td>
+<td>8/10</td>
+</tr>
+<tr>
+<td>P7</td>
+<td>near_collision</td>
+<td>delta 50 Hz</td>
+<td>10/10</td>
+<td>10/10</td>
+</tr>
+<tr>
+<td>P8</td>
+<td>time_freq</td>
+<td>near-co-freq Δ8 Hz, dt 0.0 / 0.5 s</td>
+<td>10/10</td>
+<td>7/10</td>
+</tr>
+<tr>
+<td>P9</td>
+<td>time_freq</td>
+<td>near-co-freq Δ11 Hz, dt 0.0 / 1.0 s</td>
+<td>10/10</td>
+<td>10/10</td>
+</tr>
+<tr>
+<td>P10</td>
+<td>time_freq</td>
+<td>near-co-freq Δ9 Hz, dt 0.0 / 2.0 s</td>
+<td>10/10</td>
+<td>10/10</td>
+</tr>
+<tr>
+<td>P11</td>
+<td>capture</td>
+<td>near-co-freq Δ14 Hz, 0 / -3 dB</td>
+<td>10/10</td>
+<td>5/10</td>
+</tr>
+<tr>
+<td>P12</td>
+<td>capture</td>
+<td>near-co-freq Δ9 Hz, 0 / -6 dB</td>
+<td>10/10</td>
+<td>5/10</td>
+</tr>
+<tr>
+<td>P13</td>
+<td>capture</td>
+<td>near-co-freq Δ7 Hz, 0 / -10 dB</td>
+<td>10/10</td>
+<td>5/10</td>
+</tr>
+<tr>
+<td>P14</td>
+<td>capture</td>
+<td>near-co-freq Δ11 Hz, +3 / -10 dB</td>
+<td>10/10</td>
+<td>5/10</td>
+</tr>
+<tr>
+<td>P15</td>
+<td>co_channel_sweep</td>
+<td>offset-sweep: 2-stack, equal 0 dB, Δ5 Hz</td>
+<td>4/10</td>
+<td>0/10</td>
+</tr>
+<tr>
+<td>P16</td>
+<td>co_channel_sweep</td>
+<td>offset-sweep: 2-stack, equal 0 dB, Δ7 Hz</td>
+<td>10/10</td>
+<td>9/10</td>
+</tr>
+<tr>
+<td>P17</td>
+<td>co_channel_sweep</td>
+<td>offset-sweep: 2-stack, equal 0 dB, Δ10 Hz</td>
+<td>10/10</td>
+<td>5/10</td>
+</tr>
+<tr>
+<td>P18</td>
+<td>co_channel_sweep</td>
+<td>offset-sweep: 2-stack, equal 0 dB, Δ15 Hz</td>
+<td>10/10</td>
+<td>10/10</td>
+</tr>
+<tr>
+<td>P19</td>
+<td>co_channel_sweep</td>
+<td>offset-sweep: 2-stack, equal 0 dB, Δ8 Hz</td>
+<td>10/10</td>
+<td>5/10</td>
+</tr>
+<tr>
+<td>P20</td>
+<td>co_channel_sweep</td>
+<td>offset-sweep: 2-stack, equal 0 dB, Δ9 Hz</td>
+<td>10/10</td>
+<td>5/10</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="S7 recovery" src="S7_recovery.png" /></p>
+<h2 id="s8-realistic-band-scene">S8 — Realistic Band Scene</h2>
+<p><em>Holistic decode-rate benchmark: 12 simultaneous stations across 450–2550 Hz at realistic SNR spread (−15 to +3 dB), including a near-collision pair (E/F, 12 Hz apart) and a capture pair (G/H, co-frequency, 6 dB ratio). <strong>Informational only — no PASS/FAIL gate.</strong></em></p>
+<h3 id="overall-decode-rate">Overall decode rate</h3>
+<table>
+<thead>
+<tr>
+<th>Appraiser</th>
+<th>Decoded</th>
+<th>Injected</th>
+<th>Rate</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>WSJT-X</td>
+<td>55</td>
+<td>60</td>
+<td>91.67%</td>
+</tr>
+<tr>
+<td>OpenWSFZ</td>
+<td>50</td>
+<td>60</td>
+<td>83.33%</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Between-appraiser delta (OpenWSFZ − WSJT-X): -8.3 pp</strong></p>
+<h3 id="per-station-breakdown">Per-station breakdown</h3>
+<table>
+<thead>
+<tr>
+<th>Stn</th>
+<th>Freq (Hz)</th>
+<th>SNR (dB)</th>
+<th>WSJT-X decoded/total</th>
+<th>OpenWSFZ decoded/total</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A</td>
+<td>450</td>
+<td>-8.00</td>
+<td>5/5</td>
+<td>5/5</td>
+</tr>
+<tr>
+<td>B</td>
+<td>650</td>
+<td>-3.00</td>
+<td>5/5</td>
+<td>5/5</td>
+</tr>
+<tr>
+<td>C</td>
+<td>850</td>
+<td>-12.00</td>
+<td>5/5</td>
+<td>5/5</td>
+</tr>
+<tr>
+<td>D</td>
+<td>1050</td>
+<td>0.00</td>
+<td>5/5</td>
+<td>5/5</td>
+</tr>
+<tr>
+<td>E</td>
+<td>1150</td>
+<td>-5.00</td>
+<td>5/5</td>
+<td>5/5</td>
+</tr>
+<tr>
+<td>F</td>
+<td>1162</td>
+<td>-8.00</td>
+<td>5/5</td>
+<td>0/5</td>
+</tr>
+<tr>
+<td>G</td>
+<td>1500</td>
+<td>0.00</td>
+<td>5/5</td>
+<td>5/5</td>
+</tr>
+<tr>
+<td>H</td>
+<td>1500</td>
+<td>-6.00</td>
+<td>0/5</td>
+<td>0/5</td>
+</tr>
+<tr>
+<td>I</td>
+<td>1650</td>
+<td>-3.00</td>
+<td>5/5</td>
+<td>5/5</td>
+</tr>
+<tr>
+<td>J</td>
+<td>1900</td>
+<td>-15.00</td>
+<td>5/5</td>
+<td>5/5</td>
+</tr>
+<tr>
+<td>K</td>
+<td>2150</td>
+<td>-8.00</td>
+<td>5/5</td>
+<td>5/5</td>
+</tr>
+<tr>
+<td>L</td>
+<td>2550</td>
+<td>3.00</td>
+<td>5/5</td>
+<td>5/5</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="S8 band scene" src="S8_band_scene.png" /></p>
+<h2 id="unexplained-decodes-informational-no-gate">Unexplained decodes (informational — no gate)</h2>
+<p><em>Every appraiser decode whose message text + frequency matches no injected truth row in its own cycle, across the <strong>whole battery</strong> — not just S5's signal-free slots (see False-positive rate above). Uses the harness's own match predicates (exact whitespace-normalised text AND ±4 Hz), not a frequency-blind text check. <strong>Not a gate — no threshold is pre-registered (HK-021) for this metric.</strong> Δf is the distance from the decode's reported frequency to the nearest frequency-bearing truth row in the same cycle; '—' means every truth row sharing that cycle was signal-free (e.g. a pure S5 slot). Counts and distances only, per NFR-021 — never message text or callsigns; see Section 6 for the historical series.</em></p>
+<table>
+<thead>
+<tr>
+<th>Appraiser</th>
+<th>Scenario</th>
+<th>Count</th>
+<th>Min Δf (Hz)</th>
+<th>Median Δf (Hz)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>WSJT-X</strong></td>
+<td><strong>all</strong></td>
+<td><strong>0</strong></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><strong>OpenWSFZ</strong></td>
+<td><strong>all</strong></td>
+<td><strong>0</strong></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h2 id="summary">Summary</h2>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Scope</th>
+<th>Value</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>%GR&amp;R (%StudyVar)</td>
+<td>S1</td>
+<td>4.9% (%Contribution 0.2%, no verdict)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>ndc</td>
+<td>S1</td>
+<td>28</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>%GR&amp;R (%StudyVar)</td>
+<td>S2</td>
+<td>0.0% (%Contribution 0.0%, no verdict)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>ndc</td>
+<td>S2</td>
+<td>2941</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>%GR&amp;R (%StudyVar)</td>
+<td>S3</td>
+<td>12.8% (%Contribution 1.6%, no verdict)</td>
+<td>MARGINAL</td>
+</tr>
+<tr>
+<td>ndc</td>
+<td>S3</td>
+<td>10</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Kappa (advisory)</td>
+<td>WSJT-X_vs_truth</td>
+<td>0.955</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Kappa (advisory)</td>
+<td>OpenWSFZ_vs_truth</td>
+<td>0.955</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Kappa (advisory)</td>
+<td>between_appraisers</td>
+<td>1.000</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>FP event rate (95% UB), Gate A-W</td>
+<td>S5/OpenWSFZ</td>
+<td>0/480 slots (event 0.000%; 95% UB 0.622%)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>FP event rate change, Gate A-Δ</td>
+<td>S5/OpenWSFZ</td>
+<td>0/120 vs 0/360 (Fisher p=1.0000)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>FP events, Check B (narrowband)</td>
+<td>S5/WSJT-X</td>
+<td>0/60 slots (FAIL iff &gt;= 2)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>FP events, Check B (narrowband)</td>
+<td>S5/OpenWSFZ</td>
+<td>0/60 slots (FAIL iff &gt;= 2)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>SNR bias</td>
+<td>S1/WSJT-X</td>
+<td>+0.85 dB</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>SNR bias</td>
+<td>S1/OpenWSFZ</td>
+<td>+1.25 dB</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Coverage (validity)</td>
+<td>S1/WSJT-X</td>
+<td>30 of 30 cycles with data (needs &gt;= 29)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Coverage (validity)</td>
+<td>S1b/WSJT-X</td>
+<td>12 of 12 cycles with data (needs &gt;= 11)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Coverage (validity)</td>
+<td>S2/WSJT-X</td>
+<td>30 of 30 cycles with data (needs &gt;= 29)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Coverage (validity)</td>
+<td>S3/WSJT-X</td>
+<td>30 of 30 cycles with data (needs &gt;= 29)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Coverage (validity)</td>
+<td>S4/WSJT-X</td>
+<td>15 of 15 cycles with data (needs &gt;= 14)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Coverage (validity)</td>
+<td>S5/WSJT-X</td>
+<td>180 of 180 cycles with data (needs &gt;= 179)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Coverage (validity)</td>
+<td>S7/WSJT-X</td>
+<td>105 of 105 cycles with data (needs &gt;= 104)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Coverage (validity)</td>
+<td>S8/WSJT-X</td>
+<td>5 of 5 cycles with data (needs &gt;= 4)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Coverage (validity)</td>
+<td>S1/OpenWSFZ</td>
+<td>30 of 30 cycles with data (needs &gt;= 29)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Coverage (validity)</td>
+<td>S1b/OpenWSFZ</td>
+<td>12 of 12 cycles with data (needs &gt;= 11)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Coverage (validity)</td>
+<td>S2/OpenWSFZ</td>
+<td>30 of 30 cycles with data (needs &gt;= 29)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Coverage (validity)</td>
+<td>S3/OpenWSFZ</td>
+<td>30 of 30 cycles with data (needs &gt;= 29)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Coverage (validity)</td>
+<td>S4/OpenWSFZ</td>
+<td>15 of 15 cycles with data (needs &gt;= 14)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Coverage (validity)</td>
+<td>S5/OpenWSFZ</td>
+<td>180 of 180 cycles with data (needs &gt;= 179)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Coverage (validity)</td>
+<td>S7/OpenWSFZ</td>
+<td>105 of 105 cycles with data (needs &gt;= 104)</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Coverage (validity)</td>
+<td>S8/OpenWSFZ</td>
+<td>5 of 5 cycles with data (needs &gt;= 4)</td>
+<td>PASS</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Overall verdict: MARGINAL</strong></p>
+<h3 id="excluded-from-gate-informational">Excluded From Gate (Informational)</h3>
+<ul>
+<li>ℹ️ %GR&amp;R gate changed to %StudyVar on 2026-10-14 (Captain); rows and reports before this date were graded on %Contribution and are not re-graded.</li>
+<li>ℹ️ FP event rate (S5/WSJT-X) not gated at N=120: 0/120 slots (event 0.0%; 95% UB 2.47%; decode 0.0%) — per-sweep Gate A was superseded by R&amp;R-011 (2026-09-08): at N=120 it cannot separate 'unchanged' from 'twice as bad'. See Gate A-W below for the ratified compliance verdict.</li>
+<li>ℹ️ FP event rate (S5/OpenWSFZ) not gated at N=120: 0/120 slots (event 0.0%; 95% UB 2.47%; decode 0.0%) — per-sweep Gate A was superseded by R&amp;R-011 (2026-09-08): at N=120 it cannot separate 'unchanged' from 'twice as bad'. See Gate A-W below for the ratified compliance verdict.</li>
+</ul>
+<h3 id="s6-off-air-wav-replay-k-3-sequential-wsjt-x-and-openwsfz-each-played-the-identical-schedule-in-turn-one-appraiser-at-a-time">S6 — Off-air WAV replay (K = 3, SEQUENTIAL: WSJT-X and OpenWSFZ each played the identical schedule in turn, one appraiser at a time)</h3>
+<p><em>Sequential design (Captain, 2026-10-15). Played together, WSJT-X's Qt ALSA capture stopped delivering audio after OpenWSFZ's residual pass delayed its capture thread (sol, B2BASE sweep 1 and the isolation runs), so S6 is played twice with one appraiser listening each time: first WSJT-X alone, then OpenWSFZ alone, the same WAVs in the same order and the same slots of the schedule, at different clock times. The two appraisers therefore heard two separate captures of the same recording (codec noise and timing differ slightly) and OpenWSFZ ran in a fresh process. <strong>Not pooled with a concurrent S6 row.</strong> S6-V2 stray lines, S6-V3 and S6-V7 are judged per pass. Every figure marked † compares the two programs: in this design the appraiser effect is the program AND the pass together, <strong>not separable</strong>. Within-appraiser figures keep their meaning.</em></p>
+<p><strong>First S6 row of the LINUX series [SEQUENTIAL passes] (tier standard).</strong> Tier <strong>standard</strong>: 60 WAVs x 3 trials = 180 plays on the 15 s grid; source = the WSJT-X-side WAV of the frozen reference-set corpus; peak-normalised to 0.9 as every scenario. No truth is assumed: the figures measure repeatability and reproducibility, not recall. Informational on its first battery.</p>
+<p><strong>Validity</strong> (a FAIL withholds this block only, the rest of the battery stands): S6-V1 PASS; S6-V2 PASS; S6-V3 PASS; S6-V4 PASS; S6-V5 PASS; S6-V7 PASS. <strong>S6-V2(d) onset: PASS</strong> (per-play median DT shift of 174 plays read, min +0.1, max +0.2 s, bar [+0.0, +0.3] s; 6 plays not read)</p>
+<p><strong>CPU and chain label:</strong> sol, AMD FX(tm)-8350 Eight-Core Processor, subtraction deadline ON, subtractionMaxThreads NOT READ BACK, SEQUENTIAL (each appraiser alone on the CPU), non-default ALSA chain (rate_converter samplerate_best). OpenWSFZ ran the product path with the subtraction deadline ON (per-play abandonment: UNKNOWN (0 of 0 pass lines in the window map to a play slot (formula only)): no sensitivity is given). Load average (1 / 5 / 15 min) at the start of the plays [0.49, 0.39, 0.37] and at the end [0.06, 0.18, 0.24].</p>
+<p><strong>Library loaded by the fresh pass-O daemon</strong> (read from the live process, once for this S6): <code>/home/claude/OpenWSFZ-v16/src/OpenWSFZ.Daemon/bin/Release/net10.0/linux-x64/publish/libft8.so</code>, SHA-256 <code>c60ddeac9addaccd4a2e18f90e71cfc140a9e00477ae4b59ae259a2beda84885</code> (pid 50026); S6-V5 PASS.</p>
+<p><em>The abandonment count below is for the SEQUENTIAL design (OpenWSFZ alone on the CPU) and is NOT comparable with the concurrent 10-14 dry run's 0 of 68.</em></p>
+<p><em>Daemon-log attribution (Architect amendment 5): each pass line belongs to the cycle of its adjacent Cycle line (formula only (no usable Cycle lines in the log)); the older formula is the cross-check: both rules agree on 0 lines and disagree on 0 (0 explained, 0 unexplained). 0 of 0 residual-pass lines in the window map to a play slot by the rule above = n/a (floor 90 %; by the formula and the Cycle line together n/a; plays slots with two lines: 0). Trusted only if that share holds, no slot has two lines, no disagreement is unexplained (explained = the formula one slot early and T - elapsed within 1.0 s before the cycle's end) and the time zone checks out; a pass runs on only some cycles, here 0 of 180 plays have a line, and no line means no pass ran). Play-start offset, player call time (S6-V2 a; it cannot see the sound's onset, see the onset row): min 0.0 s, max 0.0 s, tolerance ±0.25 s (a design number).</em></p>
+<p><strong>All plays</strong> (60 WAVs, 1215 signals in the non-hashed universe; WAV-clustered 95 % CIs)</p>
+<table>
+<thead>
+<tr>
+<th>figure</th>
+<th>WSJT-X</th>
+<th>OpenWSFZ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>within-appraiser consistency, own universe (decoded in all 3 of the trials it decoded in at least once)</td>
+<td>94.3 % [93.0, 95.5]</td>
+<td>91.5 % [89.6, 93.2]</td>
+</tr>
+<tr>
+<td>within-appraiser consistency, legacy (union universe; comparable with the 2026-06/07 rows)</td>
+<td>94.4 % [93.1, 95.6]</td>
+<td>92.5 % [90.9, 94.0]</td>
+</tr>
+<tr>
+<td>decodes per WAV (non-hashed, mean of 3 trials)</td>
+<td>19.39 [16.70, 22.08]</td>
+<td>16.97 [14.55, 19.41]</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Positive agreement between the appraisers</strong> † (rows both decoded / rows either decoded, per trial): <strong>85.0 % [82.9, 87.0]</strong>.</li>
+<li>Decodes per WAV, OpenWSFZ minus WSJT-X †: -2.43 [-2.99, -1.93].</li>
+<li>SNR delta (OpenWSFZ − WSJT-X) † over 3008 matched pairs: mean -1.96 dB [-2.44, -1.48], SD 3.40 dB.</li>
+<li>Cohen's κ † (union universe over trials): 0.2389 [0.1789, 0.2989] (rows 3645). <em>The both-negative cell exists only through trial-to-trial flicker, so κ mostly measures that; read it with the positive-agreement share.</em></li>
+</ul>
+<p><strong>Gage R&amp;R ANOVA on SNR</strong> (AIAG crossed, with interaction): 961 parts of 1215 candidate signals (those both appraisers decoded in every trial; <em>conditional on detection, so repeatability is understated and ndc overstated</em>).</p>
+<table>
+<thead>
+<tr>
+<th>component</th>
+<th>%StudyVar</th>
+<th>95 % CI</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>repeatability (EV)</td>
+<td>7.1 %</td>
+<td>[5.6, 8.7]</td>
+</tr>
+<tr>
+<td>appraiser (AV) †</td>
+<td>15.1 %</td>
+<td>[11.2, 19.0]</td>
+</tr>
+<tr>
+<td>part × appraiser (INT) †</td>
+<td>25.1 %</td>
+<td>[22.0, 28.4]</td>
+</tr>
+<tr>
+<td>total R&amp;R †</td>
+<td>30.1 %</td>
+<td>[26.5, 34.1]</td>
+</tr>
+<tr>
+<td>part-to-part (PV)</td>
+<td>95.4 %</td>
+<td>[94.0, 96.4]</td>
+</tr>
+</tbody>
+</table>
+<p>ndc 4.5 [3.9, 5.1]; appraiser means † -5.36 / -7.30 dB (WSJT-X / OpenWSFZ).</p>
+<p><strong>Sensitivity: WAVs with no abandoned play:</strong> not available (UNKNOWN (0 of 0 pass lines in the window map to a play slot (formula only)): no sensitivity is given).</p>
+<p><strong>Sound onset, from WSJT-X's own DT</strong> (DT of the replay minus DT of the live decode of the same recording, per play; the delay the replay chain added; positive = later): median of the per-play medians <strong>+0.10 s</strong> (P10 +0.10, P90 +0.10, min +0.10, max +0.20) over 174 plays with at least 3 matched rows (3218 rows in all). Descriptive, no bar yet; the keep-up run read +0.1 s.</p>
+<p><strong>Hashed rows</strong> (excluded from every figure above): WSJT-X 1.06 and OpenWSFZ 0.95 per play.</p>
+<p><strong>Order effect</strong> (Spearman, position in trial vs decodes per play): WSJT-X ρ 0.0437 (p 0.5605), OpenWSFZ ρ 0.0325 (p 0.6649).</p>
+<p><strong>Trial-index effect</strong> (mean non-hashed decodes per play, trial 1 / 2 / 3): WSJT-X [19.383, 19.517, 19.283]; OpenWSFZ [16.95, 16.95, 17.0]. Paired difference trial 3 − trial 1: WSJT-X -0.10 [-0.383, 0.15], OpenWSFZ +0.05 [-0.333, 0.417].</p>
+<p><strong>Per band</strong> (descriptive; 15 WAVs per band at the standard tier: wide intervals, no comparison between bands):</p>
+<table>
+<thead>
+<tr>
+<th>band</th>
+<th>WAVs</th>
+<th>consistency WSJT-X</th>
+<th>consistency OpenWSFZ</th>
+<th>positive agreement</th>
+<th>decodes/WAV WSJT-X</th>
+<th>decodes/WAV OpenWSFZ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>17m</td>
+<td>15</td>
+<td>93.7 %</td>
+<td>89.4 %</td>
+<td>82.7 %</td>
+<td>21.42</td>
+<td>18.40</td>
+</tr>
+<tr>
+<td>20m</td>
+<td>15</td>
+<td>94.5 %</td>
+<td>88.7 %</td>
+<td>82.8 %</td>
+<td>21.13</td>
+<td>17.73</td>
+</tr>
+<tr>
+<td>40m</td>
+<td>15</td>
+<td>94.6 %</td>
+<td>94.5 %</td>
+<td>87.1 %</td>
+<td>27.44</td>
+<td>24.60</td>
+</tr>
+<tr>
+<td>80m</td>
+<td>15</td>
+<td>94.9 %</td>
+<td>93.7 %</td>
+<td>90.8 %</td>
+<td>7.58</td>
+<td>7.13</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="S6 six-panel figure" src="s6/s6_figure.png" /></p>
+<p>Counts by sun state of the WAVs played: {'day': 31, 'night': 15, 'twilight': 14}. Per-WAV gain applied before playback is in <code>s6-wavlist.json</code>.</p>
+<h3 id="audio-setup-sampler-194">Audio-setup sampler (#194)</h3>
+<ul>
+<li><strong>Sampler output: PARTIAL</strong> — coverage 0.0 % of 0 s (heartbeats with no gap over 70 s; max gap 0.0 s; PARTIAL below 98 %).</li>
+<li>Worker crashes: <strong>21</strong>; restarts: <strong>0</strong>.</li>
+<li>First (cold) sample None ms; warm sample max None ms.</li>
+<li>Setup changes logged: <strong>0</strong>; <code>unverified_start_diff</code> (excluded from the join): 0.</li>
+<li><code>VBVMR_IsParametersDirty</code>: 0 calls, 0 returned non-zero, longest loop 0 calls.</li>
+<li>Scan join window: detected_utc in [S-30 s, S+40 s].</li>
+<li>Scan-flagged slots joined: not yet computed (run <code>summarize.py &lt;jsonl&gt; --flagged &lt;flagged_slots.csv&gt;</code> after the scan).</li>
+<li>Unavailable sources: ['sampler: gave up after restarts']</li>
+</ul>
+<h2 id="s3c-start-time-edge-guard">S3c start-time edge guard</h2>
+<ul>
+<li>Flag state: <code>subtractionEnabled = unknown</code>  (reference rates from a flag-OFF edge run: labelled, never pooled)</li>
+<li>Build: <code>37897ef3f3875a8c6e9f6cb3d926a3e72e893aa2</code>  DLL SHA-256 prefix: <code>c60ddeac9addaccd</code></li>
+<li>Scenario SHA-256: <code>dc3a3fe87de0f227bf51e952cd085888ef3c873cc2a912f345c909a0af9604aa</code></li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>decoder</th>
+<th>part</th>
+<th style="text-align: right;">L (s)</th>
+<th style="text-align: right;">X / 32</th>
+<th style="text-align: right;">cycles with &gt;= 1 decode</th>
+<th style="text-align: right;">r_ref</th>
+<th style="text-align: right;">k*</th>
+<th>row</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>WSJT-X</td>
+<td>S3c-L90</td>
+<td style="text-align: right;">+2.75</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">4 of 4</td>
+<td style="text-align: right;">0.893</td>
+<td style="text-align: right;">24</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>WSJT-X</td>
+<td>S3c-L50</td>
+<td style="text-align: right;">+3.00</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0 of 4</td>
+<td style="text-align: right;">0.000</td>
+<td style="text-align: right;">0</td>
+<td>DESCRIPTIVE (k* = 0)</td>
+</tr>
+<tr>
+<td>WSJT-X</td>
+<td>S3c-E90</td>
+<td style="text-align: right;">-1.75</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">4 of 4</td>
+<td style="text-align: right;">0.893</td>
+<td style="text-align: right;">24</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>WSJT-X</td>
+<td>S3c-E50</td>
+<td style="text-align: right;">-2.00</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">4 of 4</td>
+<td style="text-align: right;">0.843</td>
+<td style="text-align: right;">22</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>OpenWSFZ</td>
+<td>S3c-L90</td>
+<td style="text-align: right;">+2.75</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">4 of 4</td>
+<td style="text-align: right;">0.893</td>
+<td style="text-align: right;">24</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>OpenWSFZ</td>
+<td>S3c-L50</td>
+<td style="text-align: right;">+3.00</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0 of 4</td>
+<td style="text-align: right;">0.000</td>
+<td style="text-align: right;">0</td>
+<td>DESCRIPTIVE (k* = 0)</td>
+</tr>
+<tr>
+<td>OpenWSFZ</td>
+<td>S3c-E90</td>
+<td style="text-align: right;">-1.75</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">4 of 4</td>
+<td style="text-align: right;">0.893</td>
+<td style="text-align: right;">24</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>OpenWSFZ</td>
+<td>S3c-E50</td>
+<td style="text-align: right;">-2.00</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0 of 4</td>
+<td style="text-align: right;">0.282</td>
+<td style="text-align: right;">4</td>
+<td>DESCRIPTIVE (cycle-clustered, effective n ~ cycles)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="rows">Rows</h3>
+<ul>
+<li><strong>S3c-WSJT-X (validity):</strong> PASS</li>
+<li><strong>S3c-OWSFZ (guard):</strong> PASS</li>
+</ul>
+<p>A FAIL of the OpenWSFZ guard is a flag, not a verdict (one battery's 32 signals per part cannot tell a regression from bad luck at the 1 % level). ~8 % chance of at least one false FAIL somewhere per battery (4 parts x 2 decoders at 1 %), accepted by the spec. Counts only (NFR-021).</p>
+<p>OpenWSFZ S3c-E50 (E -2.00) is a DESCRIPTIVE row from the battery after 2026-10-05 (Architect ruling 4c): the cell passes or fails a whole cycle at a time, so read 'cycles with &gt;= 1 decode, of 4' beside the count; the early-side guard is S3c-E90.
+- WSJT-X: planted slots with any decode pass 8/8; planted texts in the wrong cycle: 0
+- OpenWSFZ: planted slots with any decode pass 8/8; planted texts in the wrong cycle: 0</p>
+<h2 id="decode-time-on-sol-older-hardware">Decode time on sol (older hardware)</h2>
+<p>OpenWSFZ's own whole-decode time per cycle (all rounds), from the daemon log. AMD FX-8350, 8 logical processors. S3c cycles are inside "other".</p>
+<table>
+<thead>
+<tr>
+<th>Scenario</th>
+<th style="text-align: right;">Cycles</th>
+<th style="text-align: right;">Decodes per cycle, median / max</th>
+<th style="text-align: right;">Elapsed ms, median</th>
+<th style="text-align: right;">p95</th>
+<th style="text-align: right;">max</th>
+<th style="text-align: right;">over 13 s</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S1</td>
+<td style="text-align: right;">30</td>
+<td style="text-align: right;">1 / 1</td>
+<td style="text-align: right;">307</td>
+<td style="text-align: right;">331</td>
+<td style="text-align: right;">340</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>S1b</td>
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">1 / 1</td>
+<td style="text-align: right;">295</td>
+<td style="text-align: right;">375</td>
+<td style="text-align: right;">375</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>S2</td>
+<td style="text-align: right;">30</td>
+<td style="text-align: right;">1 / 1</td>
+<td style="text-align: right;">305</td>
+<td style="text-align: right;">338</td>
+<td style="text-align: right;">341</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>S3</td>
+<td style="text-align: right;">30</td>
+<td style="text-align: right;">1 / 1</td>
+<td style="text-align: right;">517</td>
+<td style="text-align: right;">564</td>
+<td style="text-align: right;">574</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>S4</td>
+<td style="text-align: right;">15</td>
+<td style="text-align: right;">9 / 10</td>
+<td style="text-align: right;">496</td>
+<td style="text-align: right;">657</td>
+<td style="text-align: right;">657</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>S5</td>
+<td style="text-align: right;">180</td>
+<td style="text-align: right;">0 / 0</td>
+<td style="text-align: right;">250</td>
+<td style="text-align: right;">290</td>
+<td style="text-align: right;">304</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td><strong>S6 (real recordings)</strong></td>
+<td style="text-align: right;">205</td>
+<td style="text-align: right;">17 / 45</td>
+<td style="text-align: right;"><strong>1829</strong></td>
+<td style="text-align: right;"><strong>2792</strong></td>
+<td style="text-align: right;"><strong>3503</strong></td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>S7</td>
+<td style="text-align: right;">105</td>
+<td style="text-align: right;">1 / 2</td>
+<td style="text-align: right;">377</td>
+<td style="text-align: right;">597</td>
+<td style="text-align: right;">667</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>S8</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">10 / 10</td>
+<td style="text-align: right;">678</td>
+<td style="text-align: right;">939</td>
+<td style="text-align: right;">939</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>other</td>
+<td style="text-align: right;">55</td>
+<td style="text-align: right;">0 / 8</td>
+<td style="text-align: right;">260</td>
+<td style="text-align: right;">559</td>
+<td style="text-align: right;">761</td>
+<td style="text-align: right;">0</td>
+</tr>
+</tbody>
+</table>
+<p>Abandoned cycles: 0; native errors: 0 (whole log).</p>
+<h2 id="section-5-recommendations">Section 5 — Recommendations</h2>
+<p>No gate FAILED. One metric is MARGINAL.</p>
+<ol>
+<li><strong>The station settings do not recover the S7, S8 or S3c-E50 losses.</strong> They are therefore not explained by the code-default settings. The cause is still untested.</li>
+<li><strong>Cause found by the diagnostic replay (2026-12-04; see <code>s7-diagnostic-replay.md</code> in this folder):</strong> the decoder cannot subtract a signal that starts before the first sample of its window, and on this host every S7 and S8 signal does. The same audio delayed 0.5 s reads S7 190/215 (129 as recorded), S8 55/60, S3c-E50 32/32 (a second limit: the candidate search starts at -1.6 s). On the station's own logs about 1 % of decodes start before the window. Fix: Architect's spec, Developer's build.</li>
+<li><strong>S6 and decode time:</strong> the station settings read 16.97 against 16.70 decodes per WAV and cost about 0.5 s more at the median on real audio on this host. One run each; no cycle abandoned, longest 3.5 s.</li>
+<li><strong>Not covered:</strong> issue #327's early decode (not merged); the captured-audio scan (not run for <code>sol</code>); the audio-setup sampler (Windows only; its crashes here are expected).</li>
+<li><strong>Stale wording in the generated S6 block:</strong> "subtraction deadline ON" and "residual-pass lines" belong to the removed classic decoder.</li>
+</ol>
+<h2 id="section-6-historical-trend-every-full-s1s8-sweep-to-date">Section 6 — Historical trend: every full S1–S8 sweep to date</h2>
+<p><strong>HK-031:</strong> this section is the table of the default-settings sweep (<code>2026-12-03-37897ef-LINUX-sol</code>) carried forward with this run's one row appended and footnotes 31-32 added; footnotes 1-30 are copied verbatim. <code>%GR&amp;R</code> is AIAG %Contribution, as in the earlier rows. The classic-decoder sweeps run on <code>sol</code> since 2026-10-11 are not rows of this table. S7/S8 are the "all"/overall decode-recovery percentages. The final column is OpenWSFZ's pooled S7+S8 matched-decode count as a percentage of WSJT-X's own.</p>
+<p><strong>S4/κ is not a column in this table</strong> (duplicate-row attribution defect, fixed at source from
+<code>4584900d</code> onward; it annotates no cell here, so it carries no footnote number).</p>
+<table>
+<thead>
+<tr>
+<th>Date</th>
+<th>SHA</th>
+<th>S1 %GR&amp;R</th>
+<th>S2 %GR&amp;R</th>
+<th>S3 %GR&amp;R</th>
+<th>S5 FP (WSJT-X / OpenWSFZ)</th>
+<th>S7 recovery (WSJT-X / OpenWSFZ)</th>
+<th>S8 decode rate (WSJT-X / OpenWSFZ)</th>
+<th>OpenWSFZ, % of WSJT-X (S7+S8 pooled, excl. FP)¹</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2026-06-06</td>
+<td><code>4c34ef6</code></td>
+<td>32.0% <strong>FAIL</strong></td>
+<td>0.0%</td>
+<td>3.8%</td>
+<td>0.0% / 0.0%</td>
+<td>78.5% / 47.3%</td>
+<td>—</td>
+<td>60.27%²</td>
+</tr>
+<tr>
+<td>2026-06-06</td>
+<td><code>6bab388</code></td>
+<td>6.5%</td>
+<td>0.0%</td>
+<td>3.9%</td>
+<td>0.0% / 0.0%</td>
+<td>77.4% / 46.2%</td>
+<td>—</td>
+<td>59.72%²</td>
+</tr>
+<tr>
+<td>2026-06-07</td>
+<td><code>4b3a4ca</code></td>
+<td>1.4%</td>
+<td>0.0%</td>
+<td>3.4%</td>
+<td>0.0% / 0.0%</td>
+<td>76.3% / 54.8%</td>
+<td>95.0% / 86.7%</td>
+<td>80.47%</td>
+</tr>
+<tr>
+<td>2026-06-14</td>
+<td><code>815b652</code></td>
+<td>0.3%</td>
+<td>0.0%</td>
+<td>3.0%</td>
+<td>0.0% / 0.0%</td>
+<td>77.4% / 50.5%</td>
+<td>95.0% / 83.3%</td>
+<td>75.19%</td>
+</tr>
+<tr>
+<td>2026-06-20</td>
+<td><code>6e821fa</code></td>
+<td>0.4%</td>
+<td>0.0%</td>
+<td>3.0%</td>
+<td>0.0% / <strong>91.7% FAIL</strong>³</td>
+<td>92.6% / 70.2%</td>
+<td>93.3% / 86.7%</td>
+<td>79.61%</td>
+</tr>
+<tr>
+<td>2026-06-22</td>
+<td><code>f11f438</code></td>
+<td>0.4%</td>
+<td>0.0%</td>
+<td>3.1%</td>
+<td>0.0% / 0.0%</td>
+<td>94.0% / 74.4%</td>
+<td>93.3% / 86.7%</td>
+<td>82.17%</td>
+</tr>
+<tr>
+<td>2026-07-04</td>
+<td><code>793a298</code></td>
+<td>0.5%</td>
+<td>0.0%</td>
+<td>3.4%</td>
+<td>0.0% / 0.0%</td>
+<td>96.3% / 73.0%</td>
+<td>93.3% / 86.7%</td>
+<td>79.47%</td>
+</tr>
+<tr>
+<td>2026-08-05</td>
+<td><code>3bd4cd0</code></td>
+<td>7.2%</td>
+<td>0.0%</td>
+<td>3.6%</td>
+<td>0.0% / 0.0%</td>
+<td>96.3% / 70.2%</td>
+<td>93.3% / 83.3%</td>
+<td>76.43%</td>
+</tr>
+<tr>
+<td>2026-08-15</td>
+<td><code>8d6e1b1</code></td>
+<td>0.5%</td>
+<td>0.0%</td>
+<td>1.4%</td>
+<td>0.0% / 0.8%</td>
+<td>95.3% / 74.4%</td>
+<td>93.3% / 86.7%</td>
+<td>81.23%</td>
+</tr>
+<tr>
+<td>2026-08-21</td>
+<td><code>7d36038</code></td>
+<td>0.3%</td>
+<td>0.0%</td>
+<td>0.4%</td>
+<td>0.0% / 0.8%</td>
+<td>95.3% / 68.4%</td>
+<td>96.7% / 83.3%</td>
+<td>74.90%</td>
+</tr>
+<tr>
+<td>2026-08-22</td>
+<td><code>f5dec23</code></td>
+<td>0.4%</td>
+<td>0.0%</td>
+<td>0.4%</td>
+<td>0.0% / <strong>3.3% FAIL</strong>⁴</td>
+<td>98.1% / 79.5%</td>
+<td>91.7% / 91.7%</td>
+<td>84.96%</td>
+</tr>
+<tr>
+<td>2026-08-27</td>
+<td><code>22b749c</code></td>
+<td>0.3%</td>
+<td>0.0%</td>
+<td>0.4%</td>
+<td>0.0% / 0.0%</td>
+<td>97.7% / 78.6%</td>
+<td>96.7% / 91.7%</td>
+<td>83.58%</td>
+</tr>
+<tr>
+<td>2026-08-29</td>
+<td><code>872ba65</code></td>
+<td>0.25%</td>
+<td>0.0%</td>
+<td>18.65%⁵</td>
+<td>0.0% / <strong>7.66% FAIL</strong></td>
+<td>93.0% / 74.0%</td>
+<td>96.7% / 91.7%</td>
+<td>82.95%</td>
+</tr>
+<tr>
+<td>2026-08-30/31</td>
+<td><code>2e60949</code></td>
+<td>0.27%</td>
+<td>0.0%</td>
+<td>0.44%</td>
+<td>0.0% / 5.15%⁶</td>
+<td>98.1% / 82.8%⁷</td>
+<td>91.7% / 91.7%</td>
+<td>87.59%</td>
+</tr>
+<tr>
+<td>2026-09-02</td>
+<td><code>3b52608</code></td>
+<td>0.22%</td>
+<td>0.0%</td>
+<td>0.55%</td>
+<td>0.0% / <strong>14.61% FAIL</strong></td>
+<td>94.4% / 83.7%</td>
+<td>100.0% / 91.7%</td>
+<td>89.35%</td>
+</tr>
+<tr>
+<td>2026-09-03</td>
+<td><code>35378b9</code></td>
+<td>0.21%</td>
+<td>0.0%</td>
+<td>0.55%</td>
+<td>0.0% / 10.12% FAIL</td>
+<td>96.3% / 81.4%</td>
+<td>95.0% / 91.7%</td>
+<td>87.12%</td>
+</tr>
+<tr>
+<td>2026-09-06</td>
+<td><code>4c7d5ad</code></td>
+<td>0.24%</td>
+<td>0.00%</td>
+<td>0.40%</td>
+<td>0.0% / 12.42% FAIL⁸</td>
+<td>98.14% / 79.07%</td>
+<td>100.00% / 88.33%</td>
+<td>82.29%</td>
+</tr>
+<tr>
+<td>2026-09-07</td>
+<td><code>4cc1984</code></td>
+<td>0.20%</td>
+<td>0.0%</td>
+<td>0.59%</td>
+<td>0.0% / 6.33% FAIL⁹</td>
+<td>99.07% / 79.07%</td>
+<td>91.67% / 91.67%</td>
+<td>83.96%</td>
+</tr>
+<tr>
+<td>2026-09-12</td>
+<td><code>fbf8c0b5</code></td>
+<td>0.37%</td>
+<td>0.0%</td>
+<td>0.35%</td>
+<td>0.0% / 0.0%¹⁰</td>
+<td>87.44% / 82.79%</td>
+<td>93.33% / 91.67%</td>
+<td>95.49%¹¹</td>
+</tr>
+<tr>
+<td>2026-09-12/13</td>
+<td><code>4584900d #1</code></td>
+<td>0.18%</td>
+<td>0.0%</td>
+<td>0.55%</td>
+<td>0.0% / 0.0%¹³</td>
+<td>95.35% / 76.74%</td>
+<td>98.33% / 91.67%</td>
+<td>83.33%</td>
+</tr>
+<tr>
+<td>2026-09-13</td>
+<td><code>4584900d #2</code></td>
+<td>0.20%</td>
+<td>0.0%</td>
+<td>0.43%</td>
+<td>0.0% / 0.0%¹³</td>
+<td>100.00% / 80.00%</td>
+<td>91.67% / 91.67%</td>
+<td>84.07%</td>
+</tr>
+<tr>
+<td>2026-09-13</td>
+<td><code>4584900d #3</code></td>
+<td>0.20%</td>
+<td>0.0%</td>
+<td>0.43%</td>
+<td>0.0% / 0.0%¹³</td>
+<td>95.35% / 82.79%</td>
+<td>95.00% / 91.67%</td>
+<td>88.93%</td>
+</tr>
+<tr>
+<td>2026-09-13</td>
+<td><code>4584900d #4</code></td>
+<td>0.30%</td>
+<td>0.0%</td>
+<td>0.60%</td>
+<td>0.0% / 0.0%¹³</td>
+<td>96.28% / 82.33%</td>
+<td>91.67% / 91.67%</td>
+<td>88.55%</td>
+</tr>
+<tr>
+<td>2026-09-13</td>
+<td><code>4584900d #5</code></td>
+<td>0.20%</td>
+<td>0.0%</td>
+<td>0.60%</td>
+<td>0.0% / 0.0%¹³</td>
+<td>99.07% / 84.19%</td>
+<td>95.00% / 91.67%</td>
+<td>87.41%</td>
+</tr>
+<tr>
+<td>2026-09-13</td>
+<td><code>4584900d #6</code></td>
+<td>0.20%</td>
+<td>0.0%</td>
+<td>0.50%</td>
+<td>0.0% / 0.0%¹³</td>
+<td>97.21% / 80.47%</td>
+<td>91.67% / 91.67%</td>
+<td>86.36%</td>
+</tr>
+<tr>
+<td>2026-09-14</td>
+<td><code>db3a3085</code></td>
+<td>0.19%</td>
+<td>0.0%</td>
+<td>0.75%</td>
+<td>0.0% / 0.83%¹⁴</td>
+<td>94.42% / 81.86%</td>
+<td>96.67% / 91.67%</td>
+<td>88.51%</td>
+</tr>
+<tr>
+<td>2026-09-23</td>
+<td><code>decoding_improvement@84cac119</code>¹⁵</td>
+<td>0.19%</td>
+<td>0.0%</td>
+<td>0.72%</td>
+<td>0.0% / 0.0%¹³</td>
+<td>90.70% / 83.72%</td>
+<td>91.67% / 91.67%</td>
+<td>94.00%¹¹ ¹²</td>
+</tr>
+<tr>
+<td><strong>2026-09-29</strong></td>
+<td><strong><code>feat/sub-feas-native-subtraction@0d6b1937</code>, flag OFF¹⁶</strong></td>
+<td><strong>0.39%</strong></td>
+<td><strong>0.0%</strong></td>
+<td><strong>0.73%</strong></td>
+<td><strong>0.0% / 0.0%¹⁸</strong></td>
+<td><strong>94.42% / 77.21%</strong></td>
+<td><strong>93.33% / 91.67%</strong></td>
+<td><strong>85.66%¹⁷</strong></td>
+</tr>
+<tr>
+<td><strong>2026-09-29</strong></td>
+<td><strong><code>feat/sub-feas-native-subtraction@0d6b1937</code>, flag ON¹⁶</strong></td>
+<td><strong>0.28%</strong></td>
+<td><strong>0.0%</strong></td>
+<td><strong>0.51%</strong></td>
+<td><strong>0.0% / 0.0%¹⁸</strong></td>
+<td><strong>96.28% / 80.93%</strong></td>
+<td><strong>93.33% / 91.67%</strong></td>
+<td><strong>87.40%¹⁷</strong></td>
+</tr>
+<tr>
+<td>2026-10-02</td>
+<td><code>main@cddd7e34</code>, flag ON, run 1 (baseline)¹⁹</td>
+<td>0.14%</td>
+<td>0.0%</td>
+<td>0.51%</td>
+<td>0.0% / 0.0%²¹</td>
+<td>95.35% / 79.53%</td>
+<td>91.67% / 91.67%</td>
+<td>86.92%²²</td>
+</tr>
+<tr>
+<td><strong>2026-10-03</strong></td>
+<td><strong><code>main@cddd7e34</code>, flag ON, run 2 (confirmation)</strong>²⁰</td>
+<td>0.19%</td>
+<td>0.0%</td>
+<td>0.71%</td>
+<td>0.0% / 0.0%</td>
+<td>99.07% / 82.79%</td>
+<td>93.33% / 91.67%</td>
+<td>86.62%²²</td>
+</tr>
+<tr>
+<td><strong>2026-10-04</strong></td>
+<td><strong><code>main@766f9cc2</code>, flag ON, first sweep after #122 step 4 (shim 20260058)</strong>²³</td>
+<td>0.17%</td>
+<td>0.0%</td>
+<td>0.72%</td>
+<td>0.0% / 0.0%²⁴</td>
+<td>97.21% / 83.26%</td>
+<td>91.67% / 91.67%</td>
+<td>88.64%²⁵</td>
+</tr>
+<tr>
+<td><strong>2026-10-08</strong></td>
+<td><strong><code>feat/osd-sign-fix@3276573b</code>, flag ON, the OSD sign-fix build (shim 20260060)</strong>²⁶</td>
+<td>0.41%</td>
+<td>0.0%</td>
+<td>0.67%</td>
+<td>0.0% / 0.0%²⁷</td>
+<td>99.07% / 82.79%</td>
+<td>91.67% / 91.67%</td>
+<td>86.94%²⁸</td>
+</tr>
+<tr>
+<td><strong>2026-12-03</strong></td>
+<td><strong><code>main@37897ef3</code>, LEAN decoder, v1.6 (shim 20260087), host <code>sol</code> (Linux)</strong>²⁹</td>
+<td>0.22%</td>
+<td>0.0%</td>
+<td>1.46%</td>
+<td>0.0% / 0.0%</td>
+<td>96.28% / 60.00%</td>
+<td>91.67% / 83.33%</td>
+<td>68.32%³⁰</td>
+</tr>
+<tr>
+<td><strong>2026-12-03</strong></td>
+<td><strong><code>main@37897ef3</code>, LEAN decoder, v1.6, host <code>sol</code>, STATION decoder settings</strong>³¹</td>
+<td>0.24%</td>
+<td>0.0%</td>
+<td>1.63%</td>
+<td>0.0% / 0.0%</td>
+<td>95.35% / 59.07%</td>
+<td>91.67% / 83.33%</td>
+<td>68.08%³²</td>
+</tr>
+</tbody>
+</table>
+<p>¹ Value = pooled(OpenWSFZ S7+S8 matched decodes) ÷ pooled(WSJT-X S7+S8 matched decodes) × 100,
+computed directly from each run's own <code>S7_matched.csv</code>/<code>S8_matched.csv</code> counts where available in
+the QA worktree, else derived from published integers. For <code>2026-09-23</code> (this run): S7 195/215
+(WSJT-X) vs 180/215 (OpenWSFZ); S8 55/60 (WSJT-X) vs 55/60 (OpenWSFZ); pooled 235/250 = 94.00%.</p>
+<p>² <code>4c34ef6</code> and <code>6bab388</code> (2026-06-06) predate S8's introduction — their footnote-1 figure is
+S7-only. One fact, stated as shared, not as a "first" — legitimately reused across exactly these
+two rows.</p>
+<p>³ Plain decode-rate era (pre R&amp;R-004 ratified UB gate); not the same metric as later rows, fixed
+under D-009. Not comparable to the UB figures below it.</p>
+<p>⁴ Second-ever ratified-gate FAIL, N=120 (pre R&amp;R-009 default restriction).</p>
+<p>⁵ Not comparable to the S1–S3 series above it — confounded by a harness playback-timing defect
+discovered in that same run (<code>872ba65</code>'s Section 5, Finding 1), not a decoder result.</p>
+<p>⁶ N=120 (<code>resume_study.py</code> artefact — R&amp;R-009's N=60 restriction not applied on resume), not the
+routine N=60 battery. PASS at this N; not directly comparable to the N=60 rows around it.</p>
+<p>⁷ S7 figure is from a 2026-08-31 targeted re-run (<code>results/2026-08-31-2e60949/</code>), same SHA.</p>
+<p>⁸ <code>4c7d5ad</code> (2026-09-06) ran under the OLD single-gate S5 architecture (N=60 per R&amp;R-009), before
+the Gate A/Check B split introduced the following row — its 12.42% is that run's own 95% UB
+(3/60 events), not directly comparable to the post-split N=120 Gate A rows around it. (Placed here,
+after <code>872ba65</code>/<code>2e60949</code>/<code>3b52608</code>/<code>35378b9</code> in the numbering, because <code>4c7d5ad</code> was added back
+into this table later — see the Section 1 history of prior reports — but its <strong>row</strong> always sat at
+its correct chronological date; only the <em>number</em> trailed the row's own re-insertion.)</p>
+<p>⁹ <strong>First run scored under R&amp;R-010's Gate A / Check B split</strong> (ratified 2026-09-06 20:29 UTC;
+<code>4c7d5ad</code>, footnote 8, ran earlier that same day under the old architecture and does not qualify).
+The figure shown is <strong>Gate A</strong> (AWGN, parts 0/1, N=120). <strong>Check B</strong> (narrowband, parts 2/3, N=60) is scored
+separately: 0/60, PASS, never pooled with Gate A. <code>a3738fc</code> (2026-07-04, a targeted N=300
+S5-only confirmatory run, 8/300, PASS) is not in this table — not a full battery.</p>
+<p>¹⁰ <strong>The one and only first run under R&amp;R-011</strong> (2026-09-08): per-sweep Gate A becomes INFO only
+from here on, superseded by the trailing-window Gate A-W/Gate A-Δ (≥480-AWGN-slot window). Gate
+A-W PASS (14/480=2.917%, 95% UB 4.522%), FRAGILE (leave-one-out flips the verdict).</p>
+<p>¹¹ <strong>Reference-driven, not an OpenWSFZ improvement — this row and the <code>2026-09-23</code> row below
+share the same mechanism and reuse this note (Architect finding, 2026-09-23 16:34Z; QA
+footnoted 2026-09-25, HK-022, fixed where it lives — previously this cell carried no
+qualifier at all).</strong> This row's 95.49% (the series high until the row below) is carried by
+WSJT-X's own S7 recovery dropping to 87.44% — the N=215-era low for that appraiser: every row
+from <code>6e821fa</code> onward, once S7 moved to its current 215-message design, sat ≥92.6%, and the
+earlier N=93-era sweeps ran 76.3–78.5%, below this reading — not by OpenWSFZ moving (82.79%,
+within its established 170–180/215 range since <code>2e60949</code>). 🛑 <strong>Do not cite 95.49% (or the row
+below's 94.00%) as an OpenWSFZ-vs-WSJT-X gain</strong> — read both through the same S7 instrument-suspect
+flag every S7 movement carries under this table's own standing rule, not as narrowing the gap.</p>
+<p>¹² <strong><code>2026-09-23</code>'s own counterfactual (Architect arithmetic, 2026-09-23 16:34Z, from this row's
+own integers; footnote 11 above is the general framing this specific number supports — Section 5
+of this report separately struck the underlying S7 P2 cell as instrument-suspect, no action
+needed).</strong> WSJT-X's S7 fall on this row is concentrated almost entirely in one cell: P2 read 3/15
+against a constant 15/15 in every comparable row. Restoring P2 to its usual 15/15 (+12) gives a
+counterfactual WSJT-X S7 of 207/215 and a counterfactual pooled ratio of 235/262 ≈ <strong>89.7%</strong> — in
+line with the <code>db3a3085</code> row's 88.51%, not a step up. The published 94.00% is not wrong, but it is
+this row's noisiest single input, not evidence of an OpenWSFZ gain.</p>
+<p>¹³ <strong>The <code>4584900d</code> same-build repeat-measurement batch (sweeps #1–#6), not itself a "first" of
+anything</strong> — a distinct fact from footnote 10 above, given its own number rather than folded into
+it, precisely because reusing a footnote whose own text claims uniqueness would misdescribe six
+non-first rows. Gate A-W PASS (8/480=1.667%, 95% UB 2.987%), identical across all six sweeps since
+none contributed a new AWGN event; not FRAGILE. <strong>Reused a third time for <code>2026-09-23</code></strong> (this
+run) — a different, later fact than either sweep-batch use above, but the identical <em>statement</em>
+("this row's own sweep added zero new S5 events, so its Gate A-W/Gate A-Δ reading is carried
+entirely by other sweeps' events") — permitted under this table's own footnote rule because it is
+genuinely the same fact, not a coincidence of wording.</p>
+<p>¹⁴ <strong><code>db3a3085</code>'s own S5 Gate A-W/Gate A-Δ reading — a distinct fact again, not the same
+number as 10 or 13.</strong> This sweep is the first to register a new AWGN event since the batch above,
+so its figures differ from every row footnotes 10 and 13 cover. Gate A-W PASS (1/480=0.208%, 95%
+UB 0.984%), not FRAGILE (all four single-sweep leave-one-out deletions leave the verdict
+unchanged). Gate A-Δ PASS (1/120 vs 0/360, Fisher p=0.2500) — the eight <code>4584900d</code>-batch-era
+events have fully aged out of the trailing window by this sweep, leaving only this run's own
+single new event (see Section 5).</p>
+<p>¹⁵ <strong>First row in this table on a <code>decoding_improvement</code> branch build, not <code>main</code></strong> — see the
+correction note under the header table. SHA column shows <code>branch@commit-short</code> rather than a bare
+SHA for this reason; every other row is implicitly <code>main</code> (or a feature branch merged into it by
+the date shown). <code>decoding_improvement</code>@<code>84cac119</code> carries <code>DENSITY-REMEDY</code> Stage 1's shipped
+suppression default (shim <code>20260054</code>, <code>suppression_triple=[-5,15,1]</code>) on top of the same
+<code>PASSBAND-140</code> base <code>db3a3085</code> already tested (shim <code>20260051</code> there vs <code>20260054</code> here) — so a
+small difference from the <code>main</code>-branch envelope this table mostly documents is licensed, not a
+regression signal on its own; see Section 1/5 for the full framing. This run's own S5 Gate A-W/
+Gate A-Δ reading carries zero new events from this sweep itself — see footnote 13's third use,
+immediately above. Its own pooled-ratio reading (94.00%) is reference-driven, not an OpenWSFZ
+gain — see footnotes 11–12.</p>
+<p>¹⁶ <strong>A same-day paired measurement, not two independent sweeps: first rows on the SUB-FEAS native
+subtraction build</strong> (<code>feat/sub-feas-native-subtraction</code> @ <code>0d6b1937</code>, shim <code>20260055</code>, <code>main</code>
+lineage, <code>libft8.dll</code> SHA-256 <code>5a6a4dc0…e38c5</code>). The two rows are the <strong>identical DLL and config</strong>,
+differing only in <code>decoder.subtractionEnabled</code>: OFF is the control (the design's "flag OFF leaves
+output unchanged" path), ON is the measurement. OFF ran first; ON began about 5 minutes after OFF
+ended. The SHA column shows <code>branch@commit-short</code> and the flag state; the analyser's own SHA field
+for these runs (<code>62e8e74a</code>, the QA tooling worktree) is wrong — see the correction under the header
+table. Both rows also carry a first-time S1 signature not seen in the 13 preceding sweeps in <code>trend.csv</code> (2026-09-02 onward): OpenWSFZ
+S1 SNR bias of +1.45 dB (OFF) and +1.18 dB (ON) against 0.82–1.12 dB (this section's own
+<code>trend.csv</code> column), see Section 5, item 5. That signature is present with the flag OFF, so it is
+not attributable to subtraction; the flag-OFF control then showed it is identical (+1.45 dB) in the
+merge-base, the <code>decoding_improvement</code> DLL and this build, so it is <strong>neither this change nor the
+build lineage</strong> (cause: the captured audio or configuration, unseparated).</p>
+<p>¹⁷ Same derivation as footnote 1, from each run's own <code>S7_matched.csv</code> / <code>S8_matched.csv</code>. <strong>OFF:</strong>
+S7 203/215 (WSJT-X) vs 166/215 (OpenWSFZ); S8 55/60 vs 55/60; pooled 221/258 = 85.66%. <strong>ON:</strong> S7
+207/215 vs 174/215; S8 55/60 vs 55/60; pooled 229/262 = 87.40%. 🛑 <strong>Reference-driven and
+instrument-noise-sized — do not cite the 1.74 pp movement between these two rows as an OpenWSFZ gain, nor
+as an effect of the subtraction flag.</strong> WSJT-X, whose decoder did not change, moved by +4 S7
+messages between the same two runs (6 flips up, 2 down on identical seeds), and OpenWSFZ's +8 sits
+inside its own 165–181/215 range since the N=215 design (footnote 11's framing). See Section 2.</p>
+<p>¹⁸ <strong>Both rows: this sweep itself contributed ZERO new AWGN events</strong> (0/120 each) — the same
+statement as footnote 13's third use, so Gate A-W/Gate A-Δ read 1/480 and 0/120 vs 1/360 for both
+(the single event still inside the window is <code>db3a3085</code>'s). Check B (narrowband) 0/60 both. The
+flag-ON row's 0/120 is the operative safety reading for the subtraction build (no phantom decodes
+on signal-free AWGN slots); at N=120 its 95% upper bound is 2.47%, so it excludes a gross
+problem, not a small one.</p>
+<p>¹⁹ <code>main</code> <code>cddd7e34</code> (src identical to <code>b87529a3</code>; docs-only commits since), <code>libft8.dll</code> SHA-256 <code>ee00d118523ee216...</code>, shim 20260056, published with <code>tools/publish_selfcontained.py</code>; <code>subtractionEnabled</code> true read back, nhard 40, both migration markers true. <strong>This starts the flag-ON <code>main</code> series</strong> (the 2026-09-29 flag-ON row is a different build lineage, shim 20260055). Never pool with flag-OFF rows. Run 1 is the BASELINE.</p>
+<p>²⁰ Run 2 = the confirmation run, identical build, config, scenario list, seeds and station set-up, 01:16Z to 03:10Z (run 1: 23:16Z to 01:09Z). S7 moved by +3.7 pp (WSJT-X) and +3.3 pp (OpenWSFZ): S7 is instrument-suspect by standing rule, and the OpenWSFZ-minus-WSJT-X gap stays inside the known band (about 16 pp in both runs; do not cite a bare S7 mean).</p>
+<p>²¹ Check B (narrowband, parts 2/3): run 1 WSJT-X 1/60 (PASS, FAIL iff &gt;= 2), OpenWSFZ 0/60; run 2 0/60 and 0/60. Gate A-W 0/480 for both runs. <strong>Gate A-W window members</strong> (reconstructed from <code>trend.csv</code> as it stood before each run, with the analyser's own functions): run 1 = this run + 2026-09-29 <code>0d6b193</code> (flag OFF) + 2026-09-29 <code>0d6b193</code> (flag ON, branch <code>feat/sub-feas-native-subtraction</code>, shim 20260055) + 2026-09-23 <code>345e75f</code> (<code>decoding_improvement@84cac119</code>), 4 x 120 = 480 slots, 0 events. <strong>Run 2's window has the same four-member shape: run 1 is NOT in it</strong>, because the trend key (the analysis worktree HEAD <code>96077a0</code>) is identical for both runs and a same-SHA7 row is excluded. The window is therefore MIXED (flag-OFF and other-build members): until four flag-ON <code>main</code> sweeps exist it is a compliance reading across builds, not a flag-ON-only one (the analyser prints the members from the next run on).</p>
+<p>²² Pooled S7+S8 matched decodes, OpenWSFZ as a percentage of WSJT-X: run 1 226/260, run 2 233/269 (from each run's own <code>S7_matched.csv</code>/<code>S8_matched.csv</code>).</p>
+<p>²³ <code>main</code> <code>766f9cc2</code> (VERSION 0.56), <code>libft8.dll</code> SHA-256 <code>2fa6d99302c6c602...</code>, shim 20260058, the first sweep after #122 step 4 (early decode, panel only, default ON; <code>earlyDecodeEnabled</code> true in the config file, not part of the read-back). Published with <code>tools/publish_selfcontained.py</code>; <code>subtractionEnabled</code> true read back, nhard 40, both migration markers true. Same flag-ON <code>main</code> series as the 2026-10-02/03 rows (shim 20260056 there); never pool with flag-OFF rows. Battery 13:31:02Z to 15:24:13Z. A single run: it has no confirmation partner.</p>
+<p>²⁴ Check B (narrowband, parts 2/3): WSJT-X 0/60, OpenWSFZ 0/60. Gate A-W 0/480, Gate A-Δ 0/120 vs 0/360. <strong>Window members</strong> (printed by the analyser): this run 0/120, <code>96077a0</code> 0/120 twice (the two baseline-194 runs; the analyser labels both 2026-10-02), <code>0d6b193</code> 0/120. The window is still MIXED (it holds a 2026-09-29 row from another build lineage).</p>
+<p>²⁵ Pooled S7+S8 matched decodes, OpenWSFZ as a percentage of WSJT-X: 234/264 (S7 and S8 <code>*_matched.csv</code>, matched = True). Baseline-194: 226/260 and 233/269 (footnote 22). OpenWSFZ's own count is flat across the three runs; the ratio moved with WSJT-X's reference count. Do not cite the movement as a gain (footnote 17's framing).</p>
+<p>²⁶ <code>feat/osd-sign-fix</code> <code>3276573b</code> (Developer's build for #215: the OSD fallback gets LLRs in its own sign convention and its gate reads the same array; R6 diagnostics), VERSION 0.56, shim 20260060, <code>libft8.dll</code> SHA-256 <code>2029b0804a9abcc3…82bb</code>. <strong>A branch build, not <code>main</code>: the commit is local, awaiting the Captain's diff review (HK-011), and is not merged.</strong> It shares the flag-ON, nhard-40 configuration of the <code>main</code> series (<code>subtractionEnabled</code> true read back, both migration markers true) but not its code, so this row is read against the <code>main</code> rows and never pooled with them. Published with <code>tools/publish_selfcontained.py</code> from a scratch worktree; DLL pin checked equal in the source and the published folder. Battery 19:40:31Z to 21:34:01Z. A single run: it has no confirmation partner.</p>
+<p>²⁷ Check B (narrowband, parts 2/3): WSJT-X 0/60, OpenWSFZ 0/60. Gate A-W 0/480, Gate A-Δ 0/120 vs 0/360. <strong>Window members</strong> (printed by the analyser): this run 0/120, <code>766f9cc</code> 0/120, <code>96077a0</code> 0/120 twice. All four are flag-ON runs, but this run is a branch build, so the window is a compliance reading across builds, not a reading about the OSD fix.</p>
+<p>²⁸ Pooled S7+S8 matched decodes, OpenWSFZ as a percentage of WSJT-X: 233/268 (S7: 178 vs 213; S8: 55 vs 55; <code>*_matched.csv</code>, matched = True). The earlier runs: 226/260, 233/269 (footnote 22) and 234/264 (footnote 25). OpenWSFZ's own count is flat across the four runs; the ratio moves with WSJT-X's reference count. Do not cite the movement as a gain or a loss (footnote 17's framing).</p>
+<p>²⁹ First lean-decoder sweep, on a different host, OS, audio chain and WSJT-X build from the Windows rows, at the code-default decoder settings. Not pooled with, and not directly comparable with, any row above.</p>
+<p>³⁰ Pooled S7+S8 matched decodes: 179/262 (S7: 129 vs 207 of 215; S8: 50 vs 55 of 60).</p>
+<p>³¹ Second lean-decoder sweep on <code>sol</code>, identical to the 2026-12-03 default row except the five decoder keys listed in Section 1.</p>
+<p>³² Pooled S7+S8 matched decodes: 177/260 (S7: 127 vs 205 of 215; S8: 50 vs 55 of 60).</p>
+  </div>
+  <script>
+    // Colour verdict cells: PASS / FAIL / MARGINAL / informational
+    document.querySelectorAll('td, th').forEach(function (cell) {
+      var t = cell.textContent.trim();
+      if (/^(PASS|✅)$/.test(t)) {
+        cell.classList.add('verdict-pass');
+      } else if (/^(FAIL|❌)$/.test(t)) {
+        cell.classList.add('verdict-fail');
+      } else if (/MARGINAL|ABOVE BAND|⚠/.test(t)) {
+        cell.classList.add('verdict-marginal');
+      } else if (/^informational$/i.test(t)) {
+        cell.classList.add('verdict-info');
+      }
+    });
+  </script>
+</body>
+</html>

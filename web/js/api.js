@@ -204,7 +204,7 @@ export async function postCatRetry() {
  * response too (rather than discarding it and throwing a generic "HTTP 409" error) so the
  * caller can show the operator the actual reason ("a QSO is currently transmitting" /
  * "PTT method is AudioVox…") rather than a bare status code.
- * @returns {Promise<{result: 'pass'|'error', message: string|null}>}
+ * @returns {Promise<{result: 'pass'|'error'|'refused', message: string|null, reason?: string|null}>}
  */
 export async function postPttTest() {
   const key = getApiKey();
@@ -222,6 +222,8 @@ export async function postPttTest() {
     let message = 'PTT test unavailable.';
     try {
       const problem = await res.json();
+      // A refused key-down (FR-134 to FR-139) carries its reason, not a problem document.
+      if (problem?.result === 'refused') return problem;
       message = problem?.detail || problem?.title || message;
     } catch {
       // Malformed/absent ProblemDetails body — fall back to the generic message above.
@@ -336,9 +338,11 @@ export function postTxAbort() {
  *                               used only when the jump-in resolves to a SendReport response, so
  *                               the transmitted report reflects the real signal quality instead of
  *                               a fixed placeholder.
- * @returns {Promise<{state:string, partner:string|null, autoAnswerEnabled:boolean, role:string, lastTxMessage?:string|null}>}
+ * @param {boolean} [houndPick]  FR-161: a callable Fox row picked while Hound mode is off; the daemon checks the pick,
+ *                               then switches Hound mode on and starts the engagement in one step.
+ * @returns {Promise<{state:string, partner:string|null, autoAnswerEnabled:boolean, role:string, lastTxMessage?:string|null, houndClickStarted?:boolean}>}
  */
-export async function postTxEngageDecode(message, frequencyHz, cycleStartUtc, confirm = false, snr = 0) {
+export async function postTxEngageDecode(message, frequencyHz, cycleStartUtc, confirm = false, snr = 0, houndPick = false) {
   const key = getApiKey();
   const res = await fetch('/api/v1/tx/engage-decode', {
     method:  'POST',
@@ -346,7 +350,8 @@ export async function postTxEngageDecode(message, frequencyHz, cycleStartUtc, co
       'Content-Type': 'application/json',
       ...(key ? { 'X-Api-Key': key } : {}),
     },
-    body: JSON.stringify({ message, frequencyHz, cycleStartUtc, confirm, snr }),
+    // houndPick (FR-161) is sent only when true, so every other pick is byte for byte what it was.
+    body: JSON.stringify({ message, frequencyHz, cycleStartUtc, confirm, snr, ...(houndPick ? { houndPick: true } : {}) }),
   });
   if (res.status === 401) {
     redirectToLogin();
@@ -356,10 +361,12 @@ export async function postTxEngageDecode(message, frequencyHz, cycleStartUtc, co
   /** @type {any} */ (err).status = res.status;
   if (res.status === 409) {
     // engagement-target-validation: body is { reason, requiresConfirmation }.
+    // Hound mode (FR-155): body is { houndRefusal } and cannot be overridden.
     try {
       const body = await res.json();
       /** @type {any} */ (err).reason               = body?.reason ?? null;
-      /** @type {any} */ (err).requiresConfirmation  = body?.requiresConfirmation ?? true;
+      /** @type {any} */ (err).houndRefusal          = body?.houndRefusal ?? null;
+      /** @type {any} */ (err).requiresConfirmation  = body?.houndRefusal ? false : (body?.requiresConfirmation ?? true);
     } catch { /* malformed/empty body — leave reason unset */ }
   }
   if (!res.ok) throw err;
@@ -429,6 +436,31 @@ export async function postTxSelectResponder(callsign, frequencyHz, responseCycle
     /** @type {any} */ (err).status = res.status;
     throw err;
   }
+  return res.json();
+}
+
+/**
+ * POST /api/v1/tx/hound-mode (FR-154)
+ * Switches Hound mode and returns the updated TX status (role "hound" while on).
+ *
+ * @param {boolean} enabled
+ * @returns {Promise<{state: string, partner: string|null, autoAnswerEnabled: boolean, role: string, keying: boolean, lastTxMessage?: string|null}>}
+ */
+export async function postTxHoundMode(enabled) {
+  const key = getApiKey();
+  const res = await fetch('/api/v1/tx/hound-mode', {
+    method:  'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(key ? { 'X-Api-Key': key } : {}),
+    },
+    body: JSON.stringify({ enabled }),
+  });
+  if (res.status === 401) {
+    redirectToLogin();
+    return new Promise(() => {});
+  }
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText} — /api/v1/tx/hound-mode`);
   return res.json();
 }
 
@@ -677,3 +709,59 @@ export async function postLogQso(data) {
     body:    JSON.stringify(data),
   });
 }
+
+// ── Radio control (issue #252 step 2, FR-121) ───────────────────────────────
+
+/**
+ * GET /api/v1/rig/controls — the last readings of the radio. Each call renews the daemon's 5 s
+ * lease, so the Radio window calls it about once a second while it is open.
+ * @returns {Promise<any>}
+ */
+export function getRigControls() {
+  return fetchJson('/api/v1/rig/controls');
+}
+
+/**
+ * POSTs a JSON body to a rig endpoint and returns the status with the parsed body, so the caller
+ * can show the daemon's reason for a refusal (4xx) instead of a bare HTTP error.
+ * @param {string} url
+ * @param {unknown} body
+ * @returns {Promise<{ok: boolean, status: number, body: any}>}
+ */
+async function postRig(url, body) {
+  const key = getApiKey();
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(key ? { 'X-Api-Key': key } : {}) },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 401) {
+    redirectToLogin();
+    return new Promise(() => {});
+  }
+  let parsed = null;
+  try { parsed = await res.json(); } catch { /* an empty or text body */ }
+  return { ok: res.ok, status: res.status, body: parsed };
+}
+
+/** POST /api/v1/rig/power {watts} — step 1's endpoint. @param {number} watts */
+export const postRigPower = (watts) => postRig('/api/v1/rig/power', { watts });
+
+/** POST /api/v1/rig/mode {mode} — step 1's endpoint. @param {string} mode */
+export const postRigMode = (mode) => postRig('/api/v1/rig/mode', { mode });
+
+/** POST /api/v1/rig/level {name, value}. @param {string} name @param {number} value */
+export const postRigLevel = (name, value) => postRig('/api/v1/rig/level', { name, value });
+
+/** POST /api/v1/tx/resend-last (issue #314): arms the last message for the next own slot. */
+export const postTxResendLast = () => postRig('/api/v1/tx/resend-last', {});
+
+/**
+ * POST /api/v1/tx/log-qso keeping the status and body, so the dialog can read the daemon's 409
+ * `duplicate` answer (issue #313).
+ * @param {unknown} data
+ */
+export const postLogQsoRaw = (data) => postRig('/api/v1/tx/log-qso', data);
+
+/** POST /api/v1/rig/func {name, on}. @param {string} name @param {boolean} on */
+export const postRigFunc = (name, on) => postRig('/api/v1/rig/func', { name, on });

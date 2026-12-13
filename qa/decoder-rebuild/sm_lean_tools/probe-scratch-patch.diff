@@ -1,0 +1,30 @@
+diff --git a/src/OpenWSFZ.Ft8/Ft8Decoder.cs b/src/OpenWSFZ.Ft8/Ft8Decoder.cs
+index f292cc25..75a3e621 100644
+--- a/src/OpenWSFZ.Ft8/Ft8Decoder.cs
++++ b/src/OpenWSFZ.Ft8/Ft8Decoder.cs
+@@ -217,6 +217,8 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
+     private double _crossCyclePriorThreshold = CrossCyclePriorThresholdDefault;   // read with Volatile.Read: a double cannot be volatile
+     private readonly CrossCyclePriorStore _crossCycleStore = new();
+     private volatile ICrossCyclePriorProbe? _crossCycleProbe;
++    /// <summary>QA SCRATCH PATCH: receives the probe rows of the lean cycle (numbers only).</summary>
++    internal static Action<LeanProbeRow[]>? ProbeSink;
+     private volatile bool _crossCycleColocationVeto = CrossCyclePriorColocationVetoDefault;   // R14: ON in the product
+     private double _crossCyclePriorParityThreshold = CrossCyclePriorParityThresholdDefault;   // R15, read with Volatile.Read
+ 
+@@ -673,7 +675,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
+             ResidualUngated: residualUngated, ResidualCandidates: residualCands,
+             NoTierB: effort == DecoderEffort.Fast, WantResidual: xcOn, SkipFits: true,
+             Thin: LeanThin, TimeOsr: LeanTimeOsr, FreqOsr: LeanFreqOsr,
+-            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall);
++            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall, Probe: true);   // QA SCRATCH PATCH (strong-miss-lean probe level): never committed
+ 
+         // Batch 1 leaves from the native call's round-0 hand-off: the callback (on the native call's thread) only completes this source with a copy; THIS flow publishes.
+         var round0 = new TaskCompletionSource<LeanRound0>(TaskCreationOptions.RunContinuationsAsynchronously);
+@@ -706,6 +708,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
+         try
+         {
+             outcome = await native.ConfigureAwait(false);   // D5: only the native call is inside this try
++            ProbeSink?.Invoke(outcome.ProbeRows);   // QA SCRATCH PATCH
+         }
+         catch (OperationCanceledException)
+         {

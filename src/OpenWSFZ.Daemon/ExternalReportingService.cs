@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OpenWSFZ.Abstractions;
+using OpenWSFZ.Ft8;
 using OpenWSFZ.Web;
 
 namespace OpenWSFZ.Daemon;
@@ -304,6 +305,11 @@ public sealed class ExternalReportingService : IHostedService, IAsyncDisposable,
         }
         catch (TimeoutException) { /* acceptable on shutdown */ }
         catch (OperationCanceledException) { /* expected */ }
+        catch (Exception ex)
+        {
+            // FR-143: a loop that had already faulted must not make stopping the daemon throw.
+            _logger.LogWarning("external-reporting: a background loop had failed — {Message}", ex.Message);
+        }
 
         CloseAllSockets();
         cts.Dispose();
@@ -631,7 +637,7 @@ public sealed class ExternalReportingService : IHostedService, IAsyncDisposable,
             DxCall:          partner,
             Report:          "",
             TxMode:          "FT8",
-            TxEnabled:       tx.AutoAnswer,
+            TxEnabled:       tx.AutoAnswer || QsoController?.SessionArmed == true,
             Transmitting:    keying,
             Decoding:        config.DecodingEnabled,
             RxDeltaFreqHz:   (uint)Math.Max(0, tx.RxAudioOffsetHz),
@@ -822,9 +828,9 @@ public sealed class ExternalReportingService : IHostedService, IAsyncDisposable,
         if (batch.Count == 0) return;
 
         var config    = _configStore.Current.ExternalReporting;
-        var leaderUrl = config.LeaderUrl;
+        var leaderUrl = UsableLeaderUrl(config);
 
-        if (string.IsNullOrWhiteSpace(leaderUrl))
+        if (leaderUrl is null)
         {
             await DegradeAndSendDirectAsync(batch, "leaderUrl is not configured", exception: null)
                 .ConfigureAwait(false);
@@ -852,14 +858,34 @@ public sealed class ExternalReportingService : IHostedService, IAsyncDisposable,
                     leaderUrl);
             SetFollowerDegraded(false);
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        catch (Exception ex)
         {
-            // OperationCanceledException here can only originate from _relayHttpClient's own
-            // Timeout (surfaced as TaskCanceledException, a subclass) — this method is never passed
-            // the service's own shutdown token, so a real shutdown cancellation can never be
-            // mistaken for a relay failure here.
+            // FR-143: whatever the send throws takes the fallback, so it can never fault a loop.
+            // An OperationCanceledException here can only originate from _relayHttpClient's own
+            // Timeout: this method is never passed the service's own shutdown token.
             await DegradeAndSendDirectAsync(batch, ex.Message, ex).ConfigureAwait(false);
         }
+    }
+
+    private readonly Lock _degradeGate = new();
+
+    /// <summary>The bad value already warned about, so each distinct one is logged once.</summary>
+    private string? _warnedLeaderUrl;
+
+    /// <summary>
+    /// The leader address to relay to, or null when none is usable (FR-143): a value that is not an
+    /// absolute http(s) address counts as not configured.
+    /// </summary>
+    private string? UsableLeaderUrl(ExternalReportingConfig config)
+    {
+        var value = config.LeaderUrl;
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        if (LeaderUrl.IsAbsoluteHttp(value)) return value;
+
+        if (!string.Equals(Interlocked.Exchange(ref _warnedLeaderUrl, value), value, StringComparison.Ordinal))
+            _logger.LogWarning(
+                "external-reporting: leaderUrl is not an absolute http(s) address — treated as not configured.");
+        return null;
     }
 
     /// <summary>
@@ -871,8 +897,13 @@ public sealed class ExternalReportingService : IHostedService, IAsyncDisposable,
     private async Task DegradeAndSendDirectAsync(
         IReadOnlyList<(string Type, byte[] Bytes)> batch, string reason, Exception? exception)
     {
-        var alreadyDegraded = _followerDegraded;
-        SetFollowerDegraded(true);
+        // Check and set together: two producers can fail at the same moment, and only one of them warns.
+        bool alreadyDegraded;
+        lock (_degradeGate)
+        {
+            alreadyDegraded = _followerDegraded;
+            SetFollowerDegraded(true);
+        }
 
         if (!alreadyDegraded)
         {
@@ -1115,15 +1146,26 @@ public sealed class ExternalReportingService : IHostedService, IAsyncDisposable,
         }, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
     }
 
+    /// <summary>The callsign grammar for <c>TryParseCq</c> (FR-142); null = built-in.</summary>
+    private ICallsignGrammarStore? GrammarStore
+        => _serviceProvider.GetService(typeof(ICallsignGrammarStore)) as ICallsignGrammarStore;
+
     /// <summary>
     /// Extracts the target callsign from a Reply datagram's echoed message text. Tries the CQ
     /// pattern first (the common case: the operator selected a CQ line in GridTracker2); falls
     /// back to the second whitespace-separated token (<c>"DEST SRC ..."</c> — the source
     /// callsign of a non-CQ directed message).
     /// </summary>
-    private static bool TryExtractCallsign(string message, out string callsign)
+    private bool TryExtractCallsign(string message, out string callsign)
     {
-        if (QsoAnswererService.TryParseCq(message, out var cq, out _))
+        // #225 (FR-150): a DXpedition or RTTY Roundup row is display only. Replying to one engages nothing.
+        if (Ft8Decoder.IsContestFormMessage(message.Trim(), GrammarStore))
+        {
+            callsign = string.Empty;
+            return false;
+        }
+
+        if (QsoAnswererService.TryParseCq(message, out var cq, out _, GrammarStore))
         {
             callsign = cq;
             return true;
@@ -1154,7 +1196,7 @@ public sealed class ExternalReportingService : IHostedService, IAsyncDisposable,
 
         foreach (var r in batch.Results)
         {
-            if (QsoAnswererService.TryParseCq(r.Message, out var cq, out _)
+            if (QsoAnswererService.TryParseCq(r.Message, out var cq, out _, GrammarStore)
                 && string.Equals(cq, callsign, StringComparison.OrdinalIgnoreCase))
                 return true;
         }

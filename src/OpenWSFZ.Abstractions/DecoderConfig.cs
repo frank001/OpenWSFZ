@@ -42,6 +42,16 @@ public sealed record DecoderConfig
         CoherentFallbackAudio coherentFallbackAudio = CoherentFallbackAudio.Both,
         // COH-GATE-G R-F4: in the constructor with its default (true since v0.69), for the same reason as the fields above.
         bool coherentFallbackResidualUngated = true,
+        // T1-ROUND0 (FR-152): in the constructor with its default (true, the Captain's decision of 2026-12-06), for the same reason.
+        bool coherentFallbackPrimaryUngated = true,
+        // START-CUT (FR-168): in the constructor with its default (true, the Captain's decision of 2026-12-12), for the same reason.
+        bool startCutRetry = true,
+        // OSD-RESCUE (FR-174): in the constructor with its default (true, the Captain's decision of 2026-12-13), for the same reason as the fields above.
+        bool osdRescue = true,
+        // OSD-WEAK (FR-177): in the constructor with its default (true, the Captain's "Default ON" of 2026-12-13), for the same reason as the fields above.
+        bool osdWeak = true,
+        // OSD-ACT (FR-181): in the constructor with its default (false, the Captain's lean to hiding them), for the same reason as the fields above.
+        bool osdShowUnconfirmed = false,
         // CQ-AP: in the constructor with its default (false), for the same reason as the fields above.
         bool cqApEnabled = false,
         // COH-RES-CAND v2: in the constructor with its default (false), for the same reason as the fields above.
@@ -52,8 +62,13 @@ public sealed record DecoderConfig
         // DR-2 step 2a: in the constructor with their defaults (automatic threads), for the same reason as the fields above.
         int threads = DefaultThreads,
         // DR-2 step 2d: in the constructor with its default ("normal"), for the same reason as the fields above.
-        string? effort = DecoderEffortNames.Normal)
+        string? effort = DecoderEffortNames.Normal,
+        // FR-131: in the constructor with their defaults (on, 13.0 s), for the same reason as the fields above.
+        bool partialPassEnabled = true,
+        double partialPassAtSeconds = DefaultPartialPassAtSeconds)
     {
+        PartialPassEnabled = partialPassEnabled;
+        PartialPassAtSeconds = partialPassAtSeconds;
         KMinScorePass2          = kMinScorePass2;
         OsdCorrThreshold        = osdCorrThreshold;
         OsdNhardMax             = osdNhardMax;
@@ -61,6 +76,11 @@ public sealed record DecoderConfig
         Nhard24MigrationApplied = nhard24MigrationApplied;
         CoherentFallbackAudio   = coherentFallbackAudio;
         CoherentFallbackResidualUngated = coherentFallbackResidualUngated;
+        CoherentFallbackPrimaryUngated = coherentFallbackPrimaryUngated;
+        StartCutRetry = startCutRetry;
+        OsdRescue = osdRescue;
+        OsdWeak = osdWeak;
+        OsdShowUnconfirmed = osdShowUnconfirmed;
         CqApEnabled = cqApEnabled;
         CoherentFallbackResidualCandidates = coherentFallbackResidualCandidates;
         CrossCyclePrior = crossCyclePrior;
@@ -68,6 +88,19 @@ public sealed record DecoderConfig
         Threads = threads;
         Effort = effort ?? DecoderEffortNames.Normal;
     }
+
+    /// <summary>The default of <see cref="PartialPassAtSeconds"/>: seconds of captured audio at which the partial pass runs.</summary>
+    public const double DefaultPartialPassAtSeconds = 13.0;
+
+    /// <summary>The smallest accepted <see cref="PartialPassAtSeconds"/> value.</summary>
+    public const double MinPartialPassAtSeconds = 12.0;
+
+    /// <summary>The largest accepted <see cref="PartialPassAtSeconds"/> value.</summary>
+    public const double MaxPartialPassAtSeconds = 14.5;
+
+    /// <summary><paramref name="seconds"/> clamped to [<see cref="MinPartialPassAtSeconds"/>, <see cref="MaxPartialPassAtSeconds"/>]; not a number reads as the default.</summary>
+    public static double ClampPartialPassAtSeconds(double seconds)
+        => double.IsNaN(seconds) ? DefaultPartialPassAtSeconds : Math.Clamp(seconds, MinPartialPassAtSeconds, MaxPartialPassAtSeconds);
 
     /// <summary>The value of <see cref="Threads"/> that means "automatic": as many workers as the PC has logical processors, up to <see cref="MaxThreads"/>.</summary>
     public const int AutoThreads = 0;
@@ -187,6 +220,49 @@ public sealed record DecoderConfig
     public bool CoherentFallbackResidualUngated { get; init; } = true;
 
     /// <summary>
+    /// T1-ROUND0 (FR-152): when <c>true</c>, round 0 of the lean decode also publishes a tier-B row whose payload is new and CRC-valid but whose F1b is above T1 (state GatedOut),
+    /// marked ungated like a residual-round row. <b>Default <c>true</c></b> (the Captain's decision of 2026-12-06, after the whole-night OFF/ON replay): an absent key reads <c>true</c> (as does a missing <c>decoder</c> section), so an existing config file gets it ON on upgrade; an explicit <c>false</c> stays off and leaves round 0 as it was.
+    /// It applies in every <see cref="CoherentFallbackAudio"/> mode (round 0 reads the original audio in each) and not with <c>effort = fast</c> (no tier B). Config file and API only
+    /// (no Settings-page control); the POST is an overlay. Read once per cycle; takes effect on the next cycle.
+    /// </summary>
+    public bool CoherentFallbackPrimaryUngated { get; init; } = true;
+
+    /// <summary>
+    /// START-CUT (FR-168): when <c>true</c>, round 0 of the lean decode retries a candidate with sync score 14 or above on which the first decode attempt failed, with the
+    /// likelihoods of its first 4 to 20 data symbols set to zero (a strong signal whose start is missing or damaged). <b>Default <c>true</c></b> (the Captain's decision of 2026-12-12,
+    /// after the whole-night OFF/ON replay): an absent key reads <c>true</c> (as does a missing <c>decoder</c> section), so an existing config file gets it ON on upgrade; an explicit <c>false</c>
+    /// stays off and leaves round 0 as it was. It applies in every <see cref="CoherentFallbackAudio"/>
+    /// mode and <c>effort</c>. Config file and API only (no Settings-page control); the POST is an overlay. Read once per cycle; takes effect on the next cycle.
+    /// </summary>
+    public bool StartCutRetry { get; init; } = true;
+
+    /// <summary>
+    /// OSD-RESCUE (FR-174, #347): when <c>true</c>, last in round 0, a candidate with sync score 14 or above that nothing decoded is tried with an ordered-statistics
+    /// decode. The word is published only if every callsign in it was heard in an earlier cycle within the last 60 minutes, and it is given to no automatic QSO
+    /// service, spot uploader or external feed. <b>Default <c>true</c></b> (the Captain's decision of 2026-12-13, after two whole-night replays): an absent key reads <c>true</c> (as does a missing
+    /// <c>decoder</c> section), so an existing config file gets it ON on upgrade; an explicit <c>false</c> stays off. Config file
+    /// and API only (no Settings-page control); the POST is an overlay. Read once per cycle; takes effect on the next cycle.
+    /// </summary>
+    public bool OsdRescue { get; init; } = true;
+
+    /// <summary>
+    /// OSD-WEAK (FR-176, FR-177): when <c>true</c>, last in round 0, a candidate with sync score below 14 that nothing decoded, and on which the second decode tier found
+    /// no valid word, gets one ordered-statistics decode of that tier's likelihoods. Its words follow every <see cref="OsdRescue"/> rule (the recently-heard gate,
+    /// published last, no automatic QSO service, spot uploader or external feed). Independent of <see cref="OsdRescue"/>; does nothing under <c>effort: fast</c>.
+    /// <b>Default <c>true</c></b> (the Captain's decision of 2026-12-13, after the whole-night OFF/ON replay): an absent key reads <c>true</c> (as does a missing
+    /// <c>decoder</c> section), so an existing config file gets it ON on upgrade; an explicit <c>false</c> stays off. Config file and API only (no Settings-page
+    /// control); the POST is an overlay. Read once per cycle; takes effect on the next cycle.
+    /// </summary>
+    public bool OsdWeak { get; init; } = true;
+
+    /// <summary>
+    /// OSD-ACT (FR-181): an ordered-statistics row is actionable only when the live test passes (FR-179). <c>false</c>, the default (an absent key reads <c>false</c>, as
+    /// does a missing <c>decoder</c> section): a row that fails is not shown, logged or sent anywhere, only counted. <c>true</c>: it is shown in the panel with a mark,
+    /// written to ALL.TXT, sent nowhere and not selectable. Config file and API only (no Settings-page control); the POST is an overlay. Read once per cycle.
+    /// </summary>
+    public bool OsdShowUnconfirmed { get; init; }
+
+    /// <summary>
     /// CQ-AP: when <c>true</c>, a candidate whose normal decode attempt failed (the QSO-context AP attempt included) gets ONE more attempt, a CQ a-priori
     /// one: payload bits 0-28 (the first call field, the token <c>CQ</c>) and 74-76 (<c>i3</c> = 1) are forced, belief propagation only (OSD is never run
     /// on it), in every pass and on every buffer the native decode runs on. It only adds: a decode the normal attempt makes is never replaced. A decode it
@@ -242,6 +318,26 @@ public sealed record DecoderConfig
     /// read once per window, effective on the next window.
     /// </summary>
     public string Effort { get; init; } = DecoderEffortNames.Normal;
+
+    /// <summary>
+    /// decodes-before-slot-end (FR-131, <c>decoder.partialPassEnabled</c>): one extra first-round decode of the audio so far, before the slot ends; its
+    /// rows are ordinary decodes (panel, ALL.TXT, UDP, PSK Reporter), and the full-window decode is unchanged. <b>Default <c>true</c></b>: an absent key
+    /// reads <c>true</c> (as does a missing <c>decoder</c> section). The POST is an overlay; read once per window. A stored
+    /// <c>earlyDecodeEnabled</c> (removed) switches nothing on.
+    /// </summary>
+    public bool PartialPassEnabled { get; init; } = true;
+
+    /// <summary>
+    /// FR-131 (<c>decoder.partialPassAtSeconds</c>): seconds of captured audio at which the partial pass runs. Default 13.0; range 12.0 to 14.5: a value
+    /// outside it is clamped wherever it comes from (file, POST, code), see <see cref="ClampPartialPassAtSeconds"/>. Read once per window.
+    /// </summary>
+    public double PartialPassAtSeconds
+    {
+        get => _partialPassAtSeconds;
+        init => _partialPassAtSeconds = ClampPartialPassAtSeconds(value);
+    }
+
+    private readonly double _partialPassAtSeconds = DefaultPartialPassAtSeconds;
 
     /// <summary><see cref="Effort"/> as the enum (a method, not a property: the config record's serialiser and its absent-key test enumerate properties): <c>fast</c> only for the word "fast".</summary>
     public DecoderEffort GetEffortKind() => DecoderEffortNames.Parse(Effort);

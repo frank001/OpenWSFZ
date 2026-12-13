@@ -65,6 +65,7 @@ What this runs, in order:
   0. Native binary freshness check + auto-rebuild
      (tools/check_native_version.py, native/ft8_lib_build/rebuild_shim.bat,
      native/ft8_lib_build/build_linux.sh) — see "Gap found 2026-08-14" above.
+  0b. glibc floor of the committed Linux .so    (tools/check_glibc_floor.py)
   1. Gate G9a — doc/VERSION consistency        (tools/check_version_docs.py)
   1b. Gate G9b — mandatory VERSION bump on a    (tools/check_version_bump.py)
       newly-introduced User-facing: yes change   — see "Gap found 2026-07-25"
@@ -553,6 +554,23 @@ def step_native_binary_freshness():
     return result
 
 
+def step_glibc_floor():
+    """
+    The committed Linux libft8.so must load on the declared glibc floor (tools/check_glibc_floor.py, which
+    names the floor). CI guards only the .so it builds itself; a .so built locally and committed was not
+    checked until the WSL gate failed to load it (twice from a Gentoo build host: 6ea8537b on 2026-11-29,
+    f0d5f6bc on 2026-12-05, both needing GLIBC_2.43). Runs after the freshness step so that a rebuilt
+    binary is the one checked. Any non-zero exit is a FAIL: an unreadable binary is not a pass.
+    """
+    result = GateResult("glibc floor — committed Linux libft8.so")
+    path = os.path.join("src", "OpenWSFZ.Ft8", "Native", "linux-x64", "libft8.so")
+    code, output = _run([sys.executable, os.path.join("tools", "check_glibc_floor.py"), path])
+    result.status = "PASS" if code == 0 else "FAIL"
+    lines = output.strip().splitlines()
+    result.detail = lines[-1] if lines else f"check_glibc_floor.py exited {code} with no output"
+    return result
+
+
 def step_g9a():
     result = GateResult("G9a — doc/VERSION consistency")
     code, _ = _run([sys.executable, os.path.join("tools", "check_version_docs.py")])
@@ -915,6 +933,7 @@ def main():
     else:
         results.append(step_native_binary_freshness())
 
+    results.append(step_glibc_floor())
     results.append(step_g9a())
     results.append(step_g9b(base_ref))
     build_result = step_build()

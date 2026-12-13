@@ -250,7 +250,7 @@ public sealed class HashStateCompletenessTests
         var entries  = new List<Entry>();
         var problems = new List<string>();
         foreach (Match m in Regex.Matches(shim,
-                     @"^\s*\*\s*HSM-(?<kind>IMAGE|RESET|NOWRITE)\s+(?<name>[A-Za-z_]\w*)(?:\s+(?<file>[\w.]+):(?<line>\d+))?",
+                     @"^\s*\*\s*HSM-(?<kind>IMAGE|RESET|NOWRITE|SCRATCH)\s+(?<name>[A-Za-z_]\w*)(?:\s+(?<file>[\w.]+):(?<line>\d+))?",
                      RegexOptions.Multiline))
         {
             string kind = m.Groups["kind"].Value, name = m.Groups["name"].Value;
@@ -396,6 +396,96 @@ public sealed class HashStateCompletenessTests
 
         image.Where(n => !Regex.IsMatch(save,    $@"\b{n}\b")).Should().BeEmpty("the save must copy every variable of the image");
         image.Where(n => !Regex.IsMatch(restore, $@"\b{n}\b")).Should().BeEmpty("the restore must write back every variable of the image");
+    }
+
+    // ── The lean engine (decodes-before-slot-end, FR-131, design C4) ─────────────────────────────────────────────
+
+    /// <summary>The native entry points the managed partial pass calls: the lean cycle, inside a save and a restore of the decode state.</summary>
+    internal static readonly string[] LeanRoots = ["ftz_decode_cycle", "ft8_hash_state_size", "ft8_hash_state_save", "ft8_hash_state_restore"];
+
+    /// <summary>The compiled sources plus every <c>.c</c> file they <c>#include</c> (<c>ft8_shim.c</c> includes the lean engine, which no build list names).</summary>
+    private static List<(string Rel, string Text)> LeanSources(string root)
+    {
+        var sources = new List<(string, string)>();
+        var queue = new Queue<string>(CompiledSet(root, out _, out _));
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (queue.Count > 0)
+        {
+            var rel = queue.Dequeue();
+            if (!seen.Add(rel)) continue;
+            var text = File.ReadAllText(Path.Combine(root, rel));
+            sources.Add((rel, text));
+            foreach (Match m in Regex.Matches(text, @"^\s*#\s*include\s+""([^""]+\.c)""", RegexOptions.Multiline))
+            {
+                var full = Path.GetFullPath(Path.Combine(root, Path.GetDirectoryName(rel)!, m.Groups[1].Value));
+                queue.Enqueue(Path.GetRelativePath(root, full).Replace('\\', '/'));
+            }
+        }
+        return sources;
+    }
+
+    /// <summary>Every mutable variable a function reachable from <paramref name="roots"/> declares (a static local) or mentions.</summary>
+    internal static SortedDictionary<string, string> ReachedVariables(IReadOnlyList<CFile> files, IEnumerable<string> roots)
+    {
+        var reachable = Reachable(files, roots);
+        var bodies = files.SelectMany(f => f.Functions).Where(fn => reachable.Contains(fn.Name)).ToList();
+        var mentioned = bodies.SelectMany(fn => Ident.Matches(fn.Body).Select(m => m.Value)).ToHashSet(StringComparer.Ordinal);
+        var reached = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var f in files)
+            foreach (var v in f.Variables)
+            {
+                bool hit = v.FunctionLocal
+                    ? f.Functions.Any(fn => fn.StartLine <= v.Line && v.Line <= fn.EndLine && reachable.Contains(fn.Name))
+                    : mentioned.Contains(v.Name);
+                if (hit) reached.TryAdd(v.Name, $"{f.Label}:{v.Line}");
+            }
+        return reached;
+    }
+
+    [Fact(DisplayName = "FR-131: every mutable static the lean cycle reaches, the included lean source too, is listed in the decode-state manifest")]
+    public void EveryStatic_TheLeanCycleReaches_IsListed()
+    {
+        string root = RepoRoot();
+        var sources = LeanSources(root);
+        sources.Select(s => s.Rel).Should().Contain("native/ftz_decoder/ftz_decoder.c");
+        var files = sources.Select(s => Parse(s.Text, s.Rel)).ToList();
+        var (entries, manifestProblems) = ReadManifest(File.ReadAllText(Path.Combine(root, ShimRel)));
+        manifestProblems.Should().BeEmpty();
+
+        var reached = ReachedVariables(files, LeanRoots);
+
+        // The lean engine's entries are held to their evidence: the cited line exists and names the variable.
+        foreach (var e in entries.Where(e => e.Kind == "SCRATCH"))
+        {
+            var file = files.Single(f => Path.GetFileName(f.Label) == e.File);
+            e.Line.Should().BeInRange(1, file.RawLines.Length);
+            file.RawLines[e.Line - 1].Should().MatchRegex($@"\b{e.Name}\b", "the evidence line of {0} must name it", e.Name);
+        }
+
+        reached.Keys.Should().Contain(["g_session_hash_table", "g_h12_displaying", "g_ftz_pool", "g_ftz_cf"], "the call graph goes through the lean engine");
+        var listed = entries.Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
+        string.Join(", ", reached.Where(kv => !listed.Contains(kv.Key)).Select(kv => $"{kv.Key} ({kv.Value})")).Should().BeEmpty(
+            "an unlisted static the partial pass can write may carry state into the full-window decode: list it in ft8_shim.c's manifest, " +
+            "and if it is decode state add it to the saved image (a native change with a new shim number)");
+    }
+
+    [Fact(DisplayName = "FR-131: positive control: a static planted in the lean source and used by its entry point is found")]
+    public void PlantedStatic_IsFound()
+    {
+        string root = RepoRoot();
+        var files = LeanSources(root).Select(s =>
+        {
+            var text = s.Text.ReplaceLineEndings("\n");
+            if (s.Rel.EndsWith("ftz_decoder.c", StringComparison.Ordinal))
+            {
+                const string entry = "return ftz_entry(pcm, n, params, NULL,";
+                text.Should().Contain(entry);
+                text = "static int g_planted_unlisted = 0;\n" + text.Replace(entry, "g_planted_unlisted++;\n    " + entry);
+            }
+            return Parse(text, s.Rel);
+        }).ToList();
+
+        ReachedVariables(files, LeanRoots).Should().ContainKey("g_planted_unlisted");
     }
 
     // ── The scanner itself, on synthetic text (it must flag what it should and ignore the rest) ─────────────────────

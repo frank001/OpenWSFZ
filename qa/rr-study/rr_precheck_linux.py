@@ -182,10 +182,10 @@ def precheck(run_dir, daemon_exe, config_path, port, wsjtx_ini, allow_existing=F
         with urllib.request.urlopen("http://127.0.0.1:%s/api/v1/config" % port, timeout=6) as r:
             cfg_live = json.loads(r.read().decode("utf-8"))
         dec = cfg_live.get("decoder") or {}
-        res["daemon"]["decoder_readback"] = {
-            k: dec.get(k) for k in ("subtractionEnabled", "subtractionMaxThreads", "subtractionOnMigrationApplied",
-                                    "nhard40MigrationApplied", "osdNhardMax", "kMinScorePass2", "osdCorrThreshold")}
-        res["checks"]["decoder_readback_ok"] = dec.get("subtractionEnabled") is not None
+        # REMOVE-CLASSIC (v1.4+): the classic keys (subtractionEnabled ...) no longer exist; record the whole
+        # decoder section as the running daemon reports it, and require a key every build carries.
+        res["daemon"]["decoder_readback"] = dict(dec)
+        res["checks"]["decoder_readback_ok"] = dec.get("osdNhardMax") is not None
     except Exception as e:  # noqa: BLE001
         res["daemon"]["decoder_readback"] = None
         res["checks"]["decoder_readback_ok"] = False

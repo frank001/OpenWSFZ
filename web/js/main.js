@@ -9,20 +9,38 @@
 import { connect }                                                          from './ws.js';
 import { getConfig, getFrequencies, postTune, postAudioOffset,
          getTxStatus, postTxEnable, postTxDisable, postTxAbort,
-         postTxSelectResponder, postTxCallCq, postTxStopCq,
+         postTxSelectResponder, postTxCallCq, postTxStopCq, postTxHoundMode,
          postTxCallerPartnerSelect, getApiKey, redirectToLogin,
-         getPropModes, postLogQso,
+         getPropModes, postLogQso, postLogQsoRaw, postTxResendLast,
          postTxEngageDecode,
-         getDecodeFilter, postDecodeFilter }                                 from './api.js';
+         getDecodeFilter, postDecodeFilter, getStatus }                      from './api.js';
+import { createCoalescer, createEpoch, applyIfCurrent, isSameQso }           from './stateSync.js';
+import { radioButtonState }                                                  from './radioLogic.js';
+import { createDecodeHold }                                                  from './decodeHold.js';
+import { PORTRAIT_QUERY, LANDSCAPE_QUERY, phoneLayout, isTouchPointer, isTap, tapToHz,
+         waterfallSheetActions, rowSheetActions, readCollapsed, writeCollapsed, backdropShouldClose,
+         WATERFALL_COLLAPSED_KEY, TRANSCRIPT_COLLAPSED_KEY,
+         defaultWaterfallCollapsed, defaultTranscriptCollapsed,
+         waterfallToggleAnchor }                                            from './phoneLayout.js';
+import { stateLineText, resendButtonState, shouldAppendPartnerChange,
+         resentTranscriptText, duplicateDialogText }                         from './qsoControls.js';
+import { houndRefusalText, houndRowTexts, houndUiState, houndModeKind,
+         shouldClearHoundRefusal, confirmDialogText }                           from './houndMode.js';
 import { WaterfallRenderer }                                                 from './spectrum.js';
 import { readStoredLinesPerRow, writeStoredLinesPerRow, historySpanText }     from './waterfallScale.js';
 import { normaliseLinesPerRow }                                            from './waterfallHistory.js';
 import { createCycleTimer }                                                  from './cycleTimer.js';
-import { isDecodeVisible, UNFILTERED_DECODE_FILTER }                         from './decodeFilter.js';
-import { classifyDecodeRow, applyDecodeRowClasses }                         from './decodeRowClasses.js';
+import { UNFILTERED_DECODE_FILTER }                                          from './decodeFilter.js';
+import { classifyDecodeRow, applyDecodeRowClasses, foxRowTitle, showWorkedTag,
+         WORKED_TAG_TITLE, isUnconfirmedRow, UNCONFIRMED_TAG, UNCONFIRMED_TITLE } from './decodeRowClasses.js';
+import { isRowVisible, normaliseFilterText, readCallsignFilter, writeCallsignFilter,
+         callsignFilterTooltip }                                              from './callsignFilter.js';
 import { shouldCaptureDecode, buildTranscriptEntry, pushTranscriptEntry,
          hasEnteredNewActiveTxState, cacheRealRowText, pickRowText,
          TRANSCRIPT_LOG_MAX }                                               from './qsoTranscript.js';
+import { describeAbortReason } from './pttReasons.js';
+import { extractCqCallsign } from './cqCaller.js';
+import { applyActivePalette, applyEverywhere, clearPreviewProperties, PALETTE_EVENT } from './paletteLoader.js';
 
 const MAX_DECODE_ROWS = 200;
 
@@ -44,12 +62,23 @@ let decodingEnabled = true;
 
 /** Operator callsign read from config.tx.callsign on page load. */
 let txCallsign = 'Q1OFZ';
+/** FR-161: Hound mode is on and was started by a click on a Fox row (from the daemon's TX status). */
+let currentHoundClickStarted = false;
+/** FR-162: the stored setting "Show the Hound mode switch on the main page" (tx.showHoundSwitch). */
+let houndSwitchSetting = false;
+/** FR-165: the callsign filter text ('' = none); read by both places that set a row's `hidden`. */
+let callsignFilterText = '';
 
 /** Operator grid read from config.tx.grid on page load. */
 let txGrid = 'JO33';
 
 /** Current QSO controller state string (e.g. 'Idle', 'TxAnswer'). */
 let currentTxState = 'Idle';
+
+// FR-130: how often each piece of shared state was applied, so a late re-read can be told apart.
+const txEpoch     = createEpoch();
+const statusEpoch = createEpoch();
+const filterEpoch = createEpoch();
 
 /** Current active partner callsign, or null when Idle. */
 let currentTxPartner = /** @type {string|null} */ (null);
@@ -70,6 +99,16 @@ let realRowText = [null, null, null];
 
 /** Whether tx.autoAnswer is enabled (mirrors the config flag). */
 let currentAutoAnswerEnabled = false;
+
+// Issues #313 and #314: what the Resend last button and the transcript need to know.
+/** The last message the daemon reported sending. @type {string|null} */
+let currentLastTxMessage = null;
+/** When the last QSO completed (our RR73 or 73), page clock ms. @type {number|null} */
+let lastCompletedAtMs = null;
+/** The partner of the QSO that last ended. @type {{partner: string, atMs: number}|null} */
+let lastEndedPartner = null;
+/** The start of the own slot an armed Resend last will go out in, ms. @type {number|null} */
+let resendArmedForMs = null;
 
 /**
  * Whether the active QSO controller is currently inside its TransmitAsync/KeyDownAsync
@@ -208,7 +247,10 @@ function renderMessageRows(partner, state, autoAnswerEnabled, role, prevState = 
   /** @type {string[]} */
   let activeStates;
 
-  if (effectiveRole === 'caller') {
+  if (effectiveRole === 'hound') {
+    texts = houndRowTexts(p, txCallsign, txGrid);
+    activeStates = ['TxAnswer', 'TxReport', 'Tx73'];   // Tx73 is never entered
+  } else if (effectiveRole === 'caller') {
     texts = [
       `CQ ${txCallsign} ${txGrid}`,    // Tx 1 — CQ      (TxCq)
       `${p} ${txCallsign} +00`,         // Tx 2 — Report  (TxReport)
@@ -279,10 +321,19 @@ function renderMessageRows(partner, state, autoAnswerEnabled, role, prevState = 
  *                                                        `null`/undefined if nothing transmitted yet.
  */
 function renderTxPanel(state, partner, autoAnswerEnabled, role, keying, lastTxMessage) {
+  txEpoch.bump();   // FR-130: a re-read that started before this is out of date
   // Capture previous state/partner before overwriting — used below for the D-CALLER-008 sweep
   // and the qso-transcript-panel (FR-062) sent-message/partner-change detection respectively.
   const prevState   = currentTxState;
   const prevPartner = currentTxPartner;
+
+  // Issues #313/#314: remember the last message, when a QSO completed and who it was with.
+  if (lastTxMessage) currentLastTxMessage = lastTxMessage;
+  if (state === 'Idle' && prevState !== 'Idle') {
+    if (/ (RR73|73)$/.test(currentLastTxMessage ?? '')) lastCompletedAtMs = Date.now();
+    if (prevPartner) lastEndedPartner = { partner: prevPartner, atMs: Date.now() };
+  }
+  decodeHold.setQsoState(state);
 
   // Persist for subsequent partial updates (e.g. WS txState without config change).
   currentTxState           = state;
@@ -304,7 +355,8 @@ function renderTxPanel(state, partner, autoAnswerEnabled, role, keying, lastTxMe
   // qso-transcript-panel (FR-062): partner-change separator, appended before any
   // sent/received entry for the new partner in this same event-handling pass (design.md
   // Decision 5 / task 4.7).
-  if (partner != null && partner !== prevPartner) {
+  // A re-engage of the partner whose QSO just ended (a re-send) is not a new partner (issue #313).
+  if (shouldAppendPartnerChange(partner, prevPartner, lastEndedPartner, Date.now())) {
     appendTranscriptEntry('partner-change', partner, partner);
   }
 
@@ -344,7 +396,8 @@ function renderTxPanel(state, partner, autoAnswerEnabled, role, keying, lastTxMe
   if (txCallCqBtnEl) {
     const isCallerEngaged = currentTxRole === 'caller' && state !== 'Idle';
 
-    txCallCqBtnEl.disabled    = (currentTxRole !== 'caller') && (state !== 'Idle');
+    // FR-154: calling CQ is refused in Hound mode.
+    txCallCqBtnEl.disabled    = currentTxRole === 'hound' || ((currentTxRole !== 'caller') && (state !== 'Idle'));
     txCallCqBtnEl.textContent = isCallerEngaged ? 'Stop CQ' : 'Call CQ';
 
     if (currentTxRole === 'caller' && autoAnswerEnabled) {
@@ -360,10 +413,18 @@ function renderTxPanel(state, partner, autoAnswerEnabled, role, keying, lastTxMe
       txStateDisplayEl.textContent = 'Idle';
       txStateDisplayEl.className   = 'tx-state-idle';
     } else {
-      txStateDisplayEl.textContent = partner ? `Working ${partner}` : state;
+      txStateDisplayEl.textContent = partner ? stateLineText(state, partner) : state;
       txStateDisplayEl.className   = 'tx-state-working';
     }
   }
+
+  updateResendButton();
+
+  // ── Hound mode (FR-154) ──────────────────────────────────────────────
+  if (currentTxRole !== 'hound') currentHoundClickStarted = false;
+  updateHoundUi();
+  // Not on every render: a pick refused during an engagement, or a click-start refused while Hound mode is off, must stay readable.
+  if (shouldClearHoundRefusal({ houndActive: currentTxRole === 'hound', partner, prevPartner })) showHoundRefusal(null);
 
   // ── Pileup-mode toggle (FR-PILEUP-001) ───────────────────────────────
   // currentTxRole has already been updated above (if role was supplied).
@@ -408,20 +469,6 @@ function parseFt8CycleStartUtc(ft8Time) {
   const month = String(now.getUTCMonth() + 1).padStart(2, '0');
   const day   = String(now.getUTCDate()).padStart(2, '0');
   return `${year}-${month}-${day}T${h}:${m}:${s}Z`;
-}
-
-/**
- * Extract the target callsign from a CQ message.
- * CQ callsign grid     → token[1]   (3 tokens)
- * CQ modifier callsign → token[2]   (4 tokens, e.g. "CQ DX Q1TST JO22")
- * @param {string} message  Full FT8 message text.
- * @returns {string|null}
- */
-function extractCqCallsign(message) {
-  const tokens = message.split(' ');
-  if (tokens.length === 3) return tokens[1];  // CQ callsign grid
-  if (tokens.length >= 4)  return tokens[2];  // CQ modifier callsign [grid]
-  return null;
 }
 
 /**
@@ -470,7 +517,7 @@ function reapplyDecodeFilterToRenderedRows() {
   for (const row of decodesBody.querySelectorAll('tr')) {
     const decode = /** @type {any} */ (row).__decode;
     if (!decode) continue; // the placeholder "no data yet" row never carries __decode
-    row.hidden = !isDecodeVisible(decode, currentDecodeFilter);
+    row.hidden = !isRowVisible(decode, currentDecodeFilter, callsignFilterText, txCallsign);
   }
   updateFilterHeaderStyles();
 }
@@ -705,6 +752,57 @@ function initDecodeFilter() {
 
 const decodesBody = /** @type {HTMLTableSectionElement} */ (document.getElementById('decodes-body'));
 
+// ── FR-165: callsign text filter (display only; no API, no daemon state) ───────────────────────
+// Combined with the decode filter at both `hidden` sites (reapplyDecodeFilterToRenderedRows and handleDecodes).
+// Kept in sessionStorage so it survives a reload of this tab and nothing else.
+
+function initCallsignFilter() {
+  const input    = /** @type {HTMLInputElement|null} */ (document.getElementById('callsign-filter'));
+  const clearBtn = document.getElementById('callsign-filter-clear');
+  const chip     = document.getElementById('callsign-filter-chip');
+  const chipText = document.getElementById('callsign-filter-chip-text');
+  const chipClr  = document.getElementById('callsign-filter-chip-clear');
+  if (!input || !clearBtn) return;
+
+  const store = (() => { try { return window.sessionStorage; } catch { return null; } })();
+
+  function showState() {
+    const active = callsignFilterText !== '';
+    input.classList.toggle('active', active);
+    input.title = callsignFilterTooltip(callsignFilterText);
+    clearBtn.hidden = !active;
+    if (chip && chipText) {
+      chip.hidden = !active;                       // CSS shows it only while the waterfall bar is collapsed
+      chipText.textContent = `Filter: ${callsignFilterText}`;
+    }
+  }
+
+  /** @param {string} raw */
+  function setText(raw, { writeBox = true } = {}) {
+    callsignFilterText = normaliseFilterText(raw);
+    if (writeBox && input.value !== callsignFilterText) input.value = callsignFilterText;
+    writeCallsignFilter(store, callsignFilterText);
+    showState();
+    reapplyDecodeFilterToRenderedRows();
+  }
+
+  function clear() { setText(''); }
+
+  // Typing applies at once, to the rows already on screen as well as new ones (no debounce, design D3).
+  input.addEventListener('input', () => setText(input.value));
+  input.addEventListener('keydown', (ev) => {
+    ev.stopPropagation();                          // a letter typed here never reaches a page shortcut
+    if (ev.key === 'Escape') { ev.preventDefault(); clear(); }
+  });
+  clearBtn.addEventListener('click', () => { clear(); input.focus(); });
+  chipClr?.addEventListener('click', clear);
+
+  callsignFilterText = readCallsignFilter(store);
+  input.value = callsignFilterText;
+  showState();
+}
+initCallsignFilter();
+
 /**
  * Create a table cell with safely-escaped text content.
  * Using textContent prevents XSS from FT8 Type 5 (free-text) messages that
@@ -773,6 +871,379 @@ function formatRegion(region) {
  *
  * @param {Array<{time:string, snr:number, dt:number, freqHz:number, message:string, band?:string|null, region?:{continent?:string|null, entity:string, synthetic:boolean}|null, workedBefore?:{contact:string, country:string, continent:string, cqZone:string, ituZone:string}|null}>} results
  */
+// ── Decode list hold (issue #314, FR-126) ────────────────────────────────
+
+/** New rows wait while a QSO is in progress and the pointer is over the list (never on touch). */
+const decodeHold = createDecodeHold({
+  isTouch: !!(window.matchMedia && window.matchMedia('(hover: none)').matches),
+  onRelease: (batches) => {
+    for (const b of batches) handleDecodes(b);   // oldest first: the newest ends on top
+  },
+  onChange: (rows) => {
+    const badge = document.getElementById('decode-hold-badge');
+    if (!badge) return;
+    badge.textContent = `${rows} new`;
+    badge.hidden = rows === 0;
+  },
+});
+
+/** Entry point of the decode event: hold the batch or render it now. @param {any[]} results */
+function offerDecodes(results) {
+  if (!results || results.length === 0) return;
+  if (decodeHold.offer(results, results.length, Date.now())) return;
+  handleDecodes(results);
+}
+
+const decodesPanelEl = document.getElementById('decodes-panel');
+decodesPanelEl?.addEventListener('pointerenter', (e) => {
+  if (e.pointerType !== 'touch') decodeHold.setPointerOver(true);
+});
+decodesPanelEl?.addEventListener('pointerleave', () => decodeHold.setPointerOver(false));
+setInterval(() => { decodeHold.tick(Date.now()); updateResendButton(); }, 1000);
+
+// ── Touch input and the phone layout (issue #309, FR-127) ────────────────
+//
+// THE DESKTOP MUST NOT CHANGE: everything here is gated on a touch pointer (design D2: the
+// pointerType of the last pointerdown, never the width and never dblclick) or on a phone layout.
+// A mouse keeps today's handlers on any screen size.
+
+/** pointerType of the last pointerdown on the decode list. */
+let lastListPointerType = 'mouse';
+/** True while a sheet button re-dispatches the desktop handler, so the touch gate lets it through. */
+let sheetDispatching = false;
+
+decodesPanelEl?.addEventListener('pointerdown', (e) => {
+  lastListPointerType = e.pointerType;
+  if (isTouchPointer(e.pointerType)) decodeHold.setFingerDown(true);
+});
+const endListTouch = (e) => {
+  // Released a moment later, so a flush cannot change the row under the finger before its click lands.
+  if (isTouchPointer(e.pointerType)) setTimeout(() => decodeHold.setFingerDown(false), 100);
+};
+decodesPanelEl?.addEventListener('pointerup', endListTouch);
+decodesPanelEl?.addEventListener('pointercancel', endListTouch);
+
+// Capture phase on the tbody: for a touch, a tap on a row opens its sheet and NOTHING is sent (today a
+// tap on a responder row transmits at once); only a sheet button acts. A mouse passes through untouched.
+decodesBody.addEventListener('click', (ev) => {
+  if (sheetDispatching || !isTouchPointer(lastListPointerType)) return;
+  ev.stopPropagation();
+  ev.preventDefault();
+  const tr = /** @type {HTMLElement} */ (ev.target)?.closest?.('tr');
+  const r  = /** @type {any} */ (tr)?.__decode;
+  if (!tr || !r || isUnconfirmedRow(r)) return;   // FR-181: no sheet, so no Answer or Select
+  const sheetClass = classifyDecodeRow(r.message, decodeRowContext());
+  const actions = rowSheetActions(sheetClass, houndModeKind({ houndActive: currentTxRole === 'hound', clickStarted: currentHoundClickStarted }));
+  if (actions.length === 0) return;   // a row with no action gets no sheet
+  openTouchSheet({
+    title: sheetClass.fox ? 'Fox' : 'Decode', detail: r.message,
+    buttons: actions.map((a) => ({
+      label: a.label,
+      run: () => {
+        sheetDispatching = true;
+        try {
+          // The same handlers the desktop uses: Answer = the double-click engage, Select = the click.
+          tr.dispatchEvent(new MouseEvent(a.id === 'answer' ? 'dblclick' : 'click', { bubbles: true, cancelable: true }));
+        } finally { sheetDispatching = false; }
+      },
+    })),
+    onOpen: () => decodeHold.setSheetOpen(true),
+    onClose: () => decodeHold.setSheetOpen(false),
+  });
+}, true);
+// A browser may still synthesise a double-click from a touch double-tap: it must not engage.
+decodesBody.addEventListener('dblclick', (ev) => {
+  if (sheetDispatching || !isTouchPointer(lastListPointerType)) return;
+  ev.stopPropagation();
+  ev.preventDefault();
+}, true);
+
+/** @type {(() => void)|null} */
+let closeCurrentSheet = null;
+
+/**
+ * A bottom sheet (touch only): a title, a detail line, one button per action and Cancel. Only a button
+ * acts; the backdrop and Cancel just close it.
+ * @param {{title: string, detail: string, buttons: Array<{label: string, run: () => void}>,
+ *          onOpen?: () => void, onClose?: () => void}} opts
+ */
+function openTouchSheet(opts) {
+  closeCurrentSheet?.();
+  const backdrop = document.createElement('div');
+  backdrop.className = 'touch-sheet-backdrop';
+  const sheet = document.createElement('div');
+  sheet.className = 'touch-sheet';
+  sheet.setAttribute('role', 'dialog');
+  sheet.setAttribute('aria-modal', 'true');
+  sheet.setAttribute('aria-label', opts.title);
+  const title = document.createElement('div');
+  title.className = 'touch-sheet-title';
+  title.textContent = opts.title;
+  const detail = document.createElement('div');
+  detail.className = 'touch-sheet-detail';
+  detail.textContent = opts.detail;   // textContent: an FT8 free-text message may contain markup characters
+  sheet.append(title, detail);
+
+  const close = () => {
+    backdrop.remove();
+    sheet.remove();
+    if (closeCurrentSheet === close) closeCurrentSheet = null;
+    opts.onClose?.();
+  };
+  closeCurrentSheet = close;
+  for (const b of [...opts.buttons, { label: 'Cancel', run: () => {} }]) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = b.label;
+    btn.addEventListener('click', () => { close(); b.run(); });
+    sheet.append(btn);
+  }
+  // The tap that opened a sheet is followed by a compatibility click on the new backdrop: ignore it.
+  const openedAt = performance.now();
+  backdrop.addEventListener('click', () => {
+    if (backdropShouldClose(openedAt, performance.now())) close();
+  });
+  document.body.append(backdrop, sheet);
+  opts.onOpen?.();
+  /** @type {HTMLElement|null} */ (sheet.querySelector('button'))?.focus();
+}
+
+/** localStorage, or null when blocked (private mode, disabled storage). */
+const phoneStorage = (() => { try { return window.localStorage; } catch { return null; } })();
+
+let txRowsMoved = false;
+
+/** The three TX message rows are information on a phone: they move into the transcript section. */
+function setTxRowsInTranscript(inTranscript) {
+  const rows = [1, 2, 3].map((n) => document.getElementById(`tx-msg-${n}`)).filter(Boolean);
+  if (rows.length !== 3) return;
+  if (inTranscript && !txRowsMoved) {
+    document.getElementById('tx-transcript-section')?.prepend(...rows);
+    txRowsMoved = true;
+  } else if (!inTranscript && txRowsMoved) {
+    document.querySelector('.tx-state-row')?.after(...rows);
+    txRowsMoved = false;
+  }
+}
+
+/** Creates (once) a collapsible bar, puts it before `before` (it moves on rotation) and returns its toggle button. */
+function ensurePhoneBar(id, label, before) {
+  let bar = document.getElementById(id);
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = id;
+    bar.className = 'phone-bar';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.label = label;
+    bar.append(btn);
+  }
+  if (before && bar.nextElementSibling !== before) before.before(bar);
+  return /** @type {HTMLButtonElement} */ (bar.querySelector('button'));
+}
+
+function setBarState(btn, collapsed) {
+  btn.setAttribute('aria-expanded', String(!collapsed));
+  btn.textContent = `${btn.dataset.label} ${collapsed ? '\u25B8' : '\u25BE'}`;
+}
+
+/**
+ * The height of the fixed QSO bar, for the portrait page's bottom padding (design D4): it changes
+ * when the buttons wrap or the pile-up row appears. Phone layouts only.
+ */
+function syncPhoneBarHeight() {
+  const app = document.getElementById('app');
+  const bar = document.getElementById('tx-controls-section');
+  if (!app || !bar) return;
+  if (phoneLayout(window.matchMedia.bind(window))) app.style.setProperty('--phone-bar-height', `${bar.offsetHeight}px`);
+  else app.style.removeProperty('--phone-bar-height');
+}
+
+if (window.ResizeObserver) {
+  const bar = document.getElementById('tx-controls-section');
+  if (bar) new ResizeObserver(syncPhoneBarHeight).observe(bar, { box: 'border-box' });
+}
+
+/** Applies (or removes) the phone layout's page structure; called at load and when a query changes. */
+function applyPhoneLayout() {
+  const layout = phoneLayout(window.matchMedia.bind(window));
+  const app = document.getElementById('app');
+  const txPanel = document.getElementById('tx-panel');
+  if (!app || !txPanel) return;
+  syncPhoneBarHeight();
+
+  if (!layout) {
+    document.getElementById('waterfall-bar')?.remove();
+    document.getElementById('transcript-bar')?.remove();
+    app.classList.remove('waterfall-collapsed');
+    txPanel.classList.remove('transcript-collapsed');
+    setTxRowsInTranscript(false);
+    return;
+  }
+
+  setTxRowsInTranscript(true);
+
+  const wfBtn = ensurePhoneBar('waterfall-bar', 'Waterfall', document.querySelector(waterfallToggleAnchor(layout)));
+  const wfCollapsed = readCollapsed(phoneStorage, WATERFALL_COLLAPSED_KEY, defaultWaterfallCollapsed(layout));
+  app.classList.toggle('waterfall-collapsed', wfCollapsed);
+  setBarState(wfBtn, wfCollapsed);
+  wfBtn.onclick = () => {
+    const next = !app.classList.contains('waterfall-collapsed');
+    app.classList.toggle('waterfall-collapsed', next);
+    setBarState(wfBtn, next);
+    writeCollapsed(phoneStorage, WATERFALL_COLLAPSED_KEY, next);
+    window.dispatchEvent(new Event('resize'));   // the canvas sizes itself when it becomes visible
+  };
+
+  const trBtn = ensurePhoneBar('transcript-bar', 'Transcript and messages', document.getElementById('tx-transcript-section'));
+  const trCollapsed = readCollapsed(phoneStorage, TRANSCRIPT_COLLAPSED_KEY, defaultTranscriptCollapsed());
+  txPanel.classList.toggle('transcript-collapsed', trCollapsed);
+  setBarState(trBtn, trCollapsed);
+  trBtn.onclick = () => {
+    const next = !txPanel.classList.contains('transcript-collapsed');
+    txPanel.classList.toggle('transcript-collapsed', next);
+    setBarState(trBtn, next);
+    writeCollapsed(phoneStorage, TRANSCRIPT_COLLAPSED_KEY, next);
+  };
+}
+
+for (const q of [PORTRAIT_QUERY, LANDSCAPE_QUERY]) {
+  try { window.matchMedia(q).addEventListener('change', applyPhoneLayout); } catch { /* old browser: layout at load only */ }
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applyPhoneLayout);
+else applyPhoneLayout();
+
+// ── Hound mode (FR-154, FR-155, FR-161, FR-162) ──────────────────────────
+
+const houndModeEl      = /** @type {HTMLInputElement|null} */ (document.getElementById('hound-mode'));
+const houndModeRowEl   = document.getElementById('hound-mode-row');
+const houndNoticeEl    = document.getElementById('hound-notice');
+const houndNoticeLine2 = document.getElementById('hound-notice-line2');
+
+/** The Hound switch row, the notice and its second line, from the mode, how it started and the stored setting (houndMode.js). */
+function updateHoundUi() {
+  const houndActive = currentTxRole === 'hound';
+  const ui = houndUiState({ houndActive, showHoundSwitch: houndSwitchSetting, clickStarted: currentHoundClickStarted });
+  if (houndModeEl)      houndModeEl.checked = houndActive;
+  if (houndModeRowEl)   houndModeRowEl.hidden = !ui.rowShown;
+  if (houndNoticeEl)    houndNoticeEl.hidden = !ui.noticeShown;
+  if (houndNoticeLine2) houndNoticeLine2.textContent = ui.secondLine;
+}
+
+/** Takes `houndClickStarted` from a TX status when it carries one (the daemon omits it where it cannot say). @param {any} status */
+function noteHoundClickStarted(status) {
+  if (typeof status?.houndClickStarted === 'boolean') currentHoundClickStarted = status.houndClickStarted;
+}
+const houndRefusalEl = document.getElementById('hound-refusal');
+
+/** @param {string|null} reason  the daemon's refusal code, or null to clear the line */
+function showHoundRefusal(reason) {
+  if (!houndRefusalEl) return;
+  houndRefusalEl.textContent = reason ? houndRefusalText(reason) : '';
+  houndRefusalEl.hidden      = !reason;
+}
+
+houndModeEl?.addEventListener('change', async () => {
+  houndModeEl.disabled = true;
+  showHoundRefusal(null);
+  try {
+    const status = await postTxHoundMode(houndModeEl.checked);
+    noteHoundClickStarted(status);
+    renderTxPanel(
+      status.state             ?? 'Idle',
+      status.partner           ?? null,
+      status.autoAnswerEnabled ?? false,
+      status.role              ?? currentTxRole,
+      status.keying            ?? false,
+      status.lastTxMessage     ?? null);
+  } catch (err) {
+    console.error('POST /api/v1/tx/hound-mode failed:', err);
+    houndModeEl.checked = currentTxRole === 'hound';
+  } finally {
+    houndModeEl.disabled = false;
+  }
+});
+
+// ── Resend last (issue #314, FR-125) ─────────────────────────────────────
+
+const txResendBtnEl = /** @type {HTMLButtonElement|null} */ (document.getElementById('tx-resend-btn'));
+
+const RESEND_REASONS = {
+  'tx-disabled': 'Enable TX first',
+  transmitting: 'Not while transmitting',
+  'nothing-to-resend': 'Nothing to resend right now',
+};
+
+function updateResendButton() {
+  if (!txResendBtnEl) return;
+  const s = resendButtonState({
+    autoAnswerEnabled: currentAutoAnswerEnabled, keying: currentKeying, state: currentTxState,
+    lastTxMessage: currentLastTxMessage, lastCompletedAtMs, nowMs: Date.now(), armedForMs: resendArmedForMs,
+    role: currentTxRole,
+  });
+  txResendBtnEl.disabled    = !s.enabled;
+  txResendBtnEl.textContent = s.label;
+  txResendBtnEl.title       = s.title;
+}
+
+/** FR-132: a row reply replaces an armed Resend last on the daemon, so the button must stop announcing it. */
+function clearArmedResend() {
+  resendArmedForMs = null;
+  updateResendButton();
+}
+
+txResendBtnEl?.addEventListener('click', async () => {
+  txResendBtnEl.disabled = true;
+  try {
+    const res = await postTxResendLast();
+    if (res.ok) {
+      resendArmedForMs = Date.parse(res.body?.armedForUtc ?? '') || null;
+    } else {
+      txResendBtnEl.title = RESEND_REASONS[res.body?.reason] ?? `Refused (${res.status})`;
+    }
+  } catch (err) {
+    console.error('POST /api/v1/tx/resend-last failed:', err);
+  }
+  updateResendButton();
+});
+
+/**
+ * FR-160, FR-163: marks a Fox row with text as well as colour: a "Fox" badge in the message cell, a "worked" badge when the Fox is
+ * already in the log on this band, the tooltip, and a pointer cursor where a double-click will call the Fox. The message text itself
+ * stays one text node, so copying the cell still copies the message.
+ * @param {HTMLTableRowElement} tr @param {HTMLTableCellElement} cell @param {any} r
+ * @param {ReturnType<typeof classifyDecodeRow>} cls
+ */
+function decorateFoxRow(tr, cell, r, cls) {
+  const badge = document.createElement('span');
+  badge.className = 'fox-badge';
+  badge.textContent = 'Fox';
+  const badges = [badge];
+  if (showWorkedTag(cls, r.workedBefore)) {
+    const worked = document.createElement('span');
+    worked.className = 'fox-worked-badge';
+    worked.textContent = 'worked';
+    worked.title = WORKED_TAG_TITLE;
+    badges.push(worked);
+  }
+  cell.prepend(...badges);
+  tr.title = foxRowTitle(cls);
+  if (cls.foxCallable) tr.style.cursor = 'pointer';
+}
+
+/**
+ * FR-181: marks an unconfirmed row with text as well as colour. No handler is attached to such a row, so neither a click nor a double-click starts anything.
+ * @param {HTMLTableRowElement} tr @param {HTMLTableCellElement} cell
+ */
+function decorateUnconfirmedRow(tr, cell) {
+  const badge = document.createElement('span');
+  badge.className = 'unconfirmed-badge';
+  badge.textContent = UNCONFIRMED_TAG;
+  cell.prepend(badge);
+  tr.classList.add('decode-unconfirmed');
+  tr.title = UNCONFIRMED_TITLE;
+}
+
 function handleDecodes(results) {
   if (!results || results.length === 0) return;
 
@@ -793,7 +1264,8 @@ function handleDecodes(results) {
     tr.appendChild(makeCell(snrStr));
     tr.appendChild(makeCell(dtStr));
     tr.appendChild(makeCell(String(r.freqHz)));
-    tr.appendChild(makeCell(r.message));
+    const messageCell = makeCell(r.message);   // FR-160: a Fox row gets its badges below, once the row is classified
+    tr.appendChild(messageCell);
     tr.appendChild(makeCell(formatRegion(r.region)));
 
     // Worked-before Ctc/DXCC/Cnt/CQz/ITz columns (qso-confirmation /
@@ -825,7 +1297,7 @@ function handleDecodes(results) {
     }
 
     /** @type {any} */ (tr).__decode = r;
-    tr.hidden = !isDecodeVisible(r, currentDecodeFilter);
+    tr.hidden = !isRowVisible(r, currentDecodeFilter, callsignFilterText, txCallsign);
 
     // Store cycle-start UTC string as a data attribute for the dblclick handler.
     tr.dataset.cqCycleStartUtc = parseFt8CycleStartUtc(r.time);
@@ -839,8 +1311,15 @@ function handleDecodes(results) {
     // The highlight classes come from decodeRowClasses.js,.
     // Highlight any row addressed to the operator's callsign in red (any token matches our callsign).
     const rowClass = classifyDecodeRow(r.message, decodeRowContext());
+    // FR-181: an unconfirmed row is shown, marked, and nothing else: no highlight that invites a click, no cursor, no click or double-click handler.
+    if (isUnconfirmedRow(r)) {
+      decorateUnconfirmedRow(tr, messageCell);
+      decodesBody.prepend(tr);
+      continue;
+    }
     applyDecodeRowClasses(tr, rowClass);
     if (rowClass.cq) tr.style.cursor = 'pointer';
+    if (rowClass.fox) decorateFoxRow(tr, messageCell, r, rowClass);   // FR-160, FR-163
     const msgTokens = r.message.split(' ');
 
     // Task 7.5 / 7.7 — Caller responder highlighting and click-to-select.
@@ -865,6 +1344,7 @@ function handleDecodes(results) {
         try {
           const status = await postTxSelectResponder(
             responderCallsign, r.freqHz, responseCycleStartUtc);
+          clearArmedResend();
           renderTxPanel(
             status.state             ?? currentTxState,
             status.partner           ?? currentTxPartner,
@@ -905,7 +1385,15 @@ function handleDecodes(results) {
       // history this cleanup used to live under, above the removed block.
       window.getSelection()?.removeAllRanges();
       if (engageInFlight) return;
+
+      // FR-160/FR-161: a Fox row that cannot be called (its hash is unresolved, or it is the Fox signing us off) does nothing
+      // unless Hound mode was ticked by hand (FR-155: then any decode may name the Fox, and the daemon says why it cannot).
+      const houndKind = houndModeKind({ houndActive: currentTxRole === 'hound', clickStarted: currentHoundClickStarted });
+      if (rowClass.fox && !rowClass.foxCallable && houndKind !== 'manual') return;
+      // A callable Fox row picked while Hound mode is off starts Hound mode and the engagement in one step (the daemon decides).
+      const houndPick = rowClass.fox && rowClass.foxCallable && houndKind === 'off';
       engageInFlight = true;
+      showHoundRefusal(null);
 
       try {
         let status;
@@ -915,7 +1403,8 @@ function handleDecodes(results) {
             r.freqHz,
             tr.dataset.cqCycleStartUtc,
             /* confirm */ false,
-            r.snr);
+            r.snr,
+            houndPick);
         } catch (err) {
           const code = /** @type {any} */ (err)?.status;
 
@@ -924,8 +1413,7 @@ function handleDecodes(results) {
           // exactly like the 422 "not actionable" case below.
           if (code === 409 && /** @type {any} */ (err)?.requiresConfirmation) {
             const reason = /** @type {any} */ (err)?.reason || 'This callsign looks implausible.';
-            const proceed = window.confirm(
-              `${reason}\n\nTransmit to this target anyway?`);
+            const proceed = window.confirm(confirmDialogText(reason));
             if (!proceed) {
               console.info('D-CALLER-012: engagement rejected, operator declined to override:', r.message);
               try {
@@ -935,17 +1423,21 @@ function handleDecodes(results) {
               return;
             }
 
+            // The retry carries houndPick too: without it a confirmed click-start would arrive as a plain pick and be refused.
             status = await postTxEngageDecode(
               r.message,
               r.freqHz,
               tr.dataset.cqCycleStartUtc,
               /* confirm */ true,
-              r.snr);
+              r.snr,
+              houndPick);
           } else {
             throw err;
           }
         }
 
+        showHoundRefusal(null);
+        noteHoundClickStarted(status);
         renderTxPanel(
           status.state             ?? 'Idle',
           status.partner           ?? null,
@@ -957,7 +1449,10 @@ function handleDecodes(results) {
       } catch (err) {
         const code = /** @type {any} */ (err)?.status;
 
-        if (code === 422) {
+        if (code === 409 && /** @type {any} */ (err)?.houndRefusal) {
+          showHoundRefusal(/** @type {any} */ (err).houndRefusal);   // FR-155: the reason is shown
+
+        } else if (code === 422) {
           // Message not actionable (73, or not addressed to us) — abort already
           // happened.  Refresh state from the server so the UI reflects Idle.
           console.info('D-CALLER-012: engage-decode not actionable for:', r.message);
@@ -974,7 +1469,10 @@ function handleDecodes(results) {
         }
 
       } finally {
+        clearArmedResend();   // engage-decode aborts first on the server, which cancels an armed resend
         engageInFlight = false;
+        // FR-130: a refused engage may have left it armed, and the notice for the click may already have been read.
+        refreshConfigDerivedState();
       }
     });
     // ── End D-CALLER-012 ─────────────────────────────────────────────────────
@@ -1047,13 +1545,16 @@ const cycleTimer = createCycleTimer({ tick: tickCycleTimer });
  * @param {any} config
  */
 function applyConfig(config) {
+  applyRadioButton(config.cat);
   // FR-036: the hidden attribute is never used; CSS provides the default (visibility: hidden).
   const visible = cycleTimer.apply(!!config.showCycleCountdown);
   cycleTimerEl.style.visibility = visible ? 'visible' : '';
 
   // Task 6.8: extract callsign and grid from tx config; refresh message rows.
-  if (config.tx?.callsign) txCallsign = config.tx.callsign;
+  if (config.tx?.callsign) { txCallsign = config.tx.callsign; if (callsignFilterText !== '') reapplyDecodeFilterToRenderedRows(); }   // FR-165: the own-call exception follows the callsign
   if (config.tx?.grid)     txGrid     = config.tx.grid;
+  houndSwitchSetting = config.tx?.showHoundSwitch === true;   // FR-162
+  updateHoundUi();
   // Task 7.6: read callerPartnerSelect for decode-responder row click handling.
   // Guard against null/undefined (not falsy) so 'First' (which is truthy anyway)
   // and 'None' are both accepted, and any future integer serialisation artefacts
@@ -1082,8 +1583,72 @@ function applyFrequencies(entries) {
   // frequency options appear. It also picks up an edited list after Settings (#212).
   const existing = document.getElementById('dial-freq');
   if (existing?.tagName === 'SELECT') {
-    const currentVal = parseFloat(/** @type {HTMLSelectElement} */ (existing).value);
-    renderDialFreqSelect(isFinite(currentVal) ? currentVal : 0);
+    unlessDialFocused(() => {
+      const currentVal = parseFloat(/** @type {HTMLSelectElement} */ (existing).value);
+      renderDialFreqSelect(isFinite(currentVal) ? currentVal : 0);
+    });
+  }
+}
+
+/** Reads the state again once the operator leaves a control that a change had to skip. */
+function readAfterBlur() {
+  refreshConfigDerivedState();
+}
+
+/**
+ * Applies a change to the dial control, but never under the operator's hand (FR-130): while it has the
+ * focus the change waits until it loses it.
+ * @param {() => void} apply
+ */
+function unlessDialFocused(apply) {
+  const dial = document.getElementById('dial-freq');
+  if (dial?.tagName === 'SELECT' && dial === document.activeElement) {
+    dial.addEventListener('blur', readAfterBlur, { once: true });   // the same listener is added once only
+  } else {
+    apply();
+  }
+}
+
+/** FR-134: says so while transmitting is switched off. Engage, CQ and Resend stay clickable: the daemon refuses. */
+function setTransmitAllowed(allowed) {
+  const notice = document.getElementById('tx-off-notice');
+  if (notice) notice.hidden = allowed !== false;
+}
+
+/** The daemon's current CAT failure sentence (FR-136), for the page line and the transcript. */
+let currentCatReason = null;
+
+/**
+ * FR-136: why CAT last failed (or that the radio may still be transmitting), and FR-135: the note
+ * while the radio is keyed without confirmation.
+ */
+function setCatNotices(reason, pttNote) {
+  currentCatReason = reason ?? null;
+  const reasonEl = document.getElementById('cat-reason');
+  if (reasonEl) {
+    reasonEl.textContent = currentCatReason ?? '';
+    reasonEl.hidden = !currentCatReason;
+  }
+  const noteEl = document.getElementById('tx-ptt-note');
+  if (noteEl) {
+    noteEl.textContent = pttNote ?? '';
+    noteEl.hidden = !pttNote;
+  }
+}
+
+/**
+ * Apply `GET /api/v1/status`: device, decode button, dial and CAT badge. Idempotent.
+ * @param {any} status
+ */
+function applyDaemonStatus(status) {
+  setTransmitAllowed(status.transmitAllowed);
+  setCatNotices(status.catReason, status.catPttNote);
+  setAudioDeviceName(status.audioDevice ?? '(no device)');
+  setDecodingState(status.decodingEnabled ?? true, !!status.audioDevice);
+  // With CAT connected the cat_status frames drive the dial and the badge; this answer may be older than they are.
+  if (status.catConnectionStatus !== 'Connected') {
+    unlessDialFocused(() => updateDialFreq(status.catConnectionStatus, status.dialFrequencyMHz));
+    setCatStatus(status.catConnectionStatus);
   }
 }
 
@@ -1096,6 +1661,9 @@ function applyTxStatus(status) {
   if (status.callerPartnerSelect != null) {
     currentCallerPartnerSelect = status.callerPartnerSelect;
   }
+  // FR-130: an armed Resend last shows, and goes, on every page.
+  resendArmedForMs = Date.parse(status.resendArmedForUtc ?? '') || null;
+  noteHoundClickStarted(status);   // FR-161
   renderTxPanel(
     status.state             ?? 'Idle',
     status.partner           ?? null,
@@ -1110,29 +1678,34 @@ function applyTxStatus(status) {
  * @param {any} state
  */
 function applyDecodeFilter(state) {
+  filterEpoch.bump();
   currentDecodeFilter = { ...UNFILTERED_DECODE_FILTER, ...state };
   reapplyDecodeFilterToRenderedRows();
 }
 
 /**
- * Re-read the four config-derived sources and apply each on its own: one failing GET leaves the
- * other three applied (and the page keeps whatever it already showed for the failed one).
+ * Re-read the shared state and apply each source on its own: one failing GET leaves the others applied
+ * (and the page keeps what it already showed for the failed one). A source that changed while its GET
+ * was out is not applied; it is read again (FR-130). Nothing here writes to the daemon.
  * @returns {Promise<void>}
  */
-async function readConfigDerivedState() {
+const readConfigDerivedState = createCoalescer(async () => {
+  const again = () => { readConfigDerivedState(); };
   await Promise.all([
     getConfig().then(applyConfig).catch(err =>
       console.warn('GET /api/v1/config failed — config-derived state unchanged:', err)),
     getFrequencies().then(applyFrequencies).catch(() => {
       // Best-effort; the dropdown keeps what it had (or falls back to its single-option display).
     }),
-    getTxStatus().then(applyTxStatus).catch(err =>
+    applyIfCurrent(statusEpoch, getStatus, applyDaemonStatus, again).catch(err =>
+      console.warn('GET /api/v1/status failed:', err)),
+    applyIfCurrent(txEpoch, getTxStatus, applyTxStatus, again).catch(err =>
       // Non-fatal — the TX panel keeps its state.
       console.warn('GET /api/v1/tx/status failed:', err)),
-    getDecodeFilter().then(applyDecodeFilter).catch(err =>
+    applyIfCurrent(filterEpoch, getDecodeFilter, applyDecodeFilter, again).catch(err =>
       console.warn('GET /api/v1/decode-filter failed — filter state unchanged:', err)),
   ]);
-}
+});
 
 /** One-time start-up read (from DOMContentLoaded). */
 function initConfigDerivedState() {
@@ -1144,8 +1717,8 @@ function initConfigDerivedState() {
 }
 
 /**
- * Re-read the config-derived state without reloading the page: called when the Settings panel
- * closes and when the WebSocket reconnects after a disconnect (a daemon restart can finish after
+ * Re-read the config-derived state without reloading the page: called when the daemon reports a change
+ * (FR-130), when the Settings panel closes and when the WebSocket reconnects after a disconnect (a daemon restart can finish after
  * the panel has closed, so the close-time reads may have seen the old daemon or failed).
  */
 function refreshConfigDerivedState() {
@@ -1159,6 +1732,12 @@ const audioDeviceEl    = /** @type {HTMLElement} */ (document.getElementById('au
 const audioIndicatorEl = /** @type {HTMLElement} */ (document.getElementById('audio-indicator'));
 const decodeToggleEl   = /** @type {HTMLButtonElement} */ (/** @type {unknown} */ (document.getElementById('decode-toggle')));
 const catBadgeEl       = /** @type {HTMLElement} */ (document.getElementById('cat-badge'));
+
+/** Shows the audio device name; the tooltip carries it in full, for when the header cuts it (D7). */
+function setAudioDeviceName(name) {
+  audioDeviceEl.textContent = name;
+  audioDeviceEl.title = `Active audio device: ${name}`;
+}
 
 function setWsState(state, label) {
   wsStateEl.className = state;
@@ -1323,6 +1902,7 @@ function setAudioActive(active) {
  * @param {boolean} hasDevice - Whether an audio device is configured.
  */
 function setDecodingState(enabled, hasDevice) {
+  statusEpoch.bump();
   decodingEnabled = enabled;
 
   if (!hasDevice) {
@@ -1348,6 +1928,25 @@ function setDecodingState(enabled, hasDevice) {
  * @param {string|null|undefined} catStatus
  * @param {number|null|undefined} freqMHz
  */
+/** Latest rig reading from the cat_status event (issue #252); read-only display. */
+let lastRigWatts = null;
+
+/**
+ * Show the rig's RF power and mode next to the dial, hidden when both are unknown.
+ * @param {number|null|undefined} watts
+ * @param {string|null|undefined} mode
+ */
+function updateRigReadout(watts, mode) {
+  lastRigWatts = typeof watts === 'number' ? watts : null;
+  const el = document.getElementById('rig-readout');
+  if (!el) return;
+  const parts = [];
+  if (typeof watts === 'number') parts.push(Math.round(watts) + ' W');
+  if (mode) parts.push(mode);
+  el.textContent = parts.join(' ');
+  el.hidden = parts.length === 0;
+}
+
 function updateDialFreq(catStatus, freqMHz) {
   if (catStatus === 'Connected' || catStatus === 'Connecting') {
     renderDialFreqSelect(freqMHz);
@@ -1371,6 +1970,17 @@ function fmtUtc(isoStr) {
   }
 }
 
+/** The log dialog that is open or being opened, and how to close it without sending anything. */
+let shownLogDialog = null;
+/** The last `qsoLogged` notice, for a dialog still loading when it arrived. */
+let lastLoggedQso = null;
+
+/** FR-130: closes the log dialog of a QSO that has been logged. */
+function onQsoLogged(logged) {
+  lastLoggedQso = logged;
+  if (isSameQso(shownLogDialog?.ev, logged)) shownLogDialog.close();
+}
+
 /**
  * Open the QSO confirmation dialog with data from the daemon's `qsoReview` WS event.
  * Guards against double-open; suppresses Escape close (cancel button only).
@@ -1387,9 +1997,26 @@ async function openQsoLogDialog(ev) {
     return;
   }
 
+  const dupNotice = document.getElementById('dlg-duplicate');
+  if (dupNotice) dupNotice.hidden = true;   // issue #313: a fresh dialog starts without the duplicate question
+
   // Suppress Escape key close (cancel button is the only way to dismiss).
   const cancelHandler = (/** @type {Event} */ e) => e.preventDefault();
   dialog.addEventListener('cancel', cancelHandler, { once: false });
+
+  shownLogDialog = {
+    ev,
+    close: () => {
+      dialog.removeEventListener('cancel', cancelHandler);
+      if (dialog.open) dialog.close();
+    },
+  };
+
+  // Fresh duplicate-question buttons: a listener left from an earlier QSO must never save that QSO again.
+  for (const id of ['dlg-dup-save', 'dlg-dup-cancel']) {
+    const old = document.getElementById(id);
+    old?.replaceWith(old.cloneNode(true));
+  }
 
   // Populate read-only summary fields.
   const set = (id, val) => {
@@ -1418,6 +2045,12 @@ async function openQsoLogDialog(ev) {
   const retainPropMEl  = /** @type {HTMLInputElement|null}  */ (document.getElementById('dlg-retain-prop-mode'));
 
   if (txPowerEl)     txPowerEl.value = ev.retainedTxPower ?? '';
+  // Issue #252: show the rig's reading beside the field; never overwrites what is typed.
+  const rigHintEl = document.getElementById('dlg-rig-power-hint');
+  if (rigHintEl) {
+    rigHintEl.textContent = lastRigWatts !== null ? `rig: ${Math.round(lastRigWatts)} W` : '';
+    rigHintEl.hidden = lastRigWatts === null;
+  }
   if (commentEl)     commentEl.value = ev.retainedComment ?? '';
   if (nameEl)        nameEl.value    = '';
   if (exchSentEl)    exchSentEl.value = '';
@@ -1487,7 +2120,26 @@ async function openQsoLogDialog(ev) {
         retainComment:    retainCommentEl?.checked ?? false,
         retainPropMode:   retainPropMEl?.checked ?? false,
       };
-      await postLogQso(body);
+      const res = await postLogQsoRaw(body);
+      if (res.status === 409 && res.body?.reason === 'duplicate') {
+        // Issue #313: already logged. Ask; "Save anyway" resends with confirmDuplicate, Cancel closes.
+        const notice = document.getElementById('dlg-duplicate');
+        const text   = document.getElementById('dlg-duplicate-text');
+        if (notice && text) {
+          text.textContent = duplicateDialogText(res.body.loggedAtUtc);
+          notice.hidden = false;
+          document.getElementById('dlg-dup-save')?.addEventListener('click', async () => {
+            const again = await postLogQsoRaw({ ...body, confirmDuplicate: true });
+            if (again.ok) { dialog.removeEventListener('cancel', cancelHandler); dialog.close(); }
+          }, { once: true });
+          document.getElementById('dlg-dup-cancel')?.addEventListener('click', () => {
+            dialog.removeEventListener('cancel', cancelHandler);
+            dialog.close();
+          }, { once: true });
+          return;
+        }
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       dialog.removeEventListener('cancel', cancelHandler);
       dialog.close();
     } catch (err) {
@@ -1510,6 +2162,10 @@ async function openQsoLogDialog(ev) {
     freshLog.addEventListener('click', handleLog, { once: true });
   }
 
+  if (isSameQso(ev, lastLoggedQso)) {   // logged on another screen while the prop modes were loading
+    dialog.removeEventListener('cancel', cancelHandler);
+    return;
+  }
   dialog.showModal();
 }
 
@@ -1553,6 +2209,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (txAbortBtnEl) {
     txAbortBtnEl.addEventListener('click', async () => {
       txAbortBtnEl.disabled = true;
+      showHoundRefusal(null);
       try {
         const status = await postTxAbort();
         renderTxPanel(
@@ -1645,6 +2302,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // Live waterfall renderer — replaces the static placeholder.
   const canvas   = /** @type {HTMLCanvasElement} */ (document.getElementById('waterfall'));
   const renderer = new WaterfallRenderer(canvas);
+  // FR-145: a palette applied or previewed also repaints the canvas colours and the waterfall table.
+  window.addEventListener(PALETTE_EVENT, () => renderer.refreshPalette());
 
   // FR-086: ResizeObserver can fire many times per frame during a window drag; repaint at most once
   // per animation frame. A change of devicePixelRatio (monitor change, browser zoom) changes the
@@ -1788,6 +2447,34 @@ document.addEventListener('DOMContentLoaded', () => {
     postAudioOffsetSilently(currentRxHz, hz, holdTxFreqEl?.checked ?? false);
   });
 
+  // Issue #309 (M4): a TOUCH tap on the waterfall (under 10 px, under 500 ms) opens a sheet showing the
+  // tapped frequency; only a sheet button retunes, through the same functions as the desktop modifier
+  // clicks, honouring Hold TX Freq. A drag or a long press does nothing, so scrolling cannot retune, and
+  // a mouse click stays the deliberate no-op above.
+  /** @type {{x: number, y: number, t: number}|null} */
+  let waterfallDown = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    waterfallDown = isTouchPointer(e.pointerType) ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+  });
+  canvas.addEventListener('pointercancel', () => { waterfallDown = null; });
+  canvas.addEventListener('pointerup', (e) => {
+    const down = waterfallDown;
+    waterfallDown = null;
+    if (!down || !isTap({ pointerType: e.pointerType, dx: e.clientX - down.x, dy: e.clientY - down.y, ms: performance.now() - down.t })) return;
+    const rect = canvas.getBoundingClientRect();
+    const hz = tapToHz(e.clientX - rect.left, rect.width);
+    openTouchSheet({
+      title: `${hz} Hz`, detail: 'Tapped audio frequency',
+      buttons: waterfallSheetActions(hz, currentRxHz, currentTxHz, holdTxFreqEl?.checked ?? false).map((a) => ({
+        label: a.label,
+        run: () => {
+          applyAudioOffset(a.rxHz, a.txHz, a.holdTxFreq);
+          postAudioOffsetSilently(a.rxHz, a.txHz, a.holdTxFreq);
+        },
+      })),
+    });
+  });
+
   // Task 7.3 — Hold TX Freq checkbox change handler.
   if (holdTxFreqEl) {
     holdTxFreqEl.addEventListener('change', () => {
@@ -1845,7 +2532,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         wasDisconnected = true;
         setWsState('disconnected', 'Disconnected');
-        audioDeviceEl.textContent = '(no device)';
+        setAudioDeviceName('(no device)');
         setAudioActive(false);
         setCatStatus(null);
       }
@@ -1853,12 +2540,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (event.type === 'status' && event.payload) {
+      setTransmitAllowed(event.payload.transmitAllowed);
+      setCatNotices(event.payload.catReason, event.payload.catPttNote);
       const { audioDevice, audioActive } = event.payload;
-      audioDeviceEl.textContent = audioDevice ?? '(no device)';
+      setAudioDeviceName(audioDevice ?? '(no device)');
       setAudioActive(audioActive ?? false);
       setDecodingState(event.payload.decodingEnabled ?? true, !!audioDevice);
       // FR-032 / FR-044: status event carries effective dial frequency and CAT status.
-      updateDialFreq(event.payload.catConnectionStatus, event.payload.dialFrequencyMHz);
+      unlessDialFocused(() => updateDialFreq(event.payload.catConnectionStatus, event.payload.dialFrequencyMHz));
       setCatStatus(event.payload.catConnectionStatus);
       // Task 7.4 — initialise cursor state from the status event so newly-connected
       // tabs immediately show the correct cursor positions without waiting for a change.
@@ -1866,6 +2555,29 @@ document.addEventListener('DOMContentLoaded', () => {
         event.payload.rxAudioOffsetHz ?? 1500,
         event.payload.txAudioOffsetHz ?? 1500,
         event.payload.holdTxFreq      ?? false);
+      return;
+    }
+
+    // FR-130: something one screen can change has changed; the notice carries nothing, so read it.
+    if (event.type === 'stateChanged') {
+      refreshConfigDerivedState();
+      return;
+    }
+
+    // FR-144 (A12.1): the palette in use, or which one is in use, changed (perhaps on another screen). The
+    // notice carries no colours: this page and the windows it holds (Settings, Radio) fetch the CSS again;
+    // each one repaints its canvases and rebuilds the waterfall table on the event that applying raises.
+    if (event.type === 'paletteChanged') {
+      const frames = Array.from(document.querySelectorAll('dialog iframe'))
+        .map((frame) => frame.contentWindow)
+        .filter(Boolean);
+      applyEverywhere([window, ...frames], getApiKey());
+      return;
+    }
+
+    // FR-130: a QSO was logged (perhaps on another screen): its log dialog here is done with.
+    if (event.type === 'qsoLogged') {
+      onQsoLogged(event);
       return;
     }
 
@@ -1896,7 +2608,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // FR-033 / FR-044: cat_status event updates frequency display and CAT indicator.
     if (event.type === 'cat_status' && event.payload) {
       updateDialFreq(event.payload.status, event.payload.dialFrequencyMHz);
+      updateRigReadout(event.payload.rigRfPowerWatts, event.payload.rigMode);
       setCatStatus(event.payload.status);
+      setCatNotices(event.payload.reason, event.payload.pttNote);
       return;
     }
 
@@ -1928,13 +2642,21 @@ document.addEventListener('DOMContentLoaded', () => {
       // transcript, when the daemon reports an abort reason (superseding the prior FR-UX-002
       // abort-only log this section replaced).
       if (event.abortReason) {
-        appendTranscriptEntry('abort', event.abortReason, event.partner ?? null);
+        appendTranscriptEntry('abort', describeAbortReason(event.abortReason, currentCatReason), event.partner ?? null);
       }
       return;
     }
 
     if (event.type === 'decode') {
-      handleDecodes(event.payload);
+      offerDecodes(event.payload);
+      return;
+    }
+
+    // Issue #313: RR73 was sent again to a just-completed partner; one transcript line, no separator.
+    if (event.type === 'qsoResent') {
+      appendTranscriptEntry('event', resentTranscriptText(event.logged === true), event.partner ?? null);
+      lastCompletedAtMs = Date.now();
+      updateResendButton();
       return;
     }
 
@@ -1942,6 +2664,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // filter state — re-evaluate every already-rendered row and refresh an open popup so the
     // change is reflected immediately, without a page reload.
     if (event.type === 'decodeFilterChanged' && event.payload) {
+      filterEpoch.bump();
       currentDecodeFilter = { ...UNFILTERED_DECODE_FILTER, ...event.payload };
       reapplyDecodeFilterToRenderedRows();
       refreshOpenFilterPopupIfAny();
@@ -1967,7 +2690,51 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     initSettingsPanel(/** @type {HTMLAnchorElement} */ (settingsNavLink));
   }
+
+  // FR-134: the "switched off" notice opens Settings on the tab that holds the switch.
+  const txOffLink = /** @type {HTMLAnchorElement|null} */ (document.getElementById('tx-off-link'));
+  if (txOffLink && settingsNavLink) {
+    txOffLink.href = settingsNavLink.getAttribute('href') ?? '/settings.html';
+    txOffLink.addEventListener('click', (ev) => {
+      if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+      ev.preventDefault();
+      sessionStorage.setItem('settings-tab', 'tab-radio');   // settings.js restores this tab
+      settingsNavLink.click();
+    });
+  }
+
+  // Issue #252 step 2: the Radio window opens through the very same panel code as Settings.
+  const radioLink = /** @type {HTMLAnchorElement|null} */ (document.getElementById('radio-link'));
+  if (radioLink) {
+    const key = getApiKey();
+    if (key) radioLink.dataset.href = '/radio.html?key=' + encodeURIComponent(key);
+    initEmbeddedPanel({
+      link: radioLink, dialogId: 'radio-dialog', bodyId: 'radio-dialog-body', closeId: 'radio-dialog-close',
+      title: 'Radio', closeMessage: RADIO_CLOSE_MESSAGE,
+    });
+  }
 });
+
+/** `postMessage` type the embedded Radio page sends to ask the main page to close the window. */
+const RADIO_CLOSE_MESSAGE = 'owsfz.radio.close';
+
+/**
+ * Enables or disables the Radio link from the `cat` block of the configuration: enabled only with
+ * CAT enabled and the RigCtld link, otherwise disabled with a tooltip naming the reason. A disabled
+ * link has no href, so a middle click or "open in new tab" cannot reach the page either.
+ * Re-evaluated at page load and after Settings closes (through `refreshConfigDerivedState`).
+ * @param {{enabled?: boolean, rigModel?: string}|null|undefined} cat
+ */
+function applyRadioButton(cat) {
+  const link = document.getElementById('radio-link');
+  if (!link) return;
+  const state = radioButtonState(cat);
+  link.setAttribute('aria-disabled', String(!state.enabled));
+  link.classList.toggle('disabled', !state.enabled);
+  link.title = state.enabled ? 'Open the radio controls' : state.reason;
+  if (state.enabled) link.setAttribute('href', link.dataset.href ?? '/radio.html');
+  else link.removeAttribute('href');
+}
 
 // ── Settings panel (#212, FR-087) ─────────────────────────────────────────
 
@@ -1989,9 +2756,36 @@ const SETTINGS_CLOSE_MESSAGE = 'owsfz.settings.close';
  * @param {HTMLAnchorElement} settingsLink
  */
 function initSettingsPanel(settingsLink) {
-  const dialogEl = /** @type {HTMLDialogElement|null} */ (document.getElementById('settings-dialog'));
-  const bodyEl   = document.getElementById('settings-dialog-body');
-  const closeBtn = document.getElementById('settings-dialog-close');
+  initEmbeddedPanel({
+    link: settingsLink, dialogId: 'settings-dialog', bodyId: 'settings-dialog-body',
+    closeId: 'settings-dialog-close', title: 'Settings', closeMessage: SETTINGS_CLOSE_MESSAGE,
+    // The embedded Settings form may be dirty (FR-040/041): it answers whether the panel may close.
+    guard: (frame) => frame?.contentWindow?.owsfzSettings,
+    // The page reads its configuration at load only and no event reports a change, so re-read it.
+    afterClose: () => {
+      refreshConfigDerivedState();
+      // FR-145: however Settings was closed, no unsaved preview stays on this page.
+      clearPreviewProperties(window);
+      applyActivePalette(window, getApiKey());
+    },
+  });
+}
+
+/**
+ * The modal-iframe panel shared by Settings and the Radio window (one code path, not a fork): a
+ * fresh iframe on every open, four close paths into ONE close function, focus to the active tab,
+ * the iframe removed on close.
+ *
+ * @param {{link: HTMLAnchorElement, dialogId: string, bodyId: string, closeId: string, title: string,
+ *          closeMessage: string,
+ *          guard?: (frame: HTMLIFrameElement|null) => ({requestClose: () => boolean}|undefined),
+ *          afterClose?: () => void}} opts
+ */
+function initEmbeddedPanel(opts) {
+  const settingsLink = opts.link;
+  const dialogEl = /** @type {HTMLDialogElement|null} */ (document.getElementById(opts.dialogId));
+  const bodyEl   = document.getElementById(opts.bodyId);
+  const closeBtn = document.getElementById(opts.closeId);
   if (!dialogEl || !bodyEl || !closeBtn) return;
 
   /** @type {HTMLIFrameElement|null} */
@@ -2001,10 +2795,12 @@ function initSettingsPanel(settingsLink) {
     if (dialogEl.open) return;
     // A fresh iframe on every open: Settings always shows the daemon's current configuration and no
     // second set of Settings timers runs while the panel is closed.
-    const url = new URL(settingsLink.href, location.href);
+    // A disabled link has no href: its target is kept in data-href.
+    const url = new URL(settingsLink.getAttribute('href') ?? settingsLink.dataset.href ?? '', location.href);
+    if (!settingsLink.hasAttribute('href') && opts.dialogId === 'radio-dialog') return;   // disabled
     url.searchParams.set('embedded', '1');
     const iframe = document.createElement('iframe');
-    iframe.title = 'Settings';
+    iframe.title = opts.title;
     iframe.addEventListener('load', () => {
       // Focus moves into the panel: the active tab button.
       const tab = iframe.contentDocument?.querySelector('[role="tab"][aria-selected="true"]');
@@ -2024,7 +2820,7 @@ function initSettingsPanel(settingsLink) {
   function requestCloseSettings() {
     if (!dialogEl.open) return false;
     // The page is absent while the iframe is still loading: nothing can be dirty before the form exists.
-    const guard = frameEl?.contentWindow?.owsfzSettings;
+    const guard = opts.guard?.(frameEl);
     if (guard && !guard.requestClose()) return false;
     dialogEl.close();
     return true;
@@ -2035,8 +2831,7 @@ function initSettingsPanel(settingsLink) {
     frameEl?.remove();
     frameEl = null;
     settingsLink.focus();
-    // The page reads its configuration at load only and no event reports a change, so re-read it.
-    refreshConfigDerivedState();
+    opts.afterClose?.();
   });
 
   settingsLink.addEventListener('click', (ev) => {
@@ -2065,6 +2860,6 @@ function initSettingsPanel(settingsLink) {
   window.addEventListener('message', (ev) => {
     if (ev.origin !== location.origin) return;
     if (!frameEl || ev.source !== frameEl.contentWindow) return;
-    if (ev.data?.type === SETTINGS_CLOSE_MESSAGE) requestCloseSettings();
+    if (ev.data?.type === opts.closeMessage) requestCloseSettings();
   });
 }

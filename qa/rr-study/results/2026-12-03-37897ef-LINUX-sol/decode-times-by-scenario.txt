@@ -1,0 +1,13 @@
+OpenWSFZ decode time per cycle by scenario, from the daemon log of this sweep (read on sol 2026-12-03 21:28Z). AMD FX-8350, 8 logical processors, main 37897ef3.
+elapsed = whole decode of the cycle (all rounds), from the daemon's "decode(s) found, elapsed=" line. Counts and milliseconds only.
+scenario  cycles  decodes/cycle med/max  elapsed ms median / p95 / max   over 13000  abandoned
+S1            31      1 /  1       291 /  327 /  329            0          0
+S1b           12      1 /  1       294 /  374 /  374            0          0
+S2            31      1 /  1       295 /  329 /  344            0          0
+S3            37      1 /  1       455 /  509 /  516            0          0
+S4            15      9 / 10       488 /  628 /  628            0          0
+S5           188      0 /  0       244 /  270 /  297            0          0
+S6           206     17 / 43      1315 / 2161 / 2551            0          0
+S7           110      1 /  2       362 /  532 /  644            0          0
+S8             5     10 / 10       617 /  716 /  716            0          0
+other         33      0 /  8       255 /  745 /  753            0          0

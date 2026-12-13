@@ -153,6 +153,74 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <summary>COH-GATE-G R-F4: whether the residual-run ungating is requested now (the read-back of <see cref="SetCoherentFallbackResidualUngated"/>).</summary>
     public bool CoherentFallbackResidualUngated => _coherentFallbackResidualUngated;
 
+    private volatile bool _coherentFallbackPrimaryUngated;   // false until the daemon sets the configured value (default false) before the first cycle
+
+    /// <summary>
+    /// T1-ROUND0 (FR-151): sets <c>decoder.coherentFallbackPrimaryUngated</c>. <c>true</c>: round 0 also publishes a tier-B row whose F1b is above T1, as the residual ungating does
+    /// for a residual round. It is independent of the fallback audio mode (round 0 reads the original audio in every mode) and is not sent with <c>effort = fast</c> (no tier B there).
+    /// <c>false</c> leaves round 0 exactly as it was. Takes effect on the next cycle.
+    /// </summary>
+    public void SetCoherentFallbackPrimaryUngated(bool enabled)
+        => _coherentFallbackPrimaryUngated = enabled;
+
+    /// <summary>T1-ROUND0 (FR-151): whether the round-0 ungating is requested now (the read-back of <see cref="SetCoherentFallbackPrimaryUngated"/>).</summary>
+    public bool CoherentFallbackPrimaryUngated => _coherentFallbackPrimaryUngated;
+
+    private volatile bool _startCutRetry;   // false until the daemon sets the configured value (default true) before the first cycle
+
+    /// <summary>
+    /// START-CUT (FR-168): sets <c>decoder.startCutRetry</c>. <c>true</c>: round 0 retries a strong candidate that failed tier A with the start of its message blanked. Tier A
+    /// runs in every fallback audio mode and effort, so the setting applies in all of them. Takes effect on the next cycle.
+    /// </summary>
+    public void SetStartCutRetry(bool enabled)
+        => _startCutRetry = enabled;
+
+    /// <summary>START-CUT (FR-168): whether the retry is requested now (the read-back of <see cref="SetStartCutRetry"/>).</summary>
+    public bool StartCutRetry => _startCutRetry;
+
+    private volatile bool _osdRescue;   // false until the daemon sets the configured value (default true) before the first cycle
+
+    /// <summary>
+    /// OSD-RESCUE (FR-174): sets <c>decoder.osdRescue</c>. <c>true</c>: round 0 of the full-window lean cycle also tries an ordered-statistics rescue, whose rows are
+    /// published only through the OSD-SEEN gate (<see cref="OsdSeenGate"/>). Never set on the partial pass. Takes effect on the next cycle.
+    /// </summary>
+    public void SetOsdRescue(bool enabled)
+        => _osdRescue = enabled;
+
+    /// <summary>OSD-RESCUE (FR-174): whether the rescue is requested now (the read-back of <see cref="SetOsdRescue"/>).</summary>
+    public bool OsdRescue => _osdRescue;
+
+    private volatile bool _osdWeak;   // false until the daemon sets the configured value (default true) before the first cycle
+
+    /// <summary>
+    /// OSD-WEAK (FR-177): sets <c>decoder.osdWeak</c>. <c>true</c>: round 0 of the full-window lean cycle also tries one ordered-statistics decode at weak candidates
+    /// nothing decoded; its rows take the same path and the same gate as the rescue's. Independent of <see cref="SetOsdRescue"/>. Never set on the partial pass or the
+    /// cross-cycle round. Takes effect on the next cycle.
+    /// </summary>
+    public void SetOsdWeak(bool enabled)
+        => _osdWeak = enabled;
+
+    /// <summary>OSD-WEAK (FR-177): whether it is requested now (the read-back of <see cref="SetOsdWeak"/>).</summary>
+    public bool OsdWeak => _osdWeak;
+
+    /// <summary>OSD-RESCUE (FR-172): the callsigns heard, fed every cycle so that the gate is warm when the setting is turned on.</summary>
+    private readonly OsdSeenGate _osdSeen = new();
+
+    /// <summary>OSD-ACT (FR-179): the pairs and grids heard, fed every cycle at the same point and from the same rows as the gate.</summary>
+    private readonly OsdActTest _osdAct = new();
+
+    private volatile bool _osdShowUnconfirmed;
+
+    /// <summary>
+    /// OSD-ACT (FR-181): sets <c>decoder.osdShowUnconfirmed</c>. <c>false</c> (the default): an ordered-statistics row that fails the live test is not published at all,
+    /// only counted. <c>true</c>: it is published marked <see cref="DecodeResult.OsdUnconfirmed"/>. Takes effect on the next cycle.
+    /// </summary>
+    public void SetOsdShowUnconfirmed(bool enabled)
+        => _osdShowUnconfirmed = enabled;
+
+    /// <summary>OSD-ACT (FR-181): the read-back of <see cref="SetOsdShowUnconfirmed"/>.</summary>
+    public bool OsdShowUnconfirmed => _osdShowUnconfirmed;
+
     private volatile bool _coherentFallbackResidualCandidates;   // the object starts false; the daemon sets the configured value (default false) before the first cycle
 
     /// <summary>
@@ -487,7 +555,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <param name="pcm">15 s x 12 000 Hz mono PCM samples.</param>
     /// <param name="cycleStart">UTC instant the capture window began accumulating.</param>
     /// <param name="currentBand">The session's current band, or <c>null</c>.</param>
-    /// <param name="publishBatch">Called with the batch number (1 to 4) and the batch. Awaited before the next stage begins.</param>
+    /// <param name="publishBatch">Called with the batch number (1 to 5; 5 holds only ordered-statistics rows and comes last) and the batch. Awaited before the next stage begins.</param>
     /// <param name="ct">Cancellation token.</param>
     public async Task DecodeStagedAsync(
         float[]                                              pcm,
@@ -598,6 +666,9 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <summary>The lean engine's batch numbers (spec section 2.1): round 0, rounds 1 to 3, the cross-cycle stage's detections, and (XC-ROUND) the decodes of the one more round that follows the stage.</summary>
     internal const int LeanBatchRound0 = 1, LeanBatchRounds = 2, LeanBatchXc = 3, LeanBatchXcRound = 4;
 
+    /// <summary>OSD-RESCUE (FR-175): the trailing batch of the cycle that holds only ordered-statistics rows; delivered only when non-empty.</summary>
+    internal const int LeanBatchOsd = 5;
+
     /// <summary>
     /// DR-2 steps 2a to 2d: decodes one window with the lean engine: ONE native call (<c>ftz_decode_cycle</c>: spectrogram, candidates, tier A, tier B, CQ-AP, then up to
     /// three subtract-and-retry rounds), then the same publish pipeline as every classic batch (text de-duplication per cycle, <see cref="IsPlausibleMessage"/>, region and
@@ -627,6 +698,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         bool bothAudio       = _coherentFallbackAudio == CoherentFallbackAudio.Both;
         bool residualUngated = _coherentFallbackResidualUngated && bothAudio;
         bool residualCands   = _coherentFallbackResidualCandidates && bothAudio;
+        bool primaryUngated  = _coherentFallbackPrimaryUngated && effort != DecoderEffort.Fast;   // T1-ROUND0: round 0 runs on the original audio in every mode; only fast has no tier B
         // Step 2d: the cross-cycle stage runs in a staged cycle that can carry its batch; every setting is read once per cycle, as in the classic path.
         bool staged        = onFirstBatch is not null;
         bool xcOn          = staged && onThirdBatch is not null && _crossCyclePrior;
@@ -642,71 +714,32 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
 
         // The text de-duplication set is per CYCLE and spans the batches; the mapping below is the classic one (plausibility, region, worked-before, provenance tags).
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        List<DecodeResult> MapLean(Ft8NativeResult[] results, byte[] tiers, int lo, int hi, int xcBatch, int? pathOverride = null)
+        // OSD-RESCUE (FR-175): ordered-statistics rows are not mapped with their batch; they are gated after every other stage of the cycle and published last, so
+        // that every other row is exactly what it is with the setting off. "heard" collects the cycle's ordinary published texts and is recorded only AFTER that gating.
+        var heard = new List<string>();
+        bool showUnconfirmed = _osdShowUnconfirmed;   // OSD-ACT: read once per cycle
+        List<DecodeResult> MapLean(
+            Ft8NativeResult[] results, byte[] tiers, int lo, int hi, int xcBatch, int? pathOverride = null, bool crossCycle = false)
         {
             var mapped = new List<DecodeResult>(Math.Max(0, hi - lo));
             for (int ri = lo; ri < hi; ri++)
             {
                 Ft8NativeResult nr = results[ri];
                 byte tier = ri < tiers.Length ? tiers[ri] : LeanTier.A;
-                string msg = nr.Message.TrimEnd();                       // D-005: the native buffer is padded with spaces
-                if (!seen.Add(msg)) continue;                            // one text, once per cycle (across the batches)
-                if (!IsPlausibleMessage(msg, _grammarStore))
-                {
-                    _logger?.LogDebug("Cycle {Time}: filtered implausible message '{Message}' (false-positive guard).", timeStr, msg);
-                    continue;
-                }
+                if (tier == LeanTier.Osd) continue;
+                var row = MapLeanRow(nr, tier, seen, timeStr, currentBand, pathOverride);
+                if (row is null) continue;
 
-                RegionInfo? region = null;
-                if (_regionStore is not null)
-                {
-                    try
-                    {
-                        var primaryToken = ExtractPrimaryCallsignToken(msg);
-                        if (primaryToken is not null) region = _regionStore.TryGetRegion(primaryToken);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger?.LogWarning(ex, "Cycle {Time}: region resolution failed for message '{Message}' - defaulting to Unknown.", timeStr, msg);
-                        region = null;
-                    }
-                }
-
-                WorkedBeforeInfo? workedBefore = null;
-                if (_workedBeforeIndex is not null)
-                {
-                    try
-                    {
-                        var primaryToken = ExtractPrimaryCallsignToken(msg);
-                        if (primaryToken is not null) workedBefore = _workedBeforeIndex.Resolve(primaryToken, currentBand);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger?.LogWarning(ex, "Cycle {Time}: worked-before resolution failed for message '{Message}' - defaulting to not-worked-before.", timeStr, msg);
-                        workedBefore = null;
-                    }
-                }
+                if (!crossCycle) heard.Add(row.Message);   // OSD-SEEN: neither ordered-statistics nor cross-cycle rows vouch
 
                 // XC-BUILD R2: a message PUBLISHED in batch 1 or 2 goes into the prior store (xcBatch 0, the stage's own batch, never does: no chaining).
                 if (xcBatch > 0 && xcPublished is not null)
                 {
-                    xcPublished.Add(msg);
-                    _crossCycleStore.Record(new CrossCyclePriorStore.Prior(msg, nr.FreqHz, nr.Dt, xcBatch));
+                    xcPublished.Add(row.Message);
+                    _crossCycleStore.Record(new CrossCyclePriorStore.Prior(row.Message, nr.FreqHz, nr.Dt, xcBatch));
                 }
 
-                mapped.Add(new DecodeResult(
-                    Time:         timeStr,
-                    Snr:          nr.Snr,
-                    Dt:           Math.Round(nr.Dt, 1),
-                    FreqHz:       nr.FreqHz,
-                    Message:      msg,
-                    Region:       region,
-                    WorkedBefore: workedBefore,
-                    Band:         currentBand)
-                {
-                    Path   = pathOverride ?? (tier == LeanTier.B ? PathFallback : PathOrdinary),   // the provenance tags the classic path gives the same kinds of row
-                    ApKind = LeanTier.ToApKind(tier)
-                });
+                mapped.Add(row);
             }
             return mapped;
         }
@@ -720,7 +753,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             ResidualUngated: residualUngated, ResidualCandidates: residualCands,
             NoTierB: effort == DecoderEffort.Fast, WantResidual: xcOn, SkipFits: true,
             Thin: LeanThin, TimeOsr: LeanTimeOsr, FreqOsr: LeanFreqOsr,
-            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall);
+            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall, PrimaryUngated: primaryUngated, StartRetry: _startCutRetry, OsdRescue: _osdRescue, OsdWeak: _osdWeak);
 
         // Batch 1 leaves from the native call's round-0 hand-off: the callback (on the native call's thread) only completes this source with a copy; THIS flow publishes.
         var round0 = new TaskCompletionSource<LeanRound0>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -807,12 +840,13 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         string xcOutcome = "off";
         int xcDetected = 0;
         int xcQsoAttempts = 0, xcQsoDecodes = 0, xcQsoMismatch = 0;   // QSO-AP: the XC round's counts, added to the cycle's in the log line
+        int xcFitEdge = 0;   // #328: the XC round's edge fits, added to the cycle's in the log line
         string xcRoundDetail = "";   // XC-ROUND: empty unless the round was attempted (so a cycle without it logs exactly what it did before)
         if (xcOn)
         {
             var ctx = new XcStageContext(
                 timeStr, cycleStart, sw, xcPublished!, xcShadowOn, xcThreshold, xcParityThreshold, xcVetoOn, threads, LeanBatchXc,
-                natives => MapLean(natives, [], 0, natives.Length, xcBatch: 0, pathOverride: PathTemplate),
+                natives => MapLean(natives, [], 0, natives.Length, xcBatch: 0, pathOverride: PathTemplate, crossCycle: true),
                 (number, batchX) => { batch3Delivered = true; return onThirdBatch!(number, batchX); });
             await RunCrossCycleStageSharedAsync(ctx, () => outcome.Residual, ct).ConfigureAwait(false);
             xcOutcome = ctx.OutcomeResult;
@@ -824,7 +858,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             if (effort != DecoderEffort.Fast && ctx.PublishedDetections.Count > 0 && outcome.Residual is not null)
             {
                 int xcBudgetMs = (int)Math.Max(0, (SubtractionCycleBudget - CoherentFallbackPublishReserve - sw.Elapsed).TotalMilliseconds);
-                var xcRequest = request with { WantResidual = false, BudgetMs = xcBudgetMs };
+                var xcRequest = request with { WantResidual = false, BudgetMs = xcBudgetMs, OsdRescue = false, OsdWeak = false };
                 float[] xcResidual = outcome.Residual;
                 IReadOnlyList<LeanXcDetection> xcDetections = ctx.PublishedDetections;
                 LeanCycleOutcome xr;
@@ -842,7 +876,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
                     _logger?.LogError(ex, "Cycle {Time}: lean XC round failed ({Type}) - no batch 4 this cycle.", timeStr, ex.GetType().Name);
                     xr = new LeanCycleOutcome([], LeanCycleStats.None(LeanErrManaged));
                 }
-                var batch4 = MapLean(xr.Results, xr.Tiers, 0, xr.Results.Length, xcBatch: 0);   // xcBatch 0: never stored in the prior store (no chaining, as batch 3)
+                var batch4 = MapLean(xr.Results, xr.Tiers, 0, xr.Results.Length, xcBatch: 0, crossCycle: true);   // xcBatch 0: never stored in the prior store (no chaining, as batch 3)
                 mappedTotal += batch4.Count;
                 if (batch4.Count > 0)
                 {
@@ -851,37 +885,247 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
                 }
                 xcRoundDetail = FormatLeanXcRound(xr.Stats, xcDetections.Count, batch4.Count);
                 xcQsoAttempts = xr.Stats.QsoApAttempts; xcQsoDecodes = xr.Stats.QsoApDecodes; xcQsoMismatch = xr.Stats.QsoApMismatch;
+                xcFitEdge = xr.Stats.S3FitEdge;
             }
+        }
+        // OSD-RESCUE (FR-172, FR-175): now that every other stage has published, gate the ordered-statistics rows (round-0 rows native returned and did nothing else with).
+        // A text any other tier published in the cycle is not published again; a refused row is remembered nowhere; an OSD row is never a prior and never "heard".
+        // OSD-ACT (FR-179, FR-180): of those past the gate, only a row that passes the live test is actionable; the rest are not published unless the operator asks to
+        // see them, and then carry the mark. A row left out here leaves no trace: it is not mapped, so it is not in the cycle's texts either.
+        int osdRows = 0, osdGatedOut = 0, osdActionable = 0, osdUnconfirmed = 0, osdQso = 0;
+        var osdBatch = new List<DecodeResult>();
+        for (int ri = 0; ri < outcome.Results.Length && ri < outcome.Tiers.Length; ri++)
+        {
+            if (outcome.Tiers[ri] != LeanTier.Osd) continue;
+            string msg = outcome.Results[ri].Message.TrimEnd();
+            if (seen.Contains(msg)) continue;
+            // FR-182: a row addressed to us from the partner of the QSO in progress skips the heard-earlier gate and is actionable whatever the live test says: the
+            // engagement is the evidence for both calls (our own is never heard, since we do not decode ourselves). The plausibility filter still applies.
+            bool inQso = IsFromEngagedPartner(msg, qsoAp);
+            if ((!inQso && !_osdSeen.Passes(msg, cycleStart)) || !IsPlausibleMessage(msg, _grammarStore))
+            {
+                osdGatedOut++;
+                continue;
+            }
+            bool actionable = inQso || _osdAct.IsActionable(msg, cycleStart);
+            if (!actionable && !showUnconfirmed)
+            {
+                osdUnconfirmed++;
+                continue;
+            }
+            var row = MapLeanRow(outcome.Results[ri], LeanTier.Osd, seen, timeStr, currentBand, pathOverride: null);
+            if (row is null) continue;
+            osdRows++;
+            if (actionable) osdActionable++; else osdUnconfirmed++;
+            if (inQso) osdQso++;
+            osdBatch.Add(row with { OsdActionable = actionable, OsdUnconfirmed = !actionable, OsdInQso = inQso });
+        }
+        _osdSeen.Record(heard, cycleStart);   // after the gating: a call heard this cycle must not hide that it was also heard before
+        _osdAct.Record(heard, cycleStart);    // likewise: a row is judged on earlier cycles only
+        if (osdBatch.Count > 0)
+        {
+            mappedTotal += osdBatch.Count;
+            if (staged && onThirdBatch is not null) await onThirdBatch(LeanBatchOsd, osdBatch).ConfigureAwait(false);
+            else rest = [.. rest, .. osdBatch];
         }
         sw.Stop();
 
         // HK-037 / NFR-021: the line carries counts and times only, never message text or a callsign.
+        // OSD-RESCUE / OSD-WEAK (FR-174, FR-177): the block is present only when either step was asked for (with both off the line is unchanged). attempts= / crc= after
+        // "osd" are the rescue's (0 when only OSD-WEAK is on); published= / osd_gated_out= count the rows of BOTH steps, which share the tier and the gate.
+        var osdInvariant = System.Globalization.CultureInfo.InvariantCulture;
+        string osdCounts = !(request.OsdRescue || request.OsdWeak) ? ""
+            : $" osd attempts={st.OsdAttempts} crc={st.OsdCrcValid} published={osdRows} osd_gated_out={osdGatedOut} osd_act={osdActionable} osd_unconfirmed={osdUnconfirmed} osd_qso={osdQso}"
+              + (request.OsdWeak ? $" osdw attempts={st.OsdWeakAttempts} crc={st.OsdWeakCrcValid}" : "");
+        string osdCpu = (request.OsdRescue ? string.Create(osdInvariant, $" osd={st.OsdCpuUs / 1000.0:F1}") : "")
+            + (request.OsdWeak ? string.Create(osdInvariant, $" osdw={st.OsdWeakCpuUs / 1000.0:F1}") : "");
         _logger?.LogInformation(
-            "Cycle {Time}: lean: candidates={Candidates} tierA={TierA} results={Results} threads={Threads} abandoned={Abandoned} error={Error} " +
+            "Cycle {Time}: lean: candidates={Candidates} tierA={TierA} results={Results} threads={Threads} abandoned={Abandoned} error={Error}{StartRetry} " +
             "tierB: eligible={BEligible} attempted={BAttempted} crc={BCrc} f1b={BF1b} gated={BGated} published={BPublished} edge={BEdge} skipped={BSkipped} " +
-            "cqAp: attempts={CqAttempts} decodes={CqDecodes}{QsoAp} " +
+            "cqAp: attempts={CqAttempts} decodes={CqDecodes}{QsoAp}{Osd} " +
             "wall_ms spectrogram={SpecWall:F1} candidates={CandWall:F1} tierA={TierAWall:F1} tierB={TierBWall:F1} cqAp={CqWall:F1} unpack={UnpackWall:F1} total={TotalWall:F1} " +
-            "cpu_ms spectrogram={SpecCpu:F1} candidates={CandCpu:F1} tierA={TierACpu:F1} tierB={TierBCpu:F1} cqAp={CqCpu:F1} unpack={UnpackCpu:F1} total={TotalCpu:F1} " +
+            "cpu_ms spectrogram={SpecCpu:F1} candidates={CandCpu:F1} tierA={TierACpu:F1} tierB={TierBCpu:F1} cqAp={CqCpu:F1} unpack={UnpackCpu:F1}{OsdCpu} total={TotalCpu:F1} " +
             "s3: rounds={RoundsRun} ungated={Ungated} fitSkipped={S3Skipped} wall_ms={S3Wall:F1} cpu_ms={S3Cpu:F1} fitCpu_ms={S3Fit:F1} searchCpu_ms={S3Search:F1} decodeCpu_ms={S3Decode:F1} otherCpu_ms={S3Other:F1}{RoundDetail} " +
-            "effort={Effort} batches: b1={B1} b2={B2} b3={B3} xc={XcOutcome} xcDetected={XcDetected}{XcRound}.",
+            "effort={Effort} batches: b1={B1} b2={B2} b3={B3} xc={XcOutcome} xcDetected={XcDetected}{XcRound} fit_edge={FitEdge}.",
             timeStr, st.Candidates, st.TierADecodes, st.Results, st.Threads, st.Abandoned ? 1 : 0, st.Error,
+            // START-CUT (FR-169): present only on a cycle that asked for the retry (a flag-off cycle's line is unchanged).
+            request.StartRetry ? $" startRetry={st.StartRetryDecodes}" : "",
             st.TierBEligible, st.TierBAttempted, st.TierBCrcValid, st.TierBF1b, st.TierBGated, st.TierBPublished, st.TierBEdge, st.TierBSkipped,
             st.CqApAttempts, st.CqApDecodes,
             // QSO-AP: present only on a cycle where AP was armed (an unarmed cycle's line is unchanged); counts, never a callsign (HK-037 / NFR-021).
             request.QsoAp ? $" qso-ap attempts={st.QsoApAttempts + xcQsoAttempts} decodes={st.QsoApDecodes + xcQsoDecodes} mismatch={st.QsoApMismatch + xcQsoMismatch}" : "",
+            osdCounts,
             st.SpectrogramWallUs / 1000.0, st.CandidatesWallUs / 1000.0, st.TierAWallUs / 1000.0, st.TierBWallUs / 1000.0, st.CqApWallUs / 1000.0, st.UnpackWallUs / 1000.0, st.TotalWallUs / 1000.0,
-            st.SpectrogramCpuUs / 1000.0, st.CandidatesCpuUs / 1000.0, st.TierACpuUs / 1000.0, st.TierBCpuUs / 1000.0, st.CqApCpuUs / 1000.0, st.UnpackCpuUs / 1000.0, st.TotalCpuUs / 1000.0,
+            st.SpectrogramCpuUs / 1000.0, st.CandidatesCpuUs / 1000.0, st.TierACpuUs / 1000.0, st.TierBCpuUs / 1000.0, st.CqApCpuUs / 1000.0, st.UnpackCpuUs / 1000.0,
+            osdCpu,
+            st.TotalCpuUs / 1000.0,
             st.RoundsRun, st.Ungated, st.S3FitSkipped, st.S3WallUs / 1000.0, st.S3CpuUs / 1000.0, st.S3FitCpuUs / 1000.0, st.S3SearchCpuUs / 1000.0, st.S3DecodeCpuUs / 1000.0, st.S3OtherCpuUs / 1000.0,
             FormatLeanRounds(st),
             effort == DecoderEffort.Fast ? DecoderEffortNames.Fast : DecoderEffortNames.Normal,
             batch1Delivered ? 1 : 0, batch2Delivered ? 1 : 0, batch3Delivered ? 1 : 0, xcOutcome, xcDetected,
-            xcRoundDetail.Length == 0 ? "" : $" b4={(batch4Delivered ? 1 : 0)}{xcRoundDetail}");
+            xcRoundDetail.Length == 0 ? "" : $" b4={(batch4Delivered ? 1 : 0)}{xcRoundDetail}",
+            st.S3FitEdge + xcFitEdge);   // #328: edge fits over the residual rounds and the cross-cycle round
 
         // The ordinary cycle line, so the log parsers that read it keep working for a lean cycle too (the count is every decode of the cycle, all batches).
         _logger?.LogInformation(
             "Cycle {Time}: {Count} decode(s) found, elapsed={Elapsed} ms.",
             timeStr, mappedTotal, sw.ElapsedMilliseconds);
         return rest;
+    }
+
+    /// <summary>
+    /// OSD-ACT (FR-182): whether <paramref name="message"/> is addressed to us from the partner of the QSO in progress: two readable call fields, the first our call and the
+    /// second the partner's, compared as the packed 28-bit values the QSO services armed the decoder with. The services arm them only while engaged with a partner and
+    /// clear them on every return to idle, so a bare CQ has none; <c>null</c> (idle, calling CQ, or a call that does not pack) means no.
+    /// </summary>
+    internal static bool IsFromEngagedPartner(string message, Ft8ApConstraints? engaged)
+    {
+        if (engaged is not { MycallBits.Length: >= 4, HiscallBits.Length: >= 4 }) return false;
+        var (calls, hashed) = OsdSeenGate.Fields(message);
+        if (hashed || calls.Count != 2) return false;
+        return Packs(calls[0], engaged.MycallBits) && Packs(calls[1], engaged.HiscallBits);
+
+        static bool Packs(string call, byte[] bits)
+        {
+            byte[] packed = Ft8CallsignPacker.Pack28(call);
+            return packed.Length >= 4 && packed.AsSpan(0, 4).SequenceEqual(bits.AsSpan(0, 4));
+        }
+    }
+
+    /// <summary>
+    /// One native lean result as a published row, or <c>null</c> when this cycle has already seen its text (<paramref name="seen"/>, one text once per
+    /// cycle) or the plausibility filter rejects it. Used by the full-window cycle and by the partial pass, so both map by the same rules.
+    /// </summary>
+    private DecodeResult? MapLeanRow(
+        Ft8NativeResult nr, byte tier, HashSet<string> seen, string timeStr, string? currentBand, int? pathOverride)
+    {
+        string msg = nr.Message.TrimEnd();                       // D-005: the native buffer is padded with spaces
+        if (!seen.Add(msg)) return null;                         // one text, once per cycle (across the batches)
+        if (!IsPlausibleMessage(msg, _grammarStore))
+        {
+            _logger?.LogDebug("Cycle {Time}: filtered implausible message '{Message}' (false-positive guard).", timeStr, msg);
+            return null;
+        }
+
+        RegionInfo? region = null;
+        if (_regionStore is not null)
+        {
+            try
+            {
+                var primaryToken = ExtractPrimaryCallsignToken(msg, _grammarStore);
+                if (primaryToken is not null) region = _regionStore.TryGetRegion(primaryToken);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Cycle {Time}: region resolution failed for message '{Message}' - defaulting to Unknown.", timeStr, msg);
+                region = null;
+            }
+        }
+
+        WorkedBeforeInfo? workedBefore = null;
+        if (_workedBeforeIndex is not null)
+        {
+            try
+            {
+                var primaryToken = ExtractPrimaryCallsignToken(msg, _grammarStore);
+                if (primaryToken is not null) workedBefore = _workedBeforeIndex.Resolve(primaryToken, currentBand);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Cycle {Time}: worked-before resolution failed for message '{Message}' - defaulting to not-worked-before.", timeStr, msg);
+                workedBefore = null;
+            }
+        }
+
+        return new DecodeResult(
+            Time:         timeStr,
+            Snr:          nr.Snr,
+            Dt:           Math.Round(nr.Dt, 1),
+            FreqHz:       nr.FreqHz,
+            Message:      msg,
+            Region:       region,
+            WorkedBefore: workedBefore,
+            Band:         currentBand)
+        {
+            Path   = pathOverride ?? (tier == LeanTier.B ? PathFallback : PathOrdinary),   // the provenance tags the classic path gives the same kinds of row
+            ApKind = LeanTier.ToApKind(tier),
+            OsdRescued = tier == LeanTier.Osd
+        };
+    }
+
+    // ── The partial pass (decodes-before-slot-end, FR-131) ────────────────────
+
+    /// <summary>
+    /// One lean round 0 on the audio captured so far, before the slot ends: no subtract-and-retry round, no residual, no cross-cycle stage and no extra
+    /// round. The cycle's effort, CQ-AP and QSO-AP settings are read once. The input is normalised by the level of the CAPTURED samples only and
+    /// zero-filled afterwards, so the real audio enters at the level the full window gives it. The native process-global decode state (callsign table and
+    /// counters) is saved before the call and restored after it, even when it throws, so the full-window decode of the same cycle starts from the state
+    /// it would have had without this call. Nothing else is written: no cross-cycle store, no <c>lean:</c> log line, no instance field.
+    /// </summary>
+    /// <remarks>
+    /// The caller holds the decode gate (no other native decode runs between the save and the restore). The native budget bounds tier B and CQ-AP;
+    /// it does not bound tier A.
+    /// </remarks>
+    /// <param name="pcm">180 000 samples: the first <paramref name="capturedSamples"/> are audio, the rest zero.</param>
+    /// <param name="capturedSamples">How many samples are captured audio.</param>
+    /// <param name="cycleStart">UTC start of the window.</param>
+    /// <param name="currentBand">The session's current band, or <c>null</c>.</param>
+    /// <param name="budgetMs">The native wall-clock budget.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<PartialDecodeResult> DecodePartialAsync(
+        float[] pcm, int capturedSamples, DateTime cycleStart, string? currentBand, int budgetMs, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(pcm);
+        if (pcm.Length != ExpectedSampleCount)
+            throw new ArgumentException($"PCM buffer must be exactly {ExpectedSampleCount} samples. Got {pcm.Length}.", nameof(pcm));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capturedSamples);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(capturedSamples, ExpectedSampleCount);
+        ct.ThrowIfCancellationRequested();
+
+        float[] captured = pcm[..capturedSamples];
+        if (ComputeRms(captured) < SilenceRmsThreshold) return new PartialDecodeResult([], 0, Failed: false);   // the silence guard, on the captured audio
+
+        var qsoAp = _apConstraints;
+        byte[]? qsoApMycall  = qsoAp is { MycallBits.Length: >= 4, HiscallBits.Length: >= 4 } ? qsoAp.MycallBits[..4] : null;
+        byte[]? qsoApHiscall = qsoApMycall is not null ? qsoAp!.HiscallBits[..4] : null;
+        var effort = (DecoderEffort)_effort;
+        bool bothAudio = _coherentFallbackAudio == CoherentFallbackAudio.Both;
+
+        var input = new float[ExpectedSampleCount];
+        NormalisePcm(captured, PcmNormalisationTargetRms).CopyTo(input, 0);
+
+        var request = new LeanCycleParams(
+            _leanThreads, _cqApEnabled, Math.Max(0, budgetMs),
+            Rounds: false,
+            ResidualUngated: _coherentFallbackResidualUngated && bothAudio, ResidualCandidates: _coherentFallbackResidualCandidates && bothAudio,
+            NoTierB: effort == DecoderEffort.Fast, WantResidual: false, SkipFits: true,
+            Thin: LeanThin, TimeOsr: LeanTimeOsr, FreqOsr: LeanFreqOsr,
+            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall, PrimaryUngated: _coherentFallbackPrimaryUngated && effort != DecoderEffort.Fast,
+            StartRetry: _startCutRetry);
+
+        // Save, decode and restore on one flow; the restore runs whatever the decode did.
+        LeanCycleOutcome outcome = await Task.Run(() =>
+        {
+            var state = new byte[_interop.HashStateSize()];
+            _interop.HashStateSave(state);
+            try { return _interop.DecodeLeanCycle(input, request); }
+            finally { _interop.HashStateRestore(state); }
+        }, ct).ConfigureAwait(false);
+
+        string timeStr = cycleStart.ToString("HH:mm:ss");
+        var st = outcome.Stats;
+        if (st.Error != LeanCycleStats.Ok)
+            _logger?.LogWarning("Cycle {Time}: partial pass native error {Error} - publishing the {Count} result(s) it had written.",
+                timeStr, st.Error, outcome.Results.Length);
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var rows = new List<DecodeResult>(outcome.Results.Length);
+        for (int i = 0; i < outcome.Results.Length; i++)
+        {
+            var row = MapLeanRow(outcome.Results[i], i < outcome.Tiers.Length ? outcome.Tiers[i] : LeanTier.A, seen, timeStr, currentBand, pathOverride: null);
+            if (row is not null) rows.Add(row);
+        }
+        return new PartialDecodeResult(rows, st.TotalCpuUs / 1000.0, Failed: st.Error != LeanCycleStats.Ok);
     }
 
     /// <summary>
@@ -1184,6 +1428,19 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         // here.
         if (!text.Contains(' ')) return false;
 
+        // ── #225 (FR-149): the two contest forms the unpacker now renders ────────────────────
+        // Type 0.1 (DXpedition) "<call> RR73; <call> <hash> <report>" and type 3 (ARRL RTTY
+        // Roundup) "[TU; ]<call> <call> [R ]<RST> <serial>". They are recognised by SHAPE, ahead of
+        // the token-count rules below (which would reject every one of them), and judged on their own
+        // terms: a text that has the shape but a malformed field is rejected here, never handed on.
+        // Every text this recognises was rejected before (4+ spaces, or a non-CQ 4-token form), so no
+        // previously accepted text changes.
+        switch (JudgeContestForm(text, grammarStore))
+        {
+            case ContestFormVerdict.Accept: return true;
+            case ContestFormVerdict.Reject: return false;
+        }
+
         // ── D9-R3: Oversized callsign token ──────────────────────────────────────
         // Applied to 2-token CQ/DE/QRZ messages (callsign is token 1) and 3-token
         // Standard QSO messages (tokens 0 and 1 are callsigns).
@@ -1316,7 +1573,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <see cref="CqModifierLetterMax"/> letters A–Z, or exactly
     /// <see cref="CqModifierDigitCount"/> digits (#227).
     /// </summary>
-    public static bool IsCqModifier(string token)
+    internal static bool IsCqModifier(string token)
     {
         if (token.Length == CqModifierDigitCount)
         {
@@ -1331,11 +1588,125 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         return true;
     }
 
+    /// <summary>Outcome of <see cref="JudgeContestForm"/>.</summary>
+    private enum ContestFormVerdict
+    {
+        /// <summary>Not one of the two contest forms: the ordinary rules decide.</summary>
+        NotThisForm,
+        /// <summary>One of the two forms, every field well-formed.</summary>
+        Accept,
+        /// <summary>One of the two forms by shape, but a field is malformed.</summary>
+        Reject,
+    }
+
+    /// <summary>Type 0.1's token that follows the first call: <c>RR73;</c> (the ';' is part of the token).</summary>
+    private const string DxpeditionRr73Token = "RR73;";
+
+    /// <summary>Type 3's optional leading token.</summary>
+    private const string RttyTuToken = "TU;";
+
+    /// <summary>Type 0.1 carries 5 tokens: call, <c>RR73;</c>, call, hashed call, report.</summary>
+    private const int DxpeditionTokenCount = 5;
+
+    /// <summary>Type 3's fewest tokens (call call RST serial) and most (TU; call call R RST serial).</summary>
+    private const int RttyMinTokens = 4, RttyMaxTokens = 6;
+
+    /// <summary>Type 0.1's report is an even number in this range (r5: -30 to +32 dB, steps of 2).</summary>
+    private const int DxpeditionReportMin = -30, DxpeditionReportMax = 32;
+
+    /// <summary>
+    /// #225 (FR-149): recognises a type 0.1 or type 3 text by shape and shape-checks its fields.
+    /// Call fields go through <see cref="IsHashOrParsedCallsign"/> (a <c>&lt;...&gt;</c> field is exempt);
+    /// type 0.1's third call is always a hash field. Not a raised token limit: any other 5+ token text is
+    /// not recognised here and is still rejected by Rule B.
+    /// </summary>
+    private static ContestFormVerdict JudgeContestForm(string text, ICallsignGrammarStore? grammarStore)
+    {
+        string[] t = text.Split(' ');
+        foreach (string token in t)
+            if (token.Length == 0) return ContestFormVerdict.NotThisForm;
+
+        // Type 0.1: "K1ABC RR73; W9XYZ <KH1/KH7Z> -12"
+        if (t.Length == DxpeditionTokenCount && t[1].Equals(DxpeditionRr73Token, StringComparison.Ordinal))
+        {
+            bool ok = IsHashOrParsedCallsign(t[0], grammarStore)
+                   && IsHashOrParsedCallsign(t[2], grammarStore)
+                   && IsHashField(t[3], grammarStore)
+                   && IsDxpeditionReport(t[4]);
+            return ok ? ContestFormVerdict.Accept : ContestFormVerdict.Reject;
+        }
+
+        // Type 3: "[TU; ]K1ABC W9XYZ [R ]579 0123" (or a state/province in place of the serial: "... 579 MA")
+        if (t.Length is >= RttyMinTokens and <= RttyMaxTokens && IsRttyReport(t[^2]) && (IsRttySerial(t[^1]) || RttyMultipliers.Contains(t[^1])))
+        {
+            int  first   = t[0].Equals(RttyTuToken, StringComparison.Ordinal) ? 1 : 0;
+            int  between = t.Length - first - 4;          // 0, or 1 for the "R" before the report
+            bool shapeOk = between is 0 or 1 && (between == 0 || t[first + 2].Equals("R", StringComparison.Ordinal));
+            bool ok = shapeOk
+                   && IsHashOrParsedCallsign(t[first], grammarStore)
+                   && IsHashOrParsedCallsign(t[first + 1], grammarStore);
+            return ok ? ContestFormVerdict.Accept : ContestFormVerdict.Reject;
+        }
+
+        return ContestFormVerdict.NotThisForm;
+    }
+
+    /// <summary>
+    /// #225 (FR-150): <c>true</c> when <paramref name="text"/> is a well-formed type 0.1 (DXpedition) or type 3 (ARRL RTTY Roundup)
+    /// text. Such a message is display only: no consumer answers, engages or logs it.
+    /// </summary>
+    internal static bool IsContestFormMessage(string text, ICallsignGrammarStore? grammarStore = null) =>
+        JudgeContestForm(text, grammarStore) == ContestFormVerdict.Accept;
+
+    /// <summary>A hash field: <c>&lt;...&gt;</c> (unresolved) or <c>&lt;CALL&gt;</c> with a shape-valid call inside.</summary>
+    private static bool IsHashField(string token, ICallsignGrammarStore? grammarStore)
+    {
+        if (token.Length < 3 || token[0] != '<' || token[^1] != '>') return false;
+        string inner = token[1..^1];
+        return inner == "..." || !IsCallsignShapeInvalid(inner, grammarStore);
+    }
+
+    /// <summary>Type 0.1's report: sign and two digits, an even number in -30..+32.</summary>
+    private static bool IsDxpeditionReport(string token)
+    {
+        if (!IsDbReport(token) || token.Length != 3) return false;
+        int value = int.Parse(token.AsSpan(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture);
+        if (token[0] == '-') value = -value;
+        return value is >= DxpeditionReportMin and <= DxpeditionReportMax && value % 2 == 0;
+    }
+
+    /// <summary>Type 3's RST: 529 to 599 (r3 = 2..9 as the middle digit).</summary>
+    private static bool IsRttyReport(string token) =>
+        token.Length == 3 && token[0] == '5' && token[1] is >= '2' and <= '9' && token[2] == '9';
+
+    /// <summary>
+    /// #343 (FR-147): type 3's state/province multipliers (s13 8001-8065), the same set as <c>rtty_multipliers</c> in
+    /// <c>native/ft8_lib_vendor/ft8/message.c</c>, which records the source (public domain).
+    /// </summary>
+    private static readonly HashSet<string> RttyMultipliers = new(StringComparer.Ordinal)
+    {
+        "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA",
+        "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD",
+        "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ",
+        "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC",
+        "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY",
+        "NB", "NS", "QC", "ON", "MB", "SK", "AB", "BC", "NWT", "NF",
+        "LB", "NU", "YT", "PEI", "DC",
+    };
+
+    /// <summary>Type 3's serial: four digits (s13 0-7999).</summary>
+    private static bool IsRttySerial(string token)
+    {
+        if (token.Length != 4) return false;
+        foreach (char c in token) if (!char.IsAsciiDigit(c)) return false;
+        return true;
+    }
+
     /// <summary>
     /// <c>true</c> when <paramref name="token"/> matches <c>[A-R]{2}[0-9]{2}</c> — a
     /// Maidenhead 4-character grid (#228).
     /// </summary>
-    public static bool IsAcknowledgedGrid(string token) =>
+    internal static bool IsAcknowledgedGrid(string token) =>
         token.Length == 4 &&
         token[0] >= 'A' && token[0] <= 'R' &&
         token[1] >= 'A' && token[1] <= 'R' &&
@@ -1453,23 +1824,37 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         token.StartsWith('<') || IsParsedCallsign(token, grammarStore);
 
     /// <summary>
-    /// <c>true</c> when <paramref name="token"/> is shape-valid AND its base callsign actually
-    /// parses with <see cref="TryParseCallsignShape"/> — stricter than "not invalid", which
-    /// also exempts hash references, tokens of 3 characters or fewer, and <c>RR73</c>
-    /// (#227/#228, spec amendment 2). The base is the part before the first '/', or — for a
-    /// single-slash token — the right half (#226).
+    /// <c>true</c> when <paramref name="token"/> is shape-valid AND its base callsign
+    /// (<see cref="BaseCallsign"/>) actually parses with <see cref="TryParseCallsignShape"/> —
+    /// stricter than "not invalid", which also exempts hash references, tokens of 3 characters or
+    /// fewer, and <c>RR73</c> (#227/#228, spec amendment 2).
     /// </summary>
-    public static bool IsParsedCallsign(string token, ICallsignGrammarStore? grammarStore = null)
+    internal static bool IsParsedCallsign(string token, ICallsignGrammarStore? grammarStore = null)
     {
         if (token.StartsWith('<') || IsCallsignShapeInvalid(token, grammarStore)) return false;
 
         var config = grammarStore?.Current ?? CallsignGrammarConfig.BuiltInDefault;
-        int slashPos = token.IndexOf('/');
-        if (slashPos < 0) return TryParseCallsignShape(token, config, out _);
+        return TryParseCallsignShape(BaseCallsign(token, grammarStore), config, out _);
+    }
 
-        if (TryParseCallsignShape(token[..slashPos], config, out _)) return true;
-        return token.IndexOf('/', slashPos + 1) < 0 &&
-               TryParseCallsignShape(token[(slashPos + 1)..], config, out _);
+    /// <summary>
+    /// The one base-callsign rule (FR-142). No '/': the token. One '/': the left half if it parses as
+    /// a callsign, otherwise the right half if it parses (a prefix before the call, #226), otherwise
+    /// the left half. Two or more: the left half.
+    /// </summary>
+    internal static string BaseCallsign(string token, ICallsignGrammarStore? grammarStore = null)
+    {
+        int slashPos = token.IndexOf('/');
+        if (slashPos < 0) return token;
+
+        var left = token[..slashPos];
+        if (token.IndexOf('/', slashPos + 1) >= 0) return left;
+
+        var config = grammarStore?.Current ?? CallsignGrammarConfig.BuiltInDefault;
+        if (TryParseCallsignShape(left, config, out _)) return left;
+
+        var right = token[(slashPos + 1)..];
+        return TryParseCallsignShape(right, config, out _) ? right : left;
     }
 
     private static bool IsExcluded(CallsignGrammarConfig config, string prefix)
@@ -1627,29 +2012,42 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     ///   </item>
     /// </list>
     /// </remarks>
-    internal static string? ExtractPrimaryCallsignToken(string text)
+    internal static string? ExtractPrimaryCallsignToken(string text, ICallsignGrammarStore? grammarStore = null)
     {
         var tokens = text.Split(' ');
         if (tokens.Length == 0) return null;
 
+        // #225 (FR-150): the two contest forms. Token 1 of a type 0.1 text is "RR73;", which is not a callsign; the station
+        // that sent it is its hashed call (the last-but-one token), usable only when the hash resolved. In a type 3 text the
+        // sender is the second call, after an optional leading "TU;".
+        switch (JudgeContestForm(text, grammarStore))
+        {
+            case ContestFormVerdict.Accept when tokens.Length == DxpeditionTokenCount && tokens[1].Equals(DxpeditionRr73Token, StringComparison.Ordinal):
+                return tokens[3].Length > 2 && tokens[3] != "<...>" ? BaseCallsign(tokens[3][1..^1], grammarStore) : null;
+            case ContestFormVerdict.Accept:
+                int firstCall = tokens[0].Equals(RttyTuToken, StringComparison.Ordinal) ? 1 : 0;
+                return IsCandidateCallsignToken(tokens[firstCall + 1]) ? BaseCallsign(tokens[firstCall + 1], grammarStore) : null;
+            case ContestFormVerdict.Reject:
+                return null;
+        }
+
         if (tokens[0].Equals("CQ", StringComparison.Ordinal))
         {
-            string? candidate = tokens.Length switch
-            {
-                2 or 3         => tokens[1],
-                >= 4           => tokens[2],
-                _              => null,
-            };
-            return candidate is not null && IsCandidateCallsignToken(candidate)
-                ? CallsignTokenHelpers.StripPortableSuffix(candidate)
-                : null;
+            if (tokens.Length < 2) return null;
+
+            // FR-142: the rule TryParseCq uses. A modifier (DX, POTA, 123) is skipped only when what
+            // follows it parses as a callsign.
+            string candidate = tokens.Length >= 3 && IsCqModifier(tokens[1]) && IsParsedCallsign(tokens[2], grammarStore)
+                ? tokens[2]
+                : tokens[1];
+            return IsCandidateCallsignToken(candidate) ? BaseCallsign(candidate, grammarStore) : null;
         }
 
         if (tokens.Length >= 2 && IsCandidateCallsignToken(tokens[1]))
-            return CallsignTokenHelpers.StripPortableSuffix(tokens[1]);
+            return BaseCallsign(tokens[1], grammarStore);
 
         if (tokens.Length >= 1 && IsCandidateCallsignToken(tokens[0]))
-            return CallsignTokenHelpers.StripPortableSuffix(tokens[0]);
+            return BaseCallsign(tokens[0], grammarStore);
 
         return null;
     }

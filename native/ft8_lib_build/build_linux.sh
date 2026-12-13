@@ -76,6 +76,31 @@ gcc -shared -o "$BUILD_DIR/libft8.so" \
 echo "Verifying exports..."
 nm -D "$BUILD_DIR/libft8.so" | grep "ft8_"
 
+# Refuse a library that needs a newer glibc than the floor (2026-11-29 and 2026-12-05: a build in a distro with glibc 2.43 produced a .so that
+# WSL Debian and Ubuntu 24.04 cannot load, and it was committed). What matters is the symbol versions the OUTPUT needs, not the host's glibc.
+# The floor is named once, in tools/check_glibc_floor.py (GLIBC_FLOOR = (x, y)); it is read from there as text, because a distro may have no
+# python3. objdump comes with the toolchain. Anything that cannot be read stops the build: the committed .so is replaced only after the check passes.
+echo "Checking the glibc floor..."
+FLOOR=$(sed -n 's/^GLIBC_FLOOR = (\([0-9]*\), *\([0-9]*\)).*/\1.\2/p' "$FT8_ROOT/tools/check_glibc_floor.py")
+if [ -z "$FLOOR" ]; then
+    echo "ERROR: cannot read GLIBC_FLOOR from tools/check_glibc_floor.py; the committed libft8.so is unchanged." >&2
+    exit 1
+fi
+if ! SYMBOLS=$(objdump -T "$BUILD_DIR/libft8.so"); then
+    echo "ERROR: objdump could not read the new libft8.so; the committed libft8.so is unchanged." >&2
+    exit 1
+fi
+NEEDED=$(printf '%s\n' "$SYMBOLS" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sed 's/^GLIBC_//' | sort -uV | tail -n 1)
+if [ -z "$NEEDED" ]; then
+    echo "ERROR: found no GLIBC_ symbol version in the new libft8.so, so the floor cannot be checked; the committed libft8.so is unchanged." >&2
+    exit 1
+fi
+if [ "$(printf '%s\n%s\n' "$FLOOR" "$NEEDED" | sort -V | tail -n 1)" != "$FLOOR" ]; then
+    echo "ERROR: the new libft8.so needs GLIBC_$NEEDED, above the floor GLIBC_$FLOOR. Build with: wsl -d Debian. The committed libft8.so is unchanged." >&2
+    exit 1
+fi
+echo "Highest glibc needed: GLIBC_$NEEDED (floor GLIBC_$FLOOR)"
+
 echo "Copying to repo..."
 cp "$BUILD_DIR/libft8.so" "$FT8_ROOT/src/OpenWSFZ.Ft8/Native/linux-x64/libft8.so"
 echo "Linux build SUCCESS"

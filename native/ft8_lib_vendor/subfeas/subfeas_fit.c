@@ -67,6 +67,12 @@
 #define DT_N_STEPS       100  /* round(DT_RANGE_MS / DT_STEP_MS) */
 #define DT_STEP_SAMPLES  12   /* round(DT_STEP_MS * SAMPLES_PER_MS) */
 
+/* #328: the edge rule. A position is valid when its segment overlaps the window by at least EDGE_MIN_OVERLAP samples (a guard only: every position the candidate search can
+ * produce overlaps by more than 10 s). DT_REACH is how far a position lies from the nominal one; the zero-padded copy of an edge fit covers every position of the search range. */
+#define EDGE_MIN_OVERLAP (N_TX / 2)
+#define DT_REACH         (DT_N_STEPS * DT_STEP_SAMPLES)       /* 1 200 */
+#define EDGE_PAD_LEN     (N_TX + 2 * DT_REACH)                /* 154 080 */
+
 /* ḟ search: [-0.10,+0.10] @ 0.005 steps -> 41 candidates */
 #define FDOT_N_STEPS     20   /* round(FDOT_RANGE_HZ_S / FDOT_STEP_HZ_S) */
 
@@ -100,6 +106,10 @@ typedef char subfeas_check_decim_fits_small[(SUBFEAS_N_TX / FS_DECIM + 1 <= FS_S
 
 typedef struct { float r, i; } cf32;
 
+/* #328: the audio a fit reads: window sample s is re[s - origin]. Either the cycle's analytic signal itself (origin 0) or, for a fit whose search range leaves the window, the
+ * workspace's zero-padded copy of it. Per-fit state of the leased workspace: nothing shared. */
+typedef struct { const float *re, *im; int origin; } fit_audio_t;
+
 /* A5 (design.md D3): the cancellation flag is an int in memory owned by the managed caller. NULL means
  * "no deadline". Read through a volatile pointer so the compiler cannot hoist the load out of a loop;
  * the managed side writes it with a volatile write. No lock: a stale read costs at most one more
@@ -118,6 +128,12 @@ void ft8_subfeas_set_reference_mode(int on) { g_ref_mode = on ? 1 : 0; }
  * instead of a race against a fit that is only ~30 ms long. Never set in production; the cost with it off is one volatile read per fit. */
 static volatile int g_park = 0;
 void ft8_subfeas_set_test_park(int on) { g_park = on ? 1 : 0; }
+
+/* #328 (FR-133): the EDGE FIT. 1 (the default, and production): a fit position is valid when the signal's segment overlaps the window by at least half the signal; samples outside
+ * the window count as zero, and the envelope's denominator covers only the part inside. 0: the rule of 39b4fe99 (the whole segment inside the window, den_tab), for a test and its
+ * positive control. Never set in production; read once per fit. */
+static volatile int g_edge_fit = 1;
+void ft8_subfeas_set_edge_fit(int on) { g_edge_fit = on ? 1 : 0; }
 
 /* ========================================================================
  * Per-call workspace: every buffer this module's internals need, allocated
@@ -168,6 +184,13 @@ typedef struct {
     float *den_tab;
     double *pulse_cum;
     double *chirp_z, *chirp_p;
+
+    /* #328 (edge fit): the zero-padded copy of the analytic signal (EDGE_PAD_LEN floats each, written only by a fit whose range leaves the window), the Hann window's prefix sums
+     * (ENV_W_SAMPLES + 1 doubles, a constant: what den_tab is made from), and this fit's rule and audio view. */
+    float *edge_re, *edge_im;
+    double *hann_prefix;
+    int edge_on;
+    fit_audio_t audio;
 
     /* the last fit's parameters, for ft8_subfeas_fit_signal_ex (a test seam): dt_s, df_hz, fdot, start sample, step 1's dt answer in samples. step1_dt_samples is written by
      * both fine_fit variants. Per-fit state in the leased workspace: nothing shared. */
@@ -225,6 +248,9 @@ static int workspace_alloc(workspace_t* ws)
     ws->pulse_cum       = (double*)malloc(sizeof(double) * GAUSS_TAPS);
     ws->chirp_z         = (double*)malloc(sizeof(double) * 2 * CHIRP_N);
     ws->chirp_p         = (double*)malloc(sizeof(double) * 2 * CHIRP_N);
+    ws->edge_re         = (float*)malloc(sizeof(float) * EDGE_PAD_LEN);
+    ws->edge_im         = (float*)malloc(sizeof(float) * EDGE_PAD_LEN);
+    ws->hann_prefix     = (double*)malloc(sizeof(double) * (ENV_W_SAMPLES + 1));
 
     if (!ws->work_fwd || !ws->work_inv || !ws->work_small || !ws->scratch_a ||
         !ws->scratch_full || !ws->scratch_search || !ws->tone_arr || !ws->smoothed ||
@@ -232,7 +258,8 @@ static int workspace_alloc(workspace_t* ws)
         !ws->envelope || !ws->num || !ws->num_c || !ws->den_cf || !ws->den_c ||
         !ws->den || !ws->phase || !ws->pulse || !ws->pulse_cf || !ws->hann_d || !ws->win_cf ||
         !ws->pulse_spec || !ws->win_spec || !ws->shift_c || !ws->shift_s ||
-        !ws->den_tab || !ws->pulse_cum || !ws->chirp_z || !ws->chirp_p) {
+        !ws->den_tab || !ws->pulse_cum || !ws->chirp_z || !ws->chirp_p ||
+        !ws->edge_re || !ws->edge_im || !ws->hann_prefix) {
         return 0;
     }
 
@@ -259,6 +286,7 @@ static void workspace_free(workspace_t* ws)
     free(ws->pulse_spec); free(ws->win_spec);
     free(ws->shift_c); free(ws->shift_s);
     free(ws->den_tab); free(ws->pulse_cum); free(ws->chirp_z); free(ws->chirp_p);
+    free(ws->edge_re); free(ws->edge_im); free(ws->hann_prefix);
 }
 
 /* ========================================================================
@@ -344,6 +372,16 @@ static void fft_convolve_same(
 /* Fills the workspace constants (A2): the Gaussian pulse and Hann window, and their spectra.
  * Everything here is a function of compile-time constants only, so it is computed once per
  * workspace lifetime and never changes. */
+/* The Hann window's sum for the envelope's denominator at template sample i, over the template samples t in [t0, t1): sum_j hann[j] for t = (W - 1) / 2 + i - j in that range, as a
+ * difference of the window's prefix sums. With t0 = 0 and t1 = N_TX this is den_tab[i]; an edge fit passes the part of the template that lies inside the window (#328, R2). */
+static float hann_span_sum(const double* prefix, int i, int t0, int t1)
+{
+    const int n = (ENV_W_SAMPLES - 1) / 2 + i;
+    const int hi = (n - t0 < ENV_W_SAMPLES - 1) ? n - t0 : ENV_W_SAMPLES - 1;
+    const int lo = (n - t1 + 1 > 0) ? n - t1 + 1 : 0;
+    return hi >= lo ? (float)(prefix[hi + 1] - prefix[lo]) : 0.0f;
+}
+
 static void workspace_init_constants(workspace_t* ws)
 {
     int j;
@@ -369,20 +407,13 @@ static void workspace_init_constants(workspace_t* ws)
     }
 
     /* FIT-COST F3a: den_tab[i] = sum_j hann[j] * a[start + i - j], a = 1 on [0, N_TX) and 0 outside, start = (W - 1) / 2: the 'same'-mode convolution fft_convolve_same
-     * computes for a template of unit modulus (den = |r|^2 = 1). The j that land inside [0, N_TX) are lo = max(0, n - N_TX + 1) .. hi = min(W - 1, n) with n = start + i,
-     * so the value is a difference of prefix sums of the window, taken in double. */
+     * computes for a template of unit modulus (den = |r|^2 = 1), taken as a difference of prefix sums of the window in double (hann_span_sum). */
     {
-        static const int start = (ENV_W_SAMPLES - 1) / 2;
-        double* prefix = ws->phase;          /* N_TX doubles, free here (workspace_init_constants runs before any fit): P[k] = sum_{j < k} hann[j], k = 0 .. W */
+        double* prefix = ws->hann_prefix;    /* P[k] = sum_{j < k} hann[j], k = 0 .. W */
         int i;
         prefix[0] = 0.0;
         for (j = 0; j < ENV_W_SAMPLES; j++) prefix[j + 1] = prefix[j] + ws->hann_d[j];
-        for (i = 0; i < N_TX; i++) {
-            const int n = start + i;
-            const int hi = (n < ENV_W_SAMPLES - 1) ? n : ENV_W_SAMPLES - 1;
-            const int lo = (n - N_TX + 1 > 0) ? n - N_TX + 1 : 0;
-            ws->den_tab[i] = (float)(prefix[hi + 1] - prefix[lo]);
-        }
+        for (i = 0; i < N_TX; i++) ws->den_tab[i] = hann_span_sum(prefix, i, 0, N_TX);
     }
 
     /* FIT-COST F1: the drift chirp of one drift step at the decimated image's sample m. The drift term of instantaneous_phase at sample i is
@@ -710,11 +741,34 @@ static void freq_search_finish(workspace_t* ws, double f_range_hz, double* out_b
  *   fine_fit_with_drift      FIT-COST (shim 20260086), production: F1 drift search on the decimated product, F2 coarse-to-fine dt.
  * ===================================================================== */
 
-/* The buffer-edge validity rule of the dt search: a candidate whose segment runs off the PCM buffer is skipped. */
-static int dt_candidate_valid(int base_start, int k)
+/* The buffer-edge validity rule of the dt search. With the edge fit (#328): the candidate's segment overlaps the window by at least EDGE_MIN_OVERLAP samples. Without it: a
+ * candidate whose segment runs off the PCM buffer is skipped. */
+static int dt_candidate_valid(int edge_on, int base_start, int k)
 {
-    const int start = base_start + k * DT_STEP_SAMPLES;
+    const long long start = (long long)base_start + (long long)k * DT_STEP_SAMPLES;
+    if (edge_on) return start >= -(long long)(N_TX - EDGE_MIN_OVERLAP) && start <= (long long)(SUBFEAS_PCM_LEN - EDGE_MIN_OVERLAP);
     return start >= 0 && start + N_TX <= SUBFEAS_PCM_LEN;
+}
+
+/* #328: sets ws->edge_on and ws->audio for a fit whose positions are base_start + k * DT_STEP_SAMPLES. A fit whose whole range lies inside the window, or that has no valid
+ * position at all, reads the analytic signal itself (no copy, no extra pass). Otherwise the range is copied once into the padded buffers, zero outside the window, so every valid
+ * position reads N_TX samples inside the copy: nothing is read outside either buffer. */
+static void fit_audio_prepare(workspace_t* ws, const float* x_a_re, const float* x_a_im, int base_start)
+{
+    const long long lo = (long long)base_start - DT_REACH;
+    long long j;
+    ws->edge_on = g_edge_fit;
+    ws->audio.re = x_a_re; ws->audio.im = x_a_im; ws->audio.origin = 0;
+    if (!ws->edge_on) return;
+    if (lo >= 0 && lo + EDGE_PAD_LEN <= SUBFEAS_PCM_LEN) return;
+    if ((long long)base_start + DT_REACH < -(long long)(N_TX - EDGE_MIN_OVERLAP) || lo > (long long)(SUBFEAS_PCM_LEN - EDGE_MIN_OVERLAP)) return;
+    for (j = 0; j < EDGE_PAD_LEN; j++) {
+        const long long s = lo + j;
+        const int inside = s >= 0 && s < SUBFEAS_PCM_LEN;
+        ws->edge_re[j] = inside ? x_a_re[s] : 0.0f;
+        ws->edge_im[j] = inside ? x_a_im[s] : 0.0f;
+    }
+    ws->audio.re = ws->edge_re; ws->audio.im = ws->edge_im; ws->audio.origin = (int)lo;
 }
 
 /* Step 3's scoring of the valid candidates valid[0 .. nvalid), four at a time. Each candidate keeps its own two double accumulators summed in the same sample order as a plain
@@ -762,6 +816,11 @@ static int fine_fit_with_drift_ref(
     double step1_best_val = -1.0;
     int step1_best_dt_samples = 0;
     int have_step1 = 0;
+    const float *a_re, *a_im;
+    int origin;
+
+    fit_audio_prepare(ws, x_a_re, x_a_im, base_start);
+    a_re = ws->audio.re; a_im = ws->audio.im; origin = ws->audio.origin;
 
     /* A1: the tone-dependent smoothing, once for all ~243 templates below. */
     compute_smoothed_track(ws, tones);
@@ -775,8 +834,8 @@ static int fine_fit_with_drift_ref(
         int start = base_start + k * DT_STEP_SAMPLES;
         double f_hat, val;
         if (IS_CANCELLED(cancel_flag)) return -4;
-        if (start < 0 || start + N_TX > SUBFEAS_PCM_LEN) continue;
-        freq_search_fused(ws, x_a_re + start, x_a_im + start, ws->r_base, SUBFEAS_DF_RANGE_HZ, &f_hat, &val);   /* D2: copy + mix + decimate in one pass */
+        if (!dt_candidate_valid(ws->edge_on, base_start, k)) continue;
+        freq_search_fused(ws, a_re + (start - origin), a_im + (start - origin), ws->r_base, SUBFEAS_DF_RANGE_HZ, &f_hat, &val);   /* D2: copy + mix + decimate in one pass */
         if (!have_step1 || val > step1_best_val) {
             have_step1 = 1;
             step1_best_val = val;
@@ -798,7 +857,7 @@ static int fine_fit_with_drift_ref(
             if (IS_CANCELLED(cancel_flag)) return -4;
             r_fit_drift(ws, fdot, ws->r_unit);
             apply_freq_shift_cached(ws, ws->r_unit, N_TX, ws->r_base);
-            freq_search_fused(ws, x_a_re + fixed_start, x_a_im + fixed_start, ws->r_base, SUBFEAS_DF_RANGE_HZ, &f_hat, &val);
+            freq_search_fused(ws, a_re + (fixed_start - origin), a_im + (fixed_start - origin), ws->r_base, SUBFEAS_DF_RANGE_HZ, &f_hat, &val);
             if (val > best_val2) { best_val2 = val; best_fdot = fdot; best_df2 = f_hat; }
         }
         *out_fdot = best_fdot;
@@ -818,10 +877,10 @@ static int fine_fit_with_drift_ref(
         double score_of[DT_N_CAND];
         int valid[DT_N_CAND] = { 0 }, nvalid = 0, q;
         for (k = -DT_N_STEPS; k <= DT_N_STEPS; k++) {
-            if (!dt_candidate_valid(base_start, k)) continue;
+            if (!dt_candidate_valid(ws->edge_on, base_start, k)) continue;
             valid[nvalid++] = k;
         }
-        if (step3_scores(x_a_re, x_a_im, out_r_base_final, base_start, valid, nvalid, score_of, cancel_flag) == -4) return -4;
+        if (step3_scores(a_re, a_im, out_r_base_final, base_start - origin, valid, nvalid, score_of, cancel_flag) == -4) return -4;
         for (q = 0; q < nvalid; q++) {
             if (score_of[q] > best_score) { best_score = score_of[q]; best_dt_samples = valid[q] * DT_STEP_SAMPLES; }
         }
@@ -884,20 +943,21 @@ static int dt_search_coarse_to_fine(
 
 /* Step 1's candidate value: the pruned frequency search of x(start + .) * conj(r_base) at dt candidate k. */
 typedef struct {
-    workspace_t* ws; const float* xr; const float* xi; int base_start;
+    workspace_t* ws; int base_start;
 } step1_ctx_t;
 
 static int step1_valid(void* vctx, int k)
 {
-    return dt_candidate_valid(((step1_ctx_t*)vctx)->base_start, k);
+    const step1_ctx_t* c = (const step1_ctx_t*)vctx;
+    return dt_candidate_valid(c->ws->edge_on, c->base_start, k);
 }
 
 static double step1_eval(void* vctx, int k)
 {
     step1_ctx_t* c = (step1_ctx_t*)vctx;
-    const int start = c->base_start + k * DT_STEP_SAMPLES;
+    const int at = c->base_start + k * DT_STEP_SAMPLES - c->ws->audio.origin;
     double f_hat, val;
-    freq_search_fused(c->ws, c->xr + start, c->xi + start, c->ws->r_base, SUBFEAS_DF_RANGE_HZ, &f_hat, &val);
+    freq_search_fused(c->ws, c->ws->audio.re + at, c->ws->audio.im + at, c->ws->r_base, SUBFEAS_DF_RANGE_HZ, &f_hat, &val);
     return val;
 }
 
@@ -954,9 +1014,14 @@ static int fine_fit_with_drift(
 {
     int base_start = (int)(nominal_t_s * FS + (nominal_t_s >= 0 ? 0.5 : -0.5));
     int k1 = 0;
+    const float *a_re, *a_im;
+    int origin;
 
     if (g_ref_mode)
         return fine_fit_with_drift_ref(ws, x_a_re, x_a_im, tones, freq_hz, nominal_t_s, out_dt_s, out_df_hz, out_fdot, out_start_sample, out_r_base_final, cancel_flag);
+
+    fit_audio_prepare(ws, x_a_re, x_a_im, base_start);
+    a_re = ws->audio.re; a_im = ws->audio.im; origin = ws->audio.origin;
 
     /* A1: the tone-dependent smoothing, once for all templates below (FIT-COST F3b: closed form). */
     compute_smoothed_track(ws, tones);
@@ -968,7 +1033,7 @@ static int fine_fit_with_drift(
     {
         step1_ctx_t ctx;
         int found, cancelled;
-        ctx.ws = ws; ctx.xr = x_a_re; ctx.xi = x_a_im; ctx.base_start = base_start;
+        ctx.ws = ws; ctx.base_start = base_start;
         k1 = dt_search_coarse_to_fine(step1_valid, step1_eval, &ctx, cancel_flag, &found, &cancelled, NULL);
         if (cancelled) return -4;
         if (!found) return 0;
@@ -982,7 +1047,7 @@ static int fine_fit_with_drift(
         double best_val2 = -1.0;
         double best_fdot = 0.0, best_df2 = 0.0;
         int kf;
-        decimate_product_fused(x_a_re + fixed_start, x_a_im + fixed_start, ws->r_base, y0);   /* ws->r_base is still the ḟ = 0 template shifted by freq_hz */
+        decimate_product_fused(a_re + (fixed_start - origin), a_im + (fixed_start - origin), ws->r_base, y0);   /* ws->r_base is still the ḟ = 0 template shifted by freq_hz */
         drift_chirp_power_init(ws, -FDOT_N_STEPS);
         for (kf = -FDOT_N_STEPS; kf <= FDOT_N_STEPS; kf++) {
             double fdot = kf * SUBFEAS_FDOT_STEP_HZ_S;
@@ -1011,10 +1076,10 @@ static int fine_fit_with_drift(
         if (lo < -DT_N_STEPS) lo = -DT_N_STEPS;
         if (hi >  DT_N_STEPS) hi =  DT_N_STEPS;
         for (k = lo; k <= hi; k++) {
-            if (!dt_candidate_valid(base_start, k)) continue;
+            if (!dt_candidate_valid(ws->edge_on, base_start, k)) continue;
             valid[nvalid++] = k;
         }
-        if (step3_scores(x_a_re, x_a_im, out_r_base_final, base_start, valid, nvalid, score_of, cancel_flag) == -4) return -4;
+        if (step3_scores(a_re, a_im, out_r_base_final, base_start - origin, valid, nvalid, score_of, cancel_flag) == -4) return -4;
         for (q = 0; q < nvalid; q++) {
             if (score_of[q] > best_score) { best_score = score_of[q]; best_dt_samples = valid[q] * DT_STEP_SAMPLES; }
         }
@@ -1037,6 +1102,7 @@ static int lp_envelope(
     workspace_t* ws,
     const float* x_seg_re, const float* x_seg_im, /* N_TX long: analytic segment at fitted position */
     const cf32* r_seg,                              /* N_TX long: fitted template */
+    int t0, int t1,                                 /* #328: the template samples [t0, t1) that lie inside the window; [0, N_TX) for a fully inside fit */
     cf32* out_c /* N_TX long */,
     const volatile int* cancel_flag)              /* A5: checked before each convolution; returns -4 if set */
 {
@@ -1049,7 +1115,7 @@ static int lp_envelope(
         float rr = r_seg[i].r, ri = -r_seg[i].i;
         ws->num[i].r = xr * rr - xi * ri;
         ws->num[i].i = xr * ri + xi * rr;
-        ws->den[i] = r_seg[i].r * r_seg[i].r + r_seg[i].i * r_seg[i].i;
+        ws->den[i] = (i >= t0 && i < t1) ? r_seg[i].r * r_seg[i].r + r_seg[i].i * r_seg[i].i : 0.0f;
     }
 
     if (w_samples >= N_TX) {
@@ -1074,10 +1140,12 @@ static int lp_envelope(
             fft_convolve_same(ws->fwd, ws->inv, N_FFT, ws->den_cf, N_TX, ws->win_spec, w_samples,
                                ws->den_c, ws->scratch_a, ws->scratch_full);
         }
-        /* else FIT-COST F3a: the template has unit modulus, so the den convolution is the window's 'same'-mode sum over the in-range samples: the workspace constant den_tab. */
+        /* else FIT-COST F3a: the template has unit modulus, so the den convolution is the window's 'same'-mode sum over the in-range samples: the workspace constant den_tab,
+         * or, for an edge fit (#328), the same sum over the samples that are also inside the window. */
 
+        const int edge = t0 > 0 || t1 < N_TX;
         for (i = 0; i < N_TX; i++) {
-            const float d = g_ref_mode ? ws->den_c[i].r : ws->den_tab[i];
+            const float d = g_ref_mode ? ws->den_c[i].r : edge ? hann_span_sum(ws->hann_prefix, i, t0, t1) : ws->den_tab[i];
             if (d > 1e-12f) {
                 out_c[i].r = ws->num_c[i].r / d;
                 out_c[i].i = ws->num_c[i].i / d;
@@ -1262,7 +1330,9 @@ static size_t workspace_bytes(void)
          + sizeof(double) * (size_t)N_TX * 2                 /* D2: the frequency-shift table */
          + sizeof(float) * (size_t)N_TX                      /* FIT-COST: den_tab */
          + sizeof(double) * (size_t)GAUSS_TAPS               /* FIT-COST: pulse_cum */
-         + sizeof(double) * 2 * (size_t)CHIRP_N * 2;         /* FIT-COST: chirp_z, chirp_p */
+         + sizeof(double) * 2 * (size_t)CHIRP_N * 2          /* FIT-COST: chirp_z, chirp_p */
+         + sizeof(float) * (size_t)EDGE_PAD_LEN * 2          /* #328: edge_re, edge_im */
+         + sizeof(double) * (size_t)(ENV_W_SAMPLES + 1);     /* #328: hann_prefix */
 }
 
 void ft8_subfeas_pool_get_stats(int* out /* SUBFEAS_POOL_STATS_LEN ints */)
@@ -1348,7 +1418,7 @@ static int fit_signal_body(
 {
     double nominal_t_s, dt_s, df_hz, fdot;
     int start_sample = 0;
-    int i, ok;
+    int i, ok, t0, t1, at;
 
     nominal_t_s = (double)decoded_dt_s + SUBFEAS_TAU0_S;
 
@@ -1360,11 +1430,15 @@ static int fit_signal_body(
     ws->last_params[0] = dt_s; ws->last_params[1] = df_hz; ws->last_params[2] = fdot;
     ws->last_params[3] = (double)start_sample; ws->last_params[4] = (double)ws->step1_dt_samples;
 
-    if (lp_envelope(ws, x_a_re + start_sample, x_a_im + start_sample, ws->r_base_final, ws->envelope,
+    /* #328: the part [t0, t1) of the template that lies inside the window (all of it unless this is an edge position); out_shat is written there only. */
+    t0 = start_sample < 0 ? -start_sample : 0;
+    t1 = SUBFEAS_PCM_LEN - start_sample < N_TX ? SUBFEAS_PCM_LEN - start_sample : N_TX;
+    at = start_sample - ws->audio.origin;
+    if (lp_envelope(ws, ws->audio.re + at, ws->audio.im + at, ws->r_base_final, t0, t1, ws->envelope,
                     cancel_flag) == -4)
         return -4;
 
-    for (i = 0; i < N_TX; i++) {
+    for (i = t0; i < t1; i++) {
         float cr = ws->envelope[i].r, ci = ws->envelope[i].i;
         float rr = ws->r_base_final[i].r, ri = ws->r_base_final[i].i;
         /* s_hat = Re{c(t) * template(t)} */

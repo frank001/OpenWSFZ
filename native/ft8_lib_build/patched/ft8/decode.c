@@ -287,6 +287,18 @@ static int ft4_sync_score(const ftx_waterfall_t* wf, const ftx_candidate_t* cand
     return score;
 }
 
+// #328 (OpenWSFZ FR-133): the time offsets (in symbols) the candidate search scans, [*first, *end), keyed by protocol. FT8 starts 13 symbols (2.08 s) before the window, so a
+// signal arriving up to about 2 s early gets a candidate; FT4 is unchanged at -10. The ONE definition: ftx_find_candidates and the lean engine's grid capacity both read it.
+#define FT8_TIME_OFFSET_FIRST (-13)
+#define FT4_TIME_OFFSET_FIRST (-10)
+#define FTX_TIME_OFFSET_END   20
+
+void ftx_time_offset_range(ftx_protocol_t protocol, int* first, int* end)
+{
+    *first = (protocol == FTX_PROTOCOL_FT4) ? FT4_TIME_OFFSET_FIRST : FT8_TIME_OFFSET_FIRST;
+    *end = FTX_TIME_OFFSET_END;
+}
+
 int ftx_find_candidates(const ftx_waterfall_t* wf, int num_candidates, ftx_candidate_t heap[], int min_score)
 {
     int (*sync_fun)(const ftx_waterfall_t*, const ftx_candidate_t*) = (wf->protocol == FTX_PROTOCOL_FT4) ? ft4_sync_score : ft8_sync_score;
@@ -294,6 +306,8 @@ int ftx_find_candidates(const ftx_waterfall_t* wf, int num_candidates, ftx_candi
 
     int heap_size = 0;
     ftx_candidate_t candidate;
+    int time_first, time_end;
+    ftx_time_offset_range(wf->protocol, &time_first, &time_end);
 
     // Here we allow time offsets that exceed signal boundaries, as long as we still have all data bits.
     // I.e. we can afford to skip the first 7 or the last 7 Costas symbols, as long as we track how many
@@ -302,7 +316,7 @@ int ftx_find_candidates(const ftx_waterfall_t* wf, int num_candidates, ftx_candi
     {
         for (candidate.freq_sub = 0; candidate.freq_sub < wf->freq_osr; ++candidate.freq_sub)
         {
-            for (candidate.time_offset = -10; candidate.time_offset < 20; ++candidate.time_offset)
+            for (candidate.time_offset = time_first; candidate.time_offset < time_end; ++candidate.time_offset)
             {
                 for (candidate.freq_offset = 0; (candidate.freq_offset + num_tones - 1) < wf->num_bins; ++candidate.freq_offset)
                 {
@@ -808,14 +822,9 @@ bool ftx_decode_candidate(const ftx_waterfall_t* wf, const ftx_candidate_t* cand
  * For a candidate whose belief propagation converges, the output is bit-identical to ftx_decode_candidate's.
  * Returns true and fills message (payload, hash) when the CRC holds; false otherwise.
  */
-bool ftx_decode_candidate_tier_a(const ftx_waterfall_t* wf, const ftx_candidate_t* cand, int max_iterations, ftx_message_t* message, ftx_decode_status_t* status)
+/* Tier A from an extracted likelihood vector (which it normalises in place): the degenerate guard, normalisation, belief propagation and the CRC-14 check. */
+static bool ftx_tier_a_llr(float log174[FTX_LDPC_N], int max_iterations, ftx_message_t* message, ftx_decode_status_t* status)
 {
-    float log174[FTX_LDPC_N];
-    if (wf == NULL || cand == NULL || message == NULL || status == NULL || wf->mag == NULL || wf->protocol != FTX_PROTOCOL_FT8)
-        return false;
-    if (max_iterations < 1) max_iterations = 1;
-    ft8_extract_likelihood(wf, cand, log174);
-
     {   /* degenerate guard: ftx_normalize_logl divides by the variance */
         float sum = 0.0f, sum2 = 0.0f;
         for (int i = 0; i < FTX_LDPC_N; ++i) { sum += log174[i]; sum2 += log174[i] * log174[i]; }
@@ -841,6 +850,87 @@ bool ftx_decode_candidate_tier_a(const ftx_waterfall_t* wf, const ftx_candidate_
     message->hash = status->crc_calculated;
     for (int i = 0; i < 10; ++i) message->payload[i] = a91[i];
     return true;
+}
+
+bool ftx_decode_candidate_tier_a(const ftx_waterfall_t* wf, const ftx_candidate_t* cand, int max_iterations, ftx_message_t* message, ftx_decode_status_t* status)
+{
+    float log174[FTX_LDPC_N];
+    if (wf == NULL || cand == NULL || message == NULL || status == NULL || wf->mag == NULL || wf->protocol != FTX_PROTOCOL_FT8)
+        return false;
+    if (max_iterations < 1) max_iterations = 1;
+    ft8_extract_likelihood(wf, cand, log174);
+    return ftx_tier_a_llr(log174, max_iterations, message, status);
+}
+
+/*
+ * ftx_start_retry_llr -- START-CUT retry (#347, FR-167): tier A again on a likelihood vector whose first n data symbols (LLR bits 0 .. 3n-1) are set to zero, BEFORE
+ * the guard and the normalisation, for n = 4, 8, 12, 16, 20. The first CRC-valid word that is not all zero wins. The all-zero word passes CRC-14 and is not a result: bp_decode
+ * (ldpc.c) already treats it as a failure, and the payload test below is a second guard, so that the rule does not hang on that line alone (no input can reach it through bp_decode).
+ * Returns that n, or 0 when no n gives one; message and status are meaningful only for a non-zero return. log174 is not modified.
+ */
+#define FTX_START_RETRY_STEP 4
+#define FTX_START_RETRY_MAX  20
+
+int ftx_start_retry_llr(const float log174[FTX_LDPC_N], int max_iterations, ftx_message_t* message, ftx_decode_status_t* status)
+{
+    if (log174 == NULL || message == NULL || status == NULL) return 0;
+    if (max_iterations < 1) max_iterations = 1;
+    for (int n = FTX_START_RETRY_STEP; n <= FTX_START_RETRY_MAX; n += FTX_START_RETRY_STEP)
+    {
+        float cut[FTX_LDPC_N];
+        memcpy(cut, log174, sizeof(cut));
+        for (int i = 0; i < 3 * n; ++i) cut[i] = 0.0f;
+        if (!ftx_tier_a_llr(cut, max_iterations, message, status)) continue;
+        uint8_t any = 0;
+        for (int i = 0; i < 10; ++i) any |= message->payload[i];
+        if (any != 0) return n;
+    }
+    return 0;
+}
+
+int ftx_decode_candidate_start_retry(const ftx_waterfall_t* wf, const ftx_candidate_t* cand, int max_iterations, ftx_message_t* message, ftx_decode_status_t* status)
+{
+    float log174[FTX_LDPC_N];
+    if (wf == NULL || cand == NULL || wf->mag == NULL || wf->protocol != FTX_PROTOCOL_FT8) return 0;
+    ft8_extract_likelihood(wf, cand, log174);
+    return ftx_start_retry_llr(log174, max_iterations, message, status);
+}
+
+/*
+ * OSD-RESCUE (#347, FR-170): two helpers for ftz_decoder.c.
+ * ftx_extract_amp_llr: ft8_extract_likelihood's max-difference bit rule applied to the linear amplitude 10^(dB/20) of each tone instead of its dB value, at the
+ * candidate's own position; a symbol outside the waterfall gives three zeros. Used by the rescue only: tier A's metric is unchanged.
+ * ftx_llr_tier_a: tier A (guard, normalisation, belief propagation, CRC) on a caller's likelihood vector, which is not modified.
+ */
+void ftx_extract_amp_llr(const ftx_waterfall_t* wf, const ftx_candidate_t* cand, float log174[FTX_LDPC_N])
+{
+    const WF_ELEM_T* mag = get_cand_mag(wf, cand);
+    for (int k = 0; k < FT8_ND; ++k)
+    {
+        const int sym_idx = k + ((k < 29) ? 7 : 14);
+        const int bit_idx = 3 * k;
+        const int block = cand->time_offset + sym_idx;
+        if ((block < 0) || (block >= wf->num_blocks))
+        {
+            log174[bit_idx + 0] = 0;
+            log174[bit_idx + 1] = 0;
+            log174[bit_idx + 2] = 0;
+            continue;
+        }
+        const WF_ELEM_T* sym = mag + (sym_idx * wf->block_stride);
+        float s2[8];
+        for (int j = 0; j < 8; ++j) s2[j] = powf(10.0f, (float)WF_ELEM_MAG(sym[kFT8_Gray_map[j]]) / 20.0f);
+        log174[bit_idx + 0] = max4(s2[4], s2[5], s2[6], s2[7]) - max4(s2[0], s2[1], s2[2], s2[3]);
+        log174[bit_idx + 1] = max4(s2[2], s2[3], s2[6], s2[7]) - max4(s2[0], s2[1], s2[4], s2[5]);
+        log174[bit_idx + 2] = max4(s2[1], s2[3], s2[5], s2[7]) - max4(s2[0], s2[2], s2[4], s2[6]);
+    }
+}
+
+bool ftx_llr_tier_a(const float log174[FTX_LDPC_N], int max_iterations, ftx_message_t* message, ftx_decode_status_t* status)
+{
+    float copy[FTX_LDPC_N];
+    memcpy(copy, log174, sizeof(copy));
+    return ftx_tier_a_llr(copy, max_iterations, message, status);
 }
 
 /*
