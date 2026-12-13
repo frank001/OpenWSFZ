@@ -84,6 +84,25 @@ class Column(unittest.TestCase):
         self.assertEqual(CC.call_column(ref + [row(T3, "CQ Q1ABC BB11")], ref)["estimated_real_share"], 1.0)       # capped above
         self.assertEqual(CC.call_column(ref + [row(T3, "CQ Q5XYZ AA00")], ref)["estimated_real_share"], 0.0)       # capped below
 
+    def test_estimate_is_per_stratum_and_weighted_by_our_rows(self):
+        # Matched rows. One-call: two CQs, both seen again (rate 1.0). Two-call: Q3XYZ/Q4XYZ twice (pass), Q5XYZ/Q6XYZ once (fail), rate 2/3.
+        ref = [row(T1, "CQ Q1ABC AA00"), row(T2, "CQ Q1ABC AA00"),
+               row(T1, "Q3XYZ Q4XYZ -01"), row(T2, "Q3XYZ Q4XYZ -01"), row(T1, "Q5XYZ Q6XYZ -01")]
+        # OWS-only: three one-call rows, one passes (1/3); one two-call row that passes (1.0).
+        only = [row(T3, "CQ Q1ABC BB11"), row(T3, "CQ Q7XYZ AA00"), row(T3, "CQ Q8XYZ AA00"), row(T3, "Q3XYZ Q4XYZ R-05")]
+        d = CC.call_column(ref + only, ref)
+        self.assertEqual((d["one_call_testable"], d["one_call_pass"], d["one_call_kreal_testable"], d["one_call_kreal_pass"]), (3, 1, 2, 2))
+        self.assertEqual((d["two_call_testable"], d["two_call_pass"], d["two_call_kreal_testable"], d["two_call_kreal_pass"]), (1, 1, 3, 2))
+        one = (1 / 3 - 0.0001) / (1.0 - 0.0001)
+        self.assertEqual(d["one_call_estimated_real_share"], round(one, 4))
+        self.assertEqual(d["two_call_estimated_real_share"], 1.0)                                  # 1.0 / (2/3), capped
+        self.assertEqual(d["estimated_real_share"], round((3 * one + 1 * 1.0) / 4, 4))
+
+    def test_a_stratum_without_an_anchor_gives_no_headline(self):
+        d = CC.call_column([row(T2, "CQ Q1ABC AA00"), row(T2, "Q1ABC Q2DEF -01")], [row(T1, "CQ Q1ABC AA00"), row(T3, "CQ Q1ABC AA00")])
+        self.assertEqual((d["two_call_testable"], d["two_call_kreal_testable"]), (1, 0))
+        self.assertIsNone(d["estimated_real_share"])
+
     def test_no_testable_rows_gives_no_estimate(self):
         d = CC.call_column([row(T2, "CQ <...>")], [row(T1, "CQ Q1ABC AA00")])
         self.assertIsNone(d["estimated_real_share"])

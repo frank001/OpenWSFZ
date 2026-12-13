@@ -9,7 +9,9 @@ POOL     the reference's (WSJT-X's) rows of the same run. Our own rows are not i
 TESTS    T-SEEN: every call of the row is in another decode of the pool (the row's own cycle + same text excluded).
          T-PAIR: two-call rows also need both calls together in another decode. PASS = both. A row with only hashed calls is not testable.
 ANCHORS  K-REAL, a seeded 2,000 of the matched rows against the same pool; K-FALSE, the constant measured 2026-12-12-1628 section 2 (random words from noise positions).
-ESTIMATE (PASS(U) - K-FALSE) / (PASS(K-REAL) - K-FALSE), capped to [0, 1].
+ESTIMATE per stratum (one-call rows, two-call rows), each against K-REAL's rate in the same stratum (amendment 1):
+         (PASS(U) - K-FALSE) / (PASS(K-REAL) - K-FALSE), capped to [0, 1]. The headline is the two weighted by U's testable rows;
+         it is None when a stratum that U has rows in has no usable K-REAL rate.
 HK-037 / NFR-021: texts and calls stay inside call_column(); only counts leave it.
 """
 from __future__ import annotations
@@ -71,26 +73,37 @@ def call_column(ours_rows, ref_rows) -> dict:
             where[c].add(me)
 
     def tally(rows):
-        testable = passed = 0
+        testable, passed = collections.Counter(), collections.Counter()     # by stratum
         for r in rows:
             calls, nf = fields(r["message"])
             if not calls:
                 continue
-            testable += 1
+            stratum = "two_call" if nf == 2 and len(calls) == 2 else "one_call"   # as call_check.py splits them
+            testable[stratum] += 1
             me = {(r["ts"], ac.normalize_hash_tokens(r["message"]))}
             seen = all(where.get(c, set()) - me for c in calls)
             pair = nf != 2 or len(calls) != 2 or bool((where.get(calls[0], set()) & where.get(calls[1], set())) - me)
-            passed += bool(seen and pair)
+            passed[stratum] += bool(seen and pair)
         return testable, passed
 
     pool_order = sorted(matched, key=lambda r: (r["ts"], r["message"], r["freq_hz"]))
     kreal = random.Random(SEED_KREAL).sample(pool_order, min(N_KREAL, len(pool_order)))
     u_testable, u_pass = tally(only)
     k_testable, k_pass = tally(kreal)
+    strata, weighted = {}, []
+    for s in ("one_call", "two_call"):
+        share_s = None
+        if u_testable[s] and k_testable[s] and k_pass[s] / k_testable[s] > K_FALSE:
+            share_s = min(1.0, max(0.0, (u_pass[s] / u_testable[s] - K_FALSE) / (k_pass[s] / k_testable[s] - K_FALSE)))
+        if u_testable[s]:
+            weighted.append((u_testable[s], share_s))
+        strata.update({f"{s}_testable": u_testable[s], f"{s}_pass": u_pass[s], f"{s}_kreal_testable": k_testable[s], f"{s}_kreal_pass": k_pass[s],
+                       f"{s}_estimated_real_share": None if share_s is None else round(share_s, 4)})
+    u_testable, u_pass, k_testable, k_pass = (sum(c.values()) for c in (u_testable, u_pass, k_testable, k_pass))
     share = None
-    if u_testable and k_testable and k_pass / k_testable > K_FALSE:
-        share = min(1.0, max(0.0, (u_pass / u_testable - K_FALSE) / (k_pass / k_testable - K_FALSE)))
-    return {"our_rows": len(ours_rows), "ref_rows": len(ref_rows), "ows_only_rows": len(only), "testable": u_testable, "not_testable": len(only) - u_testable,
+    if weighted and all(v is not None for _n, v in weighted):
+        share = sum(n * v for n, v in weighted) / u_testable
+    return {**strata, "our_rows": len(ours_rows), "ref_rows": len(ref_rows), "ows_only_rows": len(only), "testable": u_testable, "not_testable": len(only) - u_testable,
             "pass": u_pass, "matched_rows": len(matched), "kreal_rows": len(kreal), "kreal_testable": k_testable, "kreal_pass": k_pass,
             "k_false": K_FALSE, "estimated_real_share": None if share is None else round(share, 4)}
 
