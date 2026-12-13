@@ -899,13 +899,14 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             if (outcome.Tiers[ri] != LeanTier.Osd) continue;
             string msg = outcome.Results[ri].Message.TrimEnd();
             if (seen.Contains(msg)) continue;
-            if (!_osdSeen.Passes(msg, cycleStart) || !IsPlausibleMessage(msg, _grammarStore))
+            // FR-182: a row addressed to us from the partner of the QSO in progress skips the heard-earlier gate and is actionable whatever the live test says: the
+            // engagement is the evidence for both calls (our own is never heard, since we do not decode ourselves). The plausibility filter still applies.
+            bool inQso = IsFromEngagedPartner(msg, qsoAp);
+            if ((!inQso && !_osdSeen.Passes(msg, cycleStart)) || !IsPlausibleMessage(msg, _grammarStore))
             {
                 osdGatedOut++;
                 continue;
             }
-            // FR-182: a row addressed to us from the partner of the QSO in progress is actionable whatever the live test says: the engagement is the evidence.
-            bool inQso = IsFromEngagedPartner(msg, qsoAp);
             bool actionable = inQso || _osdAct.IsActionable(msg, cycleStart);
             if (!actionable && !showUnconfirmed)
             {

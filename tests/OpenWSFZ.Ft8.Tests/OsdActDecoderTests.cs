@@ -231,6 +231,25 @@ public sealed class OsdActDecoderTests
         }
     }
 
+    [Fact(DisplayName = "FR-182: engaged, the partner's row skips the heard-earlier gate although our call was never heard; every other never-heard row is still refused")]
+    public async Task Engaged_PartnerRow_SkipsTheSeenGate()
+    {
+        var (d, fake, log) = Build(show: true);   // shown: a refusal below is the gate's, not the live test's
+        d.SetApConstraints(Engaged("Q1ABC", "Q2DEF"));
+        fake.Cycles.Enqueue(
+        [
+            Osd("Q1ABC Q2DEF R-12"),   // ours, from the partner: nothing has been heard at all
+            Osd("Q1ABC Q3GHI -05"),    // to us, another station
+            Osd("Q2DEF Q1ABC -05"),    // the two calls the other way round
+            Osd("CQ Q2DEF JO33"),      // the partner calling CQ
+        ]);
+
+        var rows = await d.DecodeAsync(Pcm(), T0, null);
+
+        rows.Should().ContainSingle().Which.Should().Match<DecodeResult>(r => r.Message == "Q1ABC Q2DEF R-12" && r.OsdInQso && r.OsdActionable);
+        log.LastLean.Should().Contain(" published=1 osd_gated_out=3 osd_act=1 osd_unconfirmed=0 osd_qso=1");
+    }
+
     [Theory(DisplayName = "FR-180: with no ordered-statistics row, the published rows are the same whatever the show setting, and carry no new field")]
     [InlineData(false)]
     [InlineData(true)]
