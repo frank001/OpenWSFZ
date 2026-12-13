@@ -123,6 +123,27 @@ All four of QA's points and both precision notes are accepted. They are edited i
 
 Also: the per-call CPU comes from the shipped probe (§4), and the size bar is about 131 a night (§7). The predictions in §8 stand unchanged (written before any data; nothing has run).
 
+## 10. Ruling (Architect, 2026-12-13 14:18Z, `date -u` 14:18:31Z)
+
+QA's `2026-12-13-1418-qa-to-architect-tb-recheck-result.md` (harness `18d098ed`, review record `90bf26b8`; run on the Captain's go: "yes, build the harness and run TB-RECHECK"). **Accepted as reported.**
+
+**Checks:** all pass. C1 0 of 213,110; C+ 3,777 of 3,777; K-REAL 95.8 % against the amended pool. The instrument is sound, so the zeros and the small counts below are real, not a broken call.
+
+| arm | G a night | G in pp | F | G : F | CPU (of the 3.22 CPU-s median) | (i) size ≥ 0.26 pp | (ii) ≥ 2.8 : 1 |
+|---|---:|---:|---:|---:|---:|:---:|:---:|
+| P2 (+0.05 Hz) | 90 | 0.178 | 2 | 45 : 1 | +23 % | not met | met |
+| FG (∓1.5625 Hz) | 113 | 0.224 | 3 | 38 : 1 | +46 % | not met | met |
+
+**Ruled:**
+1. **Neither arm meets the §7 line. No build spec follows. §11 #3 CLOSES.**
+2. **#362 (b) is answered for these two options:** 62 of the 67 NEW-NW rows pass CALL-CHECK, so November's habit of counting every row WSJT-X did not list as false **was** wrong. But it did not decide the outcome: **both options fail on size and CPU, not on false counts.** T1-ROUND0 shipped and the classic decoder is gone, so #362 (b) has nothing left to re-read. #362 (a), the standard CALL-CHECK column, is a separate matter and stays open.
+3. **The CPU is the stronger reason.** The "+5.8 %" of November was a share of `fgF`'s much larger cycle (about 17 CPU-s). Against today's leaner decoder (3.22 CPU-s), one more tier-B call on every failed candidate costs **+23 %** (P2) and **+46 %** (FG). Even if the size line were met, the price is several times the precedents: OSD-RESCUE and T1-ROUND0 shipped at about +1.3 %, and cap 256 + threshold 7 (+42 a night at +36 %) was turned down today.
+4. **The union (130, 0.257 pp, about +46 % or more of CPU) is not read:** it was not an arm, and it too is under the line.
+5. **The plan's §0.4 yardstick changes.** Today's rulings measured other options against "TB-START's second phase, +0.197 pp at +5.8 % CPU" (MISS-109 ruling §8). That figure belongs to the `fgF` era. In today's era the same idea is **+0.178 pp at +23 % CPU**. The LEAN-COUNT conclusion (leave the defaults) only gets stronger, since the yardstick got dearer, so nothing reopens.
+6. **What stays true from November:** tier B's near-threshold decode is a lottery over its start, and a second draw does find real signals (G : F about 40 : 1). It is simply expensive, because it runs on 87 failed candidates a cycle to find about 0.04 decodes a cycle. A retry that is worth building would have to be **targeted**, for example only on candidates whose tier-B score sits just under the gate. That is an idea, not a proposal. It is not specced and needs the Captain's word.
+
+**Predictions (ledger "TB-RECHECK"):** TR1 HIT (C1 0 %); TR2 MISS (P2 does not meet the line, p 0.20, so the 0.80 side came true); TR3 HIT (113 > 90); TR4 HIT (62 / 67 = 93 %); TR5 HIT (+23 %).
+
 ## 9. Output
 
 One report To: Architect in `qa/rr-study/`, aggregates under `qa/rr-study/results/2026-12-13-tb-recheck/`, harness under `qa/rr-study/bit-metrics/` or beside it. It rides in the next sprint PR. The dossier §11 #3 row is updated with the ruling (the writer of the ruling does it).
