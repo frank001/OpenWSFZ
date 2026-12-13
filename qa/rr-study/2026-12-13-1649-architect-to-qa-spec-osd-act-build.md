@@ -87,6 +87,34 @@ Read it like OSD-RESCUE's: `osd_act` and `osd_unconfirmed` against 408 / 429; sp
 4. **A UDP Reply (for example a GridTracker click) on an actionable OSD row is ignored.** `TryEngageExternal` only accepts a CQ in the answerer's own batch, which excludes OSD rows. That is the safe side; it is stated, not changed.
 5. **L-GRID is `call_check_grid.sender_grid` ported exactly** (QA's harness rule), so that §7 matches row for row.
 
+## 8b. Amendment 2 (2026-12-13 17:01Z, `date -u` 17:01:53Z): OSD rows from the current QSO partner go to the QSO controller
+
+**The Product Owner:** *"why is this requirement there? If we have engaged with a partner then any decode with that partner must be real and not an FP, right?"* I answered: right for **continuing** a QSO, not for **starting** one. Then I offered this change, and he said **"yes"**.
+
+**Why the old rule was too blunt:**
+- "Automatic answering ignores every OSD row" was my conservative default, not a measured need.
+- A random false word carrying both our call and the engaged partner's is negligible.
+- Ignoring a real partner message stalls the QSO. A weak partner is exactly where OSD helps.
+
+**The remaining risk, stated:** a corrupted OSD copy of the partner's real transmission. It keeps both calls (well received) and garbles the rest, for example a report read as RR73. The controller's own "expected next message" check limits it. It is unmeasured: the recorded nights were receive-only.
+
+**The rule (replaces "automatic answering: no" in §3 for this one case):**
+- An OSD row is **given to the QSO controller** only when all of these hold:
+  - (1) a QSO is **in progress** (engaged) with station P;
+  - (2) the message carries **our call and P's call**;
+  - (3) the controller treats it as it treats any decode, **accepting only a message it expects next**. No new acceptance logic.
+- **Such a row is actionable whatever L-PAIR / L-GRID say.** The engagement is the evidence that the pair is real. This matters when the partner's **first** reply to our CQ or call arrives only through OSD. L-PAIR would fail it, because the pair was never heard together before, and the QSO would stall. It is therefore **published** (not suppressed) and unmarked.
+- **Starting stays closed:** no OSD row, actionable or not, may start a QSO automatically. That means auto-answering a CQ, replying to a new caller, or any engagement the controller makes on its own. Manual double-click on an actionable row is as in §3.
+- **Plumbing:** today an OSD-only batch never reaches the answerer or caller channels (`DecodePump.cs:366`), and `WithoutOsd` strips OSD rows from them (`:340`). The build delivers OSD rows that meet (1)–(2) to the channel that serves the engaged QSO, through the existing late-batch path ("late-batches-in-qso", `DecodePump.cs:68`). Every other OSD row stays out. The Developer states where the engaged partner is known (controller or pump) and where the filter sits; QA checks it against this rule. **FR-173 / FR-175 are amended accordingly** (QA's FR text).
+- **Log:** `osd_qso=` counts OSD rows delivered to a QSO, so the first nights with QSOs show how often it happens.
+
+**Unit tests added (to §6):**
+- 9: engaged with P, an OSD row "OURCALL P R-12" reaches the controller, which advances.
+- 10: the same row while **not** engaged does not reach it.
+- 11: an OSD row with P's call but **not** ours does not reach it.
+- 12: an OSD CQ from P while idle does not start anything.
+- 13: engaged with P, an OSD row "OURCALL P" with a message the controller does not expect next is ignored by the controller as for any decode.
+
 ## 9. Predictions
 
 None. The split is already measured; §7 checks it.
