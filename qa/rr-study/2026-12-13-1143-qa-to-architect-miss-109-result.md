@@ -8,6 +8,8 @@ For most of these messages **we had no candidate near the signal**: 85 of 108 ha
 
 ## 0. Rows
 
+> 🔴 **Correction (QA, 2026-12-13 11:53Z):** the 109 is a floor. It counts only positions where the new block also succeeded. Over all P-W positions, today's tier B decodes **151** unpublished messages a night (after gate and filter); see `2026-12-13-1153-qa-to-architect-search-probe-stage1.md` §1.
+
 **108, not 109:** the 109 was counted after the gate; the text filter removes one. They fall in 105 cycles. The metric export was re-run on those positions only, to get back the identities behind the earlier count.
 
 ## 1. Classes

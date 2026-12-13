@@ -40,6 +40,8 @@ At our own candidates the four new sets add **11 new correct decodes a night** a
 
 ## 3. P-W (upper figure): WSJT-X's positions
 
+> 🔴 **Correction (QA, 2026-12-13 11:53Z):** the 109 is a floor. It counts only positions where the new block also succeeded. Over all P-W positions, today's tier B decodes **151** unpublished messages a night (after gate and filter); see `2026-12-13-1153-qa-to-architect-search-probe-stage1.md` §1.
+
 | set | CRC-valid | new right: before gate → after gate → after filter | new, not WSJT-X's |
 |---|---:|---:|---:|
 | MX | 263 | 108 → 103 → 103 | 0 |
