@@ -49,7 +49,7 @@ An actionable row SHALL be shown unmarked and logged, and SHALL be given to PSK 
 
 ### Requirement: FR-182 A row from the engaged partner reaches the running QSO
 
-While a QSO is in progress with a station, an ordered-statistics row addressed to our call from that station SHALL be published unmarked and given to the service running the QSO, which SHALL accept it only as it accepts any decode. No ordered-statistics row SHALL start a QSO, and Hound mode SHALL receive none.
+While a QSO is in progress with a station, an ordered-statistics row addressed to our call from that station SHALL be published unmarked and given to the service running the QSO, which SHALL accept it only as it accepts any decode. Such a row SHALL NOT be required to pass the heard-callsign gate of FR-172; the plausibility filter SHALL still apply. No ordered-statistics row SHALL start a QSO, and Hound mode SHALL receive none.
 
 #### Scenario: The expected message
 
