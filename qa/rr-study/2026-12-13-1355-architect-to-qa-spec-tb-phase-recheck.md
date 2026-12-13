@@ -41,11 +41,14 @@ No other offsets. TB-START §5b's +0.03 / +0.07 Hz and the 3-phase union were po
 
 ## 2. What counts (BIT-METRICS's definitions, reused verbatim where named)
 
-Each CRC-valid output of a call passes, in order: the **F1b gate** (`F1b ≤ T1`, as `ftz_tier_b_item`; BIT-METRICS §(d), Python check K4), then **`IsPlausibleMessage`**. Only outputs that pass both count. Then, once per **(cycle, message)** across positions and calls, with hashed calls normalised:
+**Per call, only the walk's output counts (amendment 1, QA (k) point 2):** lean's tier B publishes only the first CRC-valid word of its walk (`walk_set` 0 = V3, 1–4 = a set, −1 = none; `walk_a91`), and F1b applies to that one word with no fallback to later sets. So a call gives **at most one** word: `walk_a91` when `walk_set ≥ 0`. Other CRC-valid sets in the same result are not counted. (TB-START §5b counted all five, one more reason its figures are not comparable.)
+
+That word passes, in order: the **F1b gate** (`F1b ≤ T1`, as `ftz_tier_b_item`; BIT-METRICS §(d), Python check K4), then **`IsPlausibleMessage`**. Only outputs that pass both count. Then, once per **(cycle, message)** across positions and calls, with hashed calls normalised:
 
 - **OLD:** already in our published set for that cycle (live `ALL.TXT` ∪ the probe call's own results; BIT-METRICS §5a K1). No gain: lean's DUP rule drops it. Counted only.
 - **NEW-W:** NEW, and equal to a WSJT-X message of that cycle within ±10 Hz (BIT-METRICS (a)).
-- **NEW-NW:** NEW, and not in WSJT-X's log for that cycle. Judged by **CALL-CHECK** as in `2026-12-12-1535` §1a + §2a (harness `call_check.py`, `44f287cb`): every callsign seen in another decode that night (T-SEEN), both calls together for two-call messages (T-PAIR); **T-GRID** beside it for rows with a grid. Cross-cycle rows are kept out of the "seen" pool, as there.
+- **NEW-NW:** NEW, and not in WSJT-X's log for that cycle. Judged by **CALL-CHECK** as in `2026-12-12-1535` §1a + §2a (harness `call_check.py`, `44f287cb`): every callsign seen in another decode that night (T-SEEN), both calls together for two-call messages (T-PAIR); **T-GRID** beside it for rows with a grid.
+  - **The "seen" pool (amendment 1, QA (k) point 3):** every WSJT-X row of the night + the probe call's own results. Our live `ALL.TXT` is **not** in the pool: it carries no batch marker, so its cross-cycle rows cannot be kept out, and a false seed could vouch for itself through its copy. The probe results carry no cross-cycle state (BIT-METRICS K2). My earlier "as there" was wrong: BIT-METRICS pooled every row of live `ALL.TXT`.
   - **NEW-NW-pass** and **NEW-NW-fail**, as counts.
   - **The 1628 limit applies and is stated in the report:** a half-real word that keeps both calls but carries a wrong report passes. Report separately the NEW-NW rows whose position lies within ±10 Hz / ±0.16 s of a WSJT-X decode with **different** text, because that is where a half-real word would sit (TB-START §5b's 8 "other text at a target" were this kind).
 
@@ -56,14 +59,15 @@ Each CRC-valid output of a call passes, in order: the **F1b gate** (`F1b ≤ T1`
 
 ## 3. Checks, before any arm is read (mechanical; any failure stops the run and goes to me)
 
-- **C1, the reference is today's tier B:** C0 on all P-OWS positions gives a counted output (after F1b and filter) at **≤ 0.5 %** of positions. Today's shipped tier B failed at every one of them, so the reference library should fail too. **Where the 0.5 % comes from:** BIT-METRICS's own V0 (200 of 200 agreement between Python and the native references) and K4 (gate 200 of 200). Agreement on 200 cannot rule out a disagreement rate below about 1.5 % (3 / 200), so a rate above 0.5 % at 213,110 positions would be a real mismatch, not chance. If C1 fails, P2 and FG are not read.
+- **C1, the reference fails where today's tier B failed:** C0 on all P-OWS positions gives a walk word (`walk_set ≥ 0`) at **≤ 0.5 %** of positions. Today's shipped tier B failed at every one of them. **Where the 0.5 % comes from (amendment 1, corrected):** a judgement bar, not derived. My first rationale (V0's 200 of 200) does not apply: V0 compared Python with the reference library on synthetic signals, not the reference with the shipped library. If C1 fails, P2 and FG are not read.
+- **C+, the call works (amendment 1, QA (k) point 1):** C1 alone also passes when the harness call is broken and returns nothing, and then G = 0 in every arm and §7 would close #3 falsely. So: the same call at (f0, t0) on the round-0 positions where tier A failed and the probe says tier B gave a CRC-valid word (`b_code` 6; **3,777** on this night, QA's count) must give a walk word on **≥ 99 %**, with the same payload as the probe's where the probe records it. If C+ fails, nothing is read.
 - **C2, the K1 set is the live one:** the published set used for OLD is the live night's `ALL.TXT` for `20261212_2351` (plus probe results), as BIT-METRICS used. QA confirms the file and its row count.
-- **C3, CALL-CHECK anchors on this night:** K-REAL = a seeded 2,000 of the night's rows matched by both programs (BIT-METRICS gave 96.2 % passing; reuse it if the same draw, otherwise re-draw and report). K-FALSE = the 1628 figure (0.01 %, random words), cited with its caution: it understates a half-real false decode.
+- **C3, CALL-CHECK anchors on this night:** K-REAL = a seeded 2,000 of the night's rows matched by both programs, **recomputed against the §2 pool** (amendment 1; BIT-METRICS's 96.2 % used a different pool and is not reused). K-FALSE = the 1628 figure (0.01 %, random words), cited with its caution: it understates a half-real false decode.
 - **C4, the noise leg is context only:** the arms' calls at BIT-METRICS's 20,000 noise positions are reported (point count and 3/n). **They are not the false-rate reading.** Noise positions understated START-CUT's false rate by more than 10× (dossier §8). F, measured directly at P-OWS, is the reading.
 
 ## 4. CPU
 
-- **Per call:** median and P95 native CPU of `ft8_coherent_fallback_sets_at` per call, single process, on 500 P-OWS positions (BIT-METRICS measured 8.5 ms per attempted candidate; re-measure, do not copy).
+- **Per call (amendment 1, QA's precision note a):** the shipped probe's own figure, `tier_b_cpu_us` / `b_attempted` on this night (about 8.5 ms). Timing `ft8_coherent_fallback_sets_at` would overstate it: it allocates a context on every call and computes all five sets.
 - **Per cycle:** calls per cycle (P2: P-OWS a cycle, 87.4 in BIT-METRICS; FG: the measured 1–2 calls) × the per-call figure, as CPU-s a cycle.
 - **As a share:** against the shipped decoder's CPU per cycle **on this night, measured the same way** (single process, same library, same cycles). **State the reference used.** BIT-METRICS gave a shipped median of 3.2 CPU-s a cycle in the probe run, and TB-START §5c priced against `fgF`'s CPU (about 17 CPU-s a cycle). These differ by about 5×, and that alone could move a "+5.8 %" to "+25 %". 🔴 **No share is read until its denominator is stated.**
 
@@ -85,10 +89,11 @@ P2 + C0: about 2 × 213,110 calls; FG: up to 2 × 213,110. At about 8.5 ms a cal
 
 A **build spec** for an arm follows (default OFF, unit tests, one replay, as the minimal-test rule allows) only if **both** hold:
 
-- **(i) Size: G ≥ 0.26 pp** of the night's WSJT-X decodes (about 120 a night).
+- **(i) Size: G ≥ 0.26 pp** of the night's WSJT-X decodes (50,524 rows by QA's count, so about 131 a night; the pp bar governs).
   - **Source:** the same bar TB-START §5b used (K2-LLR-LAB §4 (i): the smallest change the rebuild had shipped). It is kept unchanged so the only new thing is the judge of rows WSJT-X does not list (CALL-CHECK, not "no trace = false").
 - **(ii) Ratio: G : F ≥ 2.8 : 1.**
   - **Source:** the Captain's T1-ROUND0 standard (`2026-12-12-1535` §2a item 4, used again for OSD-CC). It replaces §5b's "false ≤ 0.1 × rescued", because that bar counted every no-trace row as false.
+- **The half-real subset (amendment 1, QA (k) point 4):** NEW-NW-pass rows in the §2 half-real subset (within ±10 Hz / ±0.16 s of a WSJT-X decode with different text) are **left out of G** for (i) and (ii). They are not added to F either. G with and without them is reported.
 
 **CPU is reported for his decision and is not part of the line** (as in §5b). For his reading, the CPU precedents on file: OSD-RESCUE shipped at about +1.3 %; T1-ROUND0 at +1.3 %; cap 256 + threshold 7 (+42 a night at +36 %) and the leaner L1 (about 27 of 43 at about +7 %) were turned down on 2026-12-13.
 
@@ -107,6 +112,16 @@ A **build spec** for an arm follows (default OFF, unit tests, one replay, as the
 | TR5 | P2's per-cycle CPU is ≥ 10 % of the shipped decoder's, as §4 measures it | 0.55 | C |
 
 Reasoning for TR2, so it can be scored honestly: November's 49 rescues were already below the size bar (0.197 pp), and today's OSD-RESCUE, START-CUT and T1-ROUND0 publish some of the same weak signals. CALL-CHECK can add the real NEW-NW rows, but November had only 27 unknowns all told. I expect G to fall, not rise. (My bias, from the ledger: HYPOTHESISED calls lean towards "there is a findable lever".)
+
+## 8a. Amendment 1 (2026-12-13, from QA's (k) review of `678f9433`; before any run)
+
+All four of QA's points and both precision notes are accepted. They are edited in place above and marked "amendment 1":
+1. **C+** positive control added (§3); C1's bar is now stated as a judgement (§3).
+2. **Only the walk's word counts** per call (§2).
+3. The **"seen" pool** is WSJT-X + the probe results, and K-REAL is recomputed against it (§2, §3 C3).
+4. The **half-real subset is out of G** for the line (§7).
+
+Also: the per-call CPU comes from the shipped probe (§4), and the size bar is about 131 a night (§7). The predictions in §8 stand unchanged (written before any data; nothing has run).
 
 ## 9. Output
 
