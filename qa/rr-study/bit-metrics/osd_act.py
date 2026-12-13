@@ -24,6 +24,7 @@ import osd_weak_replay as W  # noqa: E402  (rows(), bm_study as S, call_check as
 
 S, CC, GR = W.S, W.CC, W.GR
 RESULTS = os.path.join(HERE, "..", "results", "2026-12-13-osd-act")
+SCRATCH = r"D:\Projects\claude\_qa-scratch\osd-act"
 WINDOW = datetime.timedelta(minutes=60)
 XC_BATCHES = (3, 4)                       # Ft8Decoder.LeanBatchXc, LeanBatchXcRound
 MATCH_HZ, HALF_HZ, HALF_S, SEED, N_YARD = 10.0, 10.0, 0.16, 20261213, 2000
@@ -134,6 +135,8 @@ def main():
         out["REAL-W_share_ACT"] = round(out["ACT"]["passed_by_class"]["REAL-W"] / max(1, len(act)), 4)
         return out
 
+    with open(os.path.join(SCRATCH, "desk_act.txt"), "w") as fh:   # per-row verdicts, file order, for the build check (spec 2026-12-13-1649 section 7)
+        fh.writelines(f"{int(verdict[id(r)]['ACT'])}\n" for r in osd_rows)
     res = {"rows_on_disk": {"OFF": len(off), "ON": len(on)}, "cross_cycle_rows_left_out_of_store": sum(not r["osd"] and r["batch"] in XC_BATCHES for r in on),
            "store_rows": len(store), "tiers": {t: block([r for r in osd_rows if tier[id(r)] == t]) for t in ("RESCUE", "WEAK")}, "pooled": block(osd_rows)}
 

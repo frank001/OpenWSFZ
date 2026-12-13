@@ -32,6 +32,6 @@
 
 ## 4. QA
 
-- [ ] 4.1 Code review record (HK-039).
-- [ ] 4.2 Row-for-row check against `osd_act.py` on the replay's rows (spec §7).
+- [x] 4.1 Code review record (HK-039).
+- [x] 4.2 Row-for-row check against `osd_act.py` on the replay's rows (spec §7).
 - [ ] 4.3 `pre_merge_check` before the push.
