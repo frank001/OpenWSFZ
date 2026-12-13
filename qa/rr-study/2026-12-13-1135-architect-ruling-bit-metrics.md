@@ -42,4 +42,23 @@ My only HYPOTHESISED call on gain size (BM1, P 0.20) missed, as expected once §
 | B. §11 #3 | re-read FG-LOSS and TB-START with CALL-CHECK | desk | the ceiling is already known and small: about 0.12–0.2 pp, for +6 to +11 % CPU |
 | C. Pause decoder work | nothing | none | none |
 
+## 5. The Captain chose A, 2026-12-13 11:40Z (`date -u` 11:40:37Z): "tell qa to proceed with option A". Task for QA: MISS-109
+
+Desk only, on the files kept in `_qa-scratch\bit-metrics\`. No build, no new decode run beyond what the files hold (if more is needed, stop and say what). Aggregates only (HK-037). Counts are reported with no bar.
+
+- **Rows:** the P-W messages that are new, right after the gate and the filter, from the existing sets (the 109 of §2).
+- **For each row,** find our candidates in that cycle from the probe call (round 0 **and** the residual rounds, recorded separately). Tier B searches ±2 Hz and ±0.12 s around a candidate (`coherent_fallback.c:29`).
+- **Then put the row in the FIRST class that fits** (exclusive, in this order):
+
+| class | predicate | points at |
+|---|---|---|
+| **M-AT** | a candidate within ±2 Hz and ±0.12 s of WSJT-X's position (δ-corrected) | the position is reachable, yet tier B failed from ours: the estimate's start point. Also report what tier A / tier B did there (`a_kind`, `b_code`) |
+| **M-TIME** | a candidate within ±2 Hz but none within ±0.12 s | the time range or grid (§11 #5) |
+| **M-NEAR** | a candidate within ±10 Hz but none within ±2 Hz | the frequency grid or a neighbour's candidate taking the spot |
+| **M-NONE-CAP** | no candidate within ±10 Hz, and the cycle's round-0 candidate count reached the cap (140) | the cap (§11 #4) |
+| **M-NONE** | no candidate within ±10 Hz, cap not reached | the candidate threshold, or a signal hidden under a stronger one |
+
+- **Also report:** per class, the WSJT-X SNR bins; histograms of the nearest candidate's Δf and Δt across all 109; and how many of the 109 cycles reached the cap at all.
+- **Limits to state:** one night; the probe decodes each cycle alone; a row in M-AT may still fail from a different estimate for reasons this split cannot see.
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
