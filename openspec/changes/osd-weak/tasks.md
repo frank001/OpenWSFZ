@@ -25,3 +25,8 @@
 - [x] 4.1 Code review record (HK-039).
 - [x] 4.2 The one replay (spec `2026-12-13-1513` §4), plus the share of new rows that are among the desk's W-COH words.
 - [ ] 4.3 `pre_merge_check` before the push.
+
+## 5. Default ON (the Captain, 2026-12-13)
+
+- [ ] 5.1 `decoder.osdWeak` defaults true; absent key and missing section read true; explicit false stays off.
+- [ ] 5.2 Tests, doc comments, FR-177 and the change's own texts updated.
