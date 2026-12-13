@@ -90,4 +90,24 @@ No predictions were registered for MISS-109, so there is nothing to score. Lesso
 
 Either way, §11 #4 is then closed. What is left on the Tier 1 list is #3 (FG-LOSS / TB-START re-read), #6 (3.0.2's false-decode filter, a 15-minute code read), #7 (contest types, waits for a recording) and #8 (CPU, parked).
 
+## 7. The Captain asked whether 256/7 could be leaned; task LEAN-COUNT, 2026-12-13 13:28Z (`date -u` 13:28:36Z)
+
+**The Captain:** *"give me an estimate how much cpu could we recover when we would accept the 256 limit and threshold 7 and try to 'lean' it afterwards?"* After my estimate: *"yes, have qa count which stage found the 43"*.
+
+**My estimate given to him (to be checked by this count):**
+- The extra 1.23 CPU-s per cycle spread over about 120 extra candidates is about 10 ms each.
+- Tier B's measured cost is about 8.5 ms per attempted candidate, so roughly 80 % of the extra CPU is tier B on extra candidates that fail.
+- If the 43 come mostly from tier A or its retries (START-CUT, OSD-RESCUE), skipping tier B on ranks 141–256 would leave about +7 to +8 %. If they come mostly from tier B, a score bar or pre-check would leave about +15 to +20 %.
+
+**Task for QA: desk only, on Stage 2's existing records (BOTH arm against base).** No new decode run, no build. If the records do not hold something below, say what is missing and stop.
+
+1. **For each of the 43 new matched rows and the 16 CALL-CHECK passes,** report the publishing tier: tier A plain, tier A by the START-CUT retry, tier B, CQ-AP, QSO-AP, OSD-RESCUE, or a residual round (with that round's tier).
+2. **For each of them, the source candidate's rank in BOTH's round-0 list:** ≤ 140 or 141–256. For ≤ 140, also say whether base had a candidate within ±2 Hz and ±0.16 s of it. That tells "a new candidate" apart from "the same spot, a shifted candidate".
+3. **CPU split (BOTH minus base), per cycle:** how much goes to tier A, tier B, CQ-AP/QSO-AP, OSD-RESCUE and the residual rounds. Give it from the records' timings if they hold them. If not, use attempt counts per tier × the measured per-attempt costs, and say which.
+4. **The two lean variants, computed from those records (estimates):**
+   - **L1:** tier B skipped on round-0 ranks 141–256. Rows kept of the 43 (and of the 16), and CPU-s per cycle against base.
+   - **L2:** tier B on ranks 141–256 only when the candidate's sync score is ≥ the lowest score among the tier-B finds in item 1. Rows kept, the attempts saved, and CPU.
+
+Aggregates only. Counts with no bar. The Captain decides.
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
