@@ -15,6 +15,8 @@ Aggregates only. One night, one band. Nothing built. No `src/` or `native/` chan
 
 ## 2. The finding that is worth more than the metrics: 109 decodable messages we do not publish
 
+> **Correction (2026-12-13 11:53Z, QA's Stage 1 report §1):** 109 was a floor. It counted only positions where the new block also succeeded. Over all P-W positions, today's tier B decodes **151** unpublished messages a night. "109" below is that floor; the MISS-109 split covered 108 of the 151.
+
 - At WSJT-X's own positions, **109** WSJT-X messages that we did not publish **are decoded by today's tier B** (V3, C1, J2, J3, N1). These are messages after the gate and the filter, out of 3,116 P-W rows, all from one night.
 - So for those messages the bit metrics are not the problem. **Our candidate search either does not put a candidate there, or puts it where tier B fails.** This is the §7 branch I wrote in advance ("P-W large but P-OWS small: our candidates are not where the signals are"), at a modest size: 109 is about 0.2 % of WSJT-X's decodes, or 3.5 % of the WSJT-X rows we miss.
 - **Cause not studied.** A cheap desk check would split the 109 by our nearest round-0 candidate:

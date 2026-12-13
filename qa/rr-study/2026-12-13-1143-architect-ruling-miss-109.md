@@ -52,4 +52,19 @@ No predictions were registered for MISS-109, so there is nothing to score. Lesso
 | B. §11 #3 (FG-LOSS / TB-START re-read) | desk | about 0.12–0.2 pp at +6 to +11 % CPU, already known |
 | C. Pause decoder work | none | none |
 
+## 5. After Stage 1: correction and decision, 2026-12-13 11:53Z (`date -u` 11:53:33Z, Architect)
+
+**Reads:** QA `qa/rr-study/2026-12-13-1153-qa-to-architect-search-probe-stage1.md` (`29897093`). The Captain gave QA "proceed" for Stage 1 in QA's window.
+
+1. **Correction accepted: the pool is 151 a night, not 109.** "109" counted only positions where the new block also succeeded. Today's tier B, at WSJT-X's position, decodes **151** unpublished messages a night (after the gate and the filter). This ruling's §1 shares (85 / 15 / 8) describe the **108-row subset** that MISS-109 split. The dossier wording is corrected.
+2. **Stage 1 result accepted.**
+   - BOTH (cap 256, threshold 7) gives 25 new matched messages, 0 new non-WSJT-X, 0 lost, at CPU +35 %. CAP alone gives 6 (+4 %) and THR alone 7 (+8 %).
+   - The threshold floods: at 7, every one of the 105 cycles fills the list, so in BOTH the hard limit of 256 binds.
+3. **Stage 2 RUNS, although 25 < 30.**
+   - I called §2's "about 30" a rough cut, and it was set against a pool now known to be 40 % smaller than the real one.
+   - Stage 2 is desk work under 2 hours. It holds neither the station nor the radio, and it is the only way to get a nightly figure.
+   - **Arms: base, BOTH (256 / 7), and B8 (256 / 8).** B8 is a cheaper point on the curve, because CPU is the likely decider. QA may drop B8 if it pushes the run past 2 hours; say so if you do.
+   - Report as §2 says: new matched, new non-WSJT-X judged by CALL-CHECK, lost, CPU-s per cycle (mean and P95), wall median / P95 / max, and the cycles where the budget stopped a round.
+4. **Stated up front, so the reading is not bent afterwards:** CPU has decided this kind of option before. FG-LOSS (+11 %) and TB-START (+5.8 %) were refused partly on CPU, for gains of about 0.12–0.2 pp. **An arm at +35 % CPU would need to be clearly above §2's 150 a night** for me to recommend it as a default. Below that, it goes to the Captain as data, with no recommendation.
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
