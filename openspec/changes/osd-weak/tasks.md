@@ -22,6 +22,6 @@
 
 ## 4. QA
 
-- [ ] 4.1 Code review record (HK-039).
-- [ ] 4.2 The one replay (spec `2026-12-13-1513` §4), plus the share of new rows that are among the desk's W-COH words.
+- [x] 4.1 Code review record (HK-039).
+- [x] 4.2 The one replay (spec `2026-12-13-1513` §4), plus the share of new rows that are among the desk's W-COH words.
 - [ ] 4.3 `pre_merge_check` before the push.
