@@ -101,6 +101,30 @@ QA confirmed the LLR hand-over: `llr_out` is copied before BP, V3 only, the same
 
 Tie with OSD-RESCUE: no special code. Round-0 dedup keeps the higher score, and every OSD-RESCUE candidate scores ≥ 14.
 
+## 8. Ruling on the replay (Architect, 2026-12-13 16:26Z, `date -u` 16:26:29Z)
+
+QA's `2026-12-13-1626-qa-to-architect-osd-weak-replay-result.md`: binary from reviewed commit `e365d70a`, review record APPROVED, night `20261212_2351`, OFF then ON. **Accepted as reported.**
+
+| | replay | desk (GATE-WIDE W-COH) |
+|---|---:|---:|
+| non-OSD rows identical / lost | **50,448 of 50,448 / 0** | |
+| new matched (in WSJT-X) | **151** | 120 |
+| new unlisted: pass / fail / NJ | 145 / **53** / 7 | 125 / 51 / 1 |
+| G / F / G : F | **295 / 53 / 5.6 : 1** | 244 / 51 / 4.8 : 1 |
+| G in pp | 0.584 | 0.483 |
+| unlisted pass rate | 73 % | 71 % |
+| decoder CPU median | **unchanged (3.562 s)** | +0.14 % |
+
+**Ruled:**
+1. **The build is faithful and harmless to everything else.** Every non-OSD row is identical, none is lost, there are 0 abandoned cycles, and 343 of the 356 new rows are the desk's own words.
+2. **The gain holds in the whole pipeline, and grows.** 151 new WSJT-X-confirmed decodes a night (desk 120), about 0.30 pp on matched alone, plus 145 unlisted rows that pass the gate-independent tests. The desk's 120 was a floor, as C-GATE (b) said.
+3. **The false side is as the desk said, not worse.** 53 a night fail T-PAIR / T-GRID. The unlisted pass rate is 73 %, against K-REAL's 95 %, so about a quarter of the unlisted new rows are probably false. That is the same caveat the Product Owner accepted when he ordered the build. They never give spots, UDP or auto-QSO.
+4. **CPU: nothing to pay.** The step's own time is 0.43 ms a cycle. The +1.7 % in mean total is inside the paired spread and not attributable (QA's machine-load sampler shows both arms alike).
+5. **Recommendation to the Product Owner: default ON**, as for OSD-RESCUE, with the first live night as the check. Matched alone gives 151 against 53 false (2.8 : 1, the T1-ROUND0 standard on its original accounting). Counting the passing unlisted rows, it is 5.6 : 1. The CPU is negligible. **He decides.**
+6. One cosmetic effect for the log reader: `osd_gated_out` rises from about 9,700 to about 33,500 a night (refused weak words). It is a count, not a problem.
+
+**Predictions (ledger "OSD-WEAK"):** OW1 HIT (identical); OW2 HIT (151 ≥ 100); OW3 HIT (73 % ≥ 71 %); OW4 HIT (median unchanged).
+
 ## 7. Output
 
 The Developer's branch, QA's review record, the replay report To: Architect, and the dossier §11 #9 row updated at the ruling. One sprint PR (QA), merged on the Captain's go.
