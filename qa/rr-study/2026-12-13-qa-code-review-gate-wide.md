@@ -1,6 +1,6 @@
 # QA code review: GATE-WIDE harness
 
-Reviewed-commit: 4f7debaaefa445be72afb1b8bbc61d15b78d474d
+Reviewed-commit: 8d5f7aa6898d5188f49a586dc964a25647da6ecd
 
 Verdict: APPROVED
 
@@ -21,3 +21,6 @@ Where the harness departs from, or completes, the spec:
 - **CPU** times the native call only; the amp-LLR build (a 58 × 8 table) is not included.
 
 **Second review, after the first 40-cycle smoke run (first reviewed at `53d8e3c6`).** C+ failed at 82 %: every miss was a word the harness produced but the reference library could not render (RTTY Roundup, DXpedition: types added after it was built, shim 20260089/91). Those two types now get their text from the shipped decoder itself (the payload synthesised as a clean signal and decoded; no build); 200 words of other types go the same way as a control. V-SIGN is now split into "no word" and "another word". No bar, position, arm or judge changed.
+
+
+**Third review, amendment 2 (`85a394ab`), after the Captain's second "go".** Added: the `flip` step (negated V3 LLRs at the same `walk_set` 0 positions, asserted equal in number); V-SIGN = same word ≥ 90 % and flipped same ≤ 1 %; C-GATE (a) stops, (b) does not. For (b), "replay-refused" is read literally (refused by plausibility or the seen test, and in that cycle's live `ALL.TXT`), with the part another tier published shown beside it; fixed before its value was computed. The arm code and the words on disk are unchanged.
