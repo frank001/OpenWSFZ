@@ -35,6 +35,11 @@ Every live night reports **OWS-only %** (our rows WSJT-X does not list): 7.2 % o
 
 **Estimate:** real share = (PASS(U) − K-FALSE) / (PASS(K-REAL) − K-FALSE), capped to [0, 1]. U-rows with no testable field are counted and left out of the rates.
 
+**Amendment 1 (2026-12-13, from QA's note on the build `ee57c581`): estimate per stratum.** A single K-REAL rate biases the share whenever U and K-REAL hold different mixes of one-call and two-call rows, because two-call rows must also pass T-PAIR. On 12-12 the strata did differ (U-REST: one-call 1.00, two-call 0.89; `2026-12-12-1628` §2). So:
+- compute the estimate separately for **one-call** and **two-call** rows, each against K-REAL's rate in the same stratum;
+- the headline share is the two estimates weighted by U's testable counts in each stratum;
+- the JSON carries both strata. The report line stays one figure.
+
 ## 3. Where it shows
 
 1. **Endurance:** one line under the OWS-only figure in the final report (`compose_final_report.py`), for example:
