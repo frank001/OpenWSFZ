@@ -1,6 +1,6 @@
 # QA code review: OSD-WEAK
 
-Reviewed-commit: e365d70aa10d45fcf09e64dfdc4957033e2a972d
+Reviewed-commit: 7512aeac885d2bbd26138833eeaf44a01c81f33e
 
 Verdict: APPROVED
 
@@ -19,3 +19,6 @@ Notes, none blocking:
 - The time to assemble the rows is charged to the rescue when both are on.
 - The `published` / `osd_gated_out` counts cover both steps.
 - Old binary against new with the key off: the Developer's 587 synthetic rows were identical; the replay's OFF arm is the check on real audio.
+
+
+**Second review: default ON (`7512aeac`, amendment 2, the Captain's "Default ON"; first reviewed at `e365d70a`).** `DecoderConfig.OsdWeak` defaults true in the constructor and the property; `Program.cs` passes the configured value as before; a bare `Ft8Decoder` still starts off. Tests cover: absent key true, missing `decoder` section true, explicit false kept through a save and through a configuration POST that does not mention the key. No native, shim or `VERSION` change. The replay is not repeated: its ON arm is this behaviour.
