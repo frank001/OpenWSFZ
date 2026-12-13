@@ -115,6 +115,17 @@ Read it like OSD-RESCUE's: `osd_act` and `osd_unconfirmed` against 408 / 429; sp
 - 12: an OSD CQ from P while idle does not start anything.
 - 13: engaged with P, an OSD row "OURCALL P" with a message the controller does not expect next is ignored by the controller as for any decode.
 
+## 8c. Amendment 3 (2026-12-13 17:03Z, `date -u` 17:03:02Z; QA's readings of amendment 2, all accepted)
+
+1. **§8b contradicted itself, and that is corrected.** A first reply to **our CQ** has no engaged partner yet. Taking it would be a **start**, so it stays closed: CQ replies never come from OSD. A first reply from P to **our call to P** (we engaged P, by double-click or the controller) **does** qualify. Strike "to our CQ or" from §8b.
+2. **Hound (DXpedition) mode gets no OSD row** in the QSO controller.
+3. **"Carries our call and P's call" means addressed to us from P:** first call field ours, second P. Not either order.
+4. **Design gap closed: the engagement test runs in the DECODER, not in `DecodePump`.** Non-actionable rows are dropped in `Ft8Decoder` before publication (default suppression), so the pump would never see a partner row that fails L-PAIR / L-GRID.
+   - The decoder already holds the engaged partner each cycle: the QSO services' AP constraints `_apConstraints`, with `MycallBits` / `HiscallBits` read once per cycle (`Ft8Decoder.cs:678-680`), which QSO-AP uses.
+   - The live-test step treats an OSD row as **actionable by engagement** when it is "OURCALL P …" with P the current `HiscallBits` partner, and marks it so (for example `OsdInQso`).
+   - `DecodePump` then delivers only rows so marked to the engaged QSO's channel.
+   - The Developer confirms that `_apConstraints` is set exactly while a QSO is engaged (not while merely calling CQ), and says so. If it is also set while calling CQ with no partner, the partner test must use the controller's engaged state instead.
+
 ## 9. Predictions
 
 None. The split is already measured; §7 checks it.
