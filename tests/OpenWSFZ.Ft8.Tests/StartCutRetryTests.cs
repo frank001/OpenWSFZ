@@ -40,7 +40,7 @@ public sealed class StartCutRetryTests : IDisposable
         return tones;
     }
 
-    private static float[] Cycle(bool cutStart, double snrDb, params double[] baseHz)
+    internal static float[] Cycle(bool cutStart, double snrDb, params double[] baseHz)
     {
         int[] symbols = Tones().Select(t => (int)t).ToArray();
         var pcm = new float[180_000];

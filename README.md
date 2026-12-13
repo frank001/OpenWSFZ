@@ -20,7 +20,7 @@ first, is in [`docs/multi-mode/PLAN.md`](docs/multi-mode/PLAN.md).
 ## Status
 
 > **Pre-release — source only.** No binaries are distributed yet.
-> The current release is **v1.21**. v1.0 marks the project's first milestone:
+> The current release is **v1.22**. v1.0 marks the project's first milestone:
 > the software completes confirmed two-way contacts end-to-end over RF
 > (RX + CAT rig control + TX on-air), and has done so routinely on the
 > author's station since mid-2026. v1.0 scope: FT8 receive and transmit,
@@ -212,6 +212,9 @@ the correction in issue [#215](https://github.com/frank001/OpenWSFZ/issues/215).
   within an hour, or the same grid from that station). The others are not shown; set
   `decoder.osdShowUnconfirmed` to `true` to see them, marked "unconf" and not clickable. Automatic QSOs take such
   a row only from the station they are already working.
+- **Decode path log (v1.22)** — with `ALL.TXT` logging on, `decode-paths.csv` beside it says which part of the
+  decoder delivered each row (and which weak-signal rows were held back), with no message text or callsigns.
+  On by default; set `decodeLog.pathLog` to `false` to turn it off.
 - **Signals at the edge of the slot (v1.8)** — a signal that starts before the 15 s window or ends after it is now
   subtracted too, so a weaker signal under it can be decoded, and the search starts about 2 s early instead of 1.6 s.
   In one replay of 400 busy cycles this gave 0.8 % more decodes. No setting.

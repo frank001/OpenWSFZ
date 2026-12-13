@@ -138,7 +138,7 @@ public sealed class LeanEngineXcStageTests
         }
     }
 
-    private sealed record Published(int Batch, string Message, int FreqHz, int Snr, double Dt, int Path);
+    private sealed record Published(int Batch, string Message, int FreqHz, int Snr, double Dt, int Path, OpenWSFZ.Abstractions.DecodePath DecodedBy = default, int? DecodeRound = null);
 
     private static Ft8Decoder Build(ScriptedLean io, bool xc, bool shadow = false, double threshold = TestThreshold, ILogger<Ft8Decoder>? log = null,
                                     TimeProvider? time = null, ICrossCyclePriorProbe? probe = null)
@@ -157,7 +157,7 @@ public sealed class LeanEngineXcStageTests
         var got = new List<Published>();
         await d.DecodeStagedAsync(audio, start, band, (n, b) =>
         {
-            got.AddRange(b.Select(r => new Published(n, r.Message, r.FreqHz, r.Snr, r.Dt, r.Path)));
+            got.AddRange(b.Select(r => new Published(n, r.Message, r.FreqHz, r.Snr, r.Dt, r.Path, r.DecodedBy, r.DecodeRound)));
             return Task.CompletedTask;
         });
         return got;
@@ -226,6 +226,8 @@ public sealed class LeanEngineXcStageTests
         stage.Should().ContainSingle();
         stage[0].Message.Should().Be(M);
         stage[0].Path.Should().Be(Ft8Decoder.PathTemplate).And.Be(3);
+        stage[0].DecodedBy.Should().Be(OpenWSFZ.Abstractions.DecodePath.Template);   // PATH-LOG (FR-183): TEMPLATE, with no lean round
+        stage[0].DecodeRound.Should().BeNull();
         stage[0].FreqHz.Should().Be(MFreq, "the argmax frequency, rounded to the published integer Hz");
         stage[0].Dt.Should().BeApproximately(MDt, 0.051, "the argmax dt, rounded to 0.1 s as every batch is");
         int expectedSnr = CrossCycleTemplateDetector.CoherentSnrDb(audio, MFreq, MDt - CrossCycleTemplateStage.PublishedMinusWsjtxDtS, Tones(M));

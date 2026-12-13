@@ -59,6 +59,12 @@ extern "C" {
 #define FTZ_RESIDUAL_RUN_MAX_HZ   1097   /* CohFallbackAudioSelector.ResidualRunMaxFreqHz                                         */
 #define FTZ_RESIDUAL_RESERVE_MS   1500   /* SubtractionPass.SubtractionResidualDecodeReserve: a round is not started with less left */
 
+/* What the tier does not say about a result (params.out_origin, PATH-LOG, shim 20260095). */
+#define FTZ_ORIGIN_NONE       0   /* the tier says it all                                                  */
+#define FTZ_ORIGIN_START_CUT  1   /* tier A, from the retry with the message start blanked (FR-167)         */
+#define FTZ_ORIGIN_OSD_RESCUE 2   /* tier OSD, the rescue of a strong candidate (FR-170)                    */
+#define FTZ_ORIGIN_OSD_WEAK   3   /* tier OSD, the one decode of a weak candidate (FR-176)                  */
+
 /* Which tier produced a result (the optional out_tiers array of ftz_decode_cycle). */
 #define FTZ_TIER_A   0
 #define FTZ_TIER_B   1
@@ -106,6 +112,9 @@ typedef struct
      * of MyCall and HisCall, read only with FTZ_FLAG_QSO_AP. 104 bytes in all. */
     uint8_t ap_mycall[4];
     uint8_t ap_hiscall[4];
+    /* PATH-LOG (params version 9, FR-183); a caller built against version 8 has struct_size 104 and reads NULL. NULL, or cap bytes that receive the FTZ_ORIGIN_* of each
+     * result, index-aligned with out_results (also in place when round0_cb is called, for the rows handed over). Written only; nothing reads it. 112 bytes in all. */
+    uint8_t* out_origin;
 } ftz_params_t;
 
 /* ── SUB-PROBE: a test-only diagnostic, numbers only (no message text, no payload; HK-037). Read-only on decoder state. ──────────────────────────────────────
