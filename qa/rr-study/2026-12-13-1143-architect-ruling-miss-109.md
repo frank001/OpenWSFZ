@@ -110,4 +110,27 @@ Either way, §11 #4 is then closed. What is left on the Tier 1 list is #3 (FG-LO
 
 Aggregates only. Counts with no bar. The Captain decides.
 
+## 8. LEAN-COUNT ruled, 2026-12-13 13:30Z (`date -u` 13:30:09Z, Architect)
+
+**Reads:** QA `qa/rr-study/2026-12-13-1330-qa-to-architect-lean-count.md` (`069dbaa4`). Records only; nothing was decoded.
+
+1. **Accepted.** Tier B found **30 of the 43** (and 13 of the 16 CALL-CHECK passes); tier A found 12 and CQ-AP 1. 16 matched and 9 passes are tier-B finds on candidates ranked 141–256.
+2. **My CPU estimate holds, and if anything was low.** QA's model puts tier B on the extra candidates (+149.7 a cycle × 8.54 ms = 1.28 s) at about all of the measured extra 1.22 s. It is a model, not a per-stage measurement.
+3. **L1 (no tier B beyond rank 140): about +7 % CPU, keeping 27 of 43 and 7 of 16** (estimate). **L2 was not computable** (no sync scores in the records), and would need a 1.5 h rerun.
+4. **Leaning cannot make this option worth more than one already turned down.** In WSJT-X's 50,524 decodes a night:
+   - BOTH is about 0.08 pp for +36 % CPU, and L1 about 0.05 pp for +7 %.
+   - Even L2's best possible case, all 43 kept at L1's +7 %, is about 0.085 pp.
+   - TB-START's second phase was priced at +0.197 pp for +5.8 % CPU (`docs/decoder-rebuild/plan.md:80`) and **not built**. Every variant here gives less than half that gain for as much CPU or more.
+5. **My recommendation, now that the lean question is answered:**
+   - **Leave the defaults** (cap 140, threshold 10) and **close §11 #4**.
+   - **Do not rerun for L2:** its ceiling is already below a lever that was not built.
+   - The Captain decides.
+
+| option | gain a night | CPU | cost to get there |
+|---|---|---|---|
+| **Leave the defaults** (recommended) | — | — | none |
+| BOTH as the default (256/7) | about +42 net (+16 passes) | +36 % | two settings, unit tests |
+| L1 (256/7, no tier B beyond rank 140) | about +27 (+7 passes) | about +7 % | native change (a rank limit for tier B), unit tests, one replay |
+| L2 (score-barred tier B) | ≤ 43 | between +7 and +36 % | a 1.5 h rerun first, then as L1 |
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
