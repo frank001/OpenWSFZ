@@ -123,6 +123,12 @@ QA's `2026-12-13-1626-qa-to-architect-osd-weak-replay-result.md`: binary from re
 5. **Recommendation to the Product Owner: default ON**, as for OSD-RESCUE, with the first live night as the check. Matched alone gives 151 against 53 false (2.8 : 1, the T1-ROUND0 standard on its original accounting). Counting the passing unlisted rows, it is 5.6 : 1. The CPU is negligible. **He decides.**
 6. One cosmetic effect for the log reader: `osd_gated_out` rises from about 9,700 to about 33,500 a night (refused weak words). It is a count, not a problem.
 
+**The Product Owner's decision (2026-12-13, after this ruling): "Default ON".** Amendment 2, replacing amendment 1 point 4's "absent reads false":
+- `decoder.osdWeak` defaults to **true**, and an absent key reads true, as for `osdRescue` (`DecoderConfig.cs:240`); an explicit false turns it off.
+- The other rules of point 4 stand: independent of `osdRescue`; never on the partial pass or the cross-cycle call; inert under effort `fast`.
+- The unit tests that assume default OFF are updated to match. No new replay: the default changes nothing the replay did not run.
+- The first live night with it ON is read like OSD-RESCUE's: `osdw` counters, new OSD rows, and no restarts or abandoned cycles.
+
 **Predictions (ledger "OSD-WEAK"):** OW1 HIT (identical); OW2 HIT (151 ≥ 100); OW3 HIT (73 % ≥ 71 %); OW4 HIT (median unchanged).
 
 ## 7. Output
