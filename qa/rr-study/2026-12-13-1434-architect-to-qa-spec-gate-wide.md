@@ -129,6 +129,30 @@ QA's stop report (`qa/tb-recheck` `4a8949d9`, `results/2026-12-13-gate-wide/gate
 
 **QA's side finding, recorded:** the reference library (`0ef023d5…`) cannot render RTTY Roundup or DXpedition words (types added at shims 20260089 / 20260091), so any study that unpacked with it dropped such words. QA's fix (render through the shipped decoder, control 200 / 200) is accepted. TB-RECHECK had 0 unpack refusals, so its ruling stands. Earlier studies that unpacked with REF (BIT-METRICS and its follow-ups) may have under-counted such words by a few at most on an ordinary 40 m night. That is noted, not re-run.
 
+## 11. Ruling (Architect, 2026-12-13 15:10Z, `date -u` 15:10:16Z)
+
+QA's `2026-12-13-1509-qa-to-architect-gate-wide-result.md` (harness `8d5f7aa6`, review record `2ace1371`; run on the Captain's "go", and "go" again after the §3 stop). **Accepted as reported.**
+
+**Checks:** C+ 10,452 / 10,452; V-SIGN 94.3 % with the flipped control at 0 / 2,703 (amendment 2); C-GATE (a) 2.7 %. **C-GATE (b) fails (85 against 47), so by amendment 2 G is a lower bound.** As QA says, it does not bound G : F, because a looser gate would let in false words too.
+
+| arm (P-WEAK, after the gate) | G | of which WSJT-X-confirmed | F | G : F | G in pp | CPU | §8 line |
+|---|---:|---:|---:|---:|---:|---:|:---:|
+| W-AMP (OSD-RESCUE's path, floor lowered) | 74 | 49 | 13 | 5.7 : 1 | 0.147 | +2.0 % | not met (size) |
+| **W-COH (OSD on tier B's V3 LLRs)** | **244** | **120** | **51** | **4.8 : 1** | **0.483** | **+0.14 %** | **met** |
+
+**Ruled:**
+1. **W-COH meets the pre-registered line on both conditions; W-AMP does not (size).** By §8, W-COH goes to the Captain with G, F, NJ (1) and CPU, and he decides whether a build spec follows.
+2. **The idea works where predicted.** The gate turns an OSD that is unusable ungated (W-COH ungated: 322 real against 10,746 false) into a usable one: it removes more than 99 % of the false and keeps about three quarters of the gain. The cost is almost nothing, because tier B has already built the LLRs. That is the first decode option today with a CPU price near the shipped precedents (+1.3 %).
+3. **Three things the Captain must weigh, stated plainly:**
+   - **Half the gain rests on CALL-CHECK.** The WSJT-X-confirmed part alone is 120 (0.238 pp) against F 51: under the size line, and 2.4 : 1, under the ratio.
+   - **Its unlisted rows are less clean than the precedents.** 125 of W-COH's 177 rows that WSJT-X does not list pass the gated judge (71 %). The comparable figures: START-CUT's 94.8 % (1628), OSD-RESCUE's replay 86.8 %, and K-REAL's T-PAIR rate 94.8 %. So about a quarter of them are probably false. The 2.8 : 1 was born on T1-ROUND0 as "matched gain against **all** no-trace rows" (423 : 153). By that original accounting W-COH is 120 : 177, below 1. It passes only because, since 2026-12-12, no-trace rows are judged by CALL-CHECK, as START-CUT's were (1535 §2a).
+   - **F = 51 a night is a real addition.** It is about the size of the false rows OSD-RESCUE itself adds (about 37 a night by its replay's 86.8 %). OSD rows give no spots, UDP or auto-QSO (spec `2026-12-12-2005` §2.2), and a build would inherit that rule, so they cannot cause a transmission.
+4. **What the gate costs:** at P-STRONG it refused 5,700 words, of which only 64 (1.1 %) were real WSJT-X messages and 42 were stations heard later (first appearances). The blind spot is small. GW5 MISS.
+5. **My recommendation to the Captain:** a **build spec for W-COH** as an extension of OSD-RESCUE. Same tier (OSD), same gate, the same exclusions (no seen store, no prior, no auto-QSO), and its own config key, **default OFF**. Unit tests, then **one replay** of this night ON against OFF. The replay reports matched rows, the unlisted rows with the CALL-COLUMN line, and CPU, and he decides the default. That needs a Developer session (`native/` + `src/`, HK-011). The replay is the right judge of the 71 %, because it measures the whole pipeline: the cross-cycle stage, later rounds and the live gate, which C-GATE (b) showed is looser than the stand-in.
+6. **W-AMP closes.** OSD on weak candidates through the amplitude front end gives too little.
+
+**Predictions (ledger "GATE-WIDE"):** GW1 MISS (V-SIGN failed as first written); GW2 MISS (W-AMP under size; I gave 0.25 to "meets", so the 0.75 side came true); GW3 HIT (W-COH meets; p 0.25); GW4 HIT (ungated F ≫ 10 × gated in both arms); GW5 MISS (1.1 % against ≥ 10 %).
+
 ## 10. Output
 
 One report To: Architect in `qa/rr-study/`, aggregates under `qa/rr-study/results/2026-12-13-gate-wide/`, harness beside `tb_recheck.py`. It rides the next sprint PR. The dossier §11 gets a row with the ruling (written by whoever writes the ruling).
