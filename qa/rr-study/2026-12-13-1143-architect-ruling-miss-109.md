@@ -133,4 +133,12 @@ Aggregates only. Counts with no bar. The Captain decides.
 | L1 (256/7, no tier B beyond rank 140) | about +27 (+7 passes) | about +7 % | native change (a rank limit for tier B), unit tests, one replay |
 | L2 (score-barred tier B) | ≤ 43 | between +7 and +36 % | a 1.5 h rerun first, then as L1 |
 
+## 9. Decided, 2026-12-13 13:32Z (`date -u` 13:32:45Z)
+
+**The Captain: "I agree"** (to: leave the candidate limit at 140 and the threshold at 10, and close §11 #4).
+- Defaults unchanged.
+- **§11 #4 CLOSED.**
+- No L2 rerun.
+- Nothing to build.
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
