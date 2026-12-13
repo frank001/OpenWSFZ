@@ -21,7 +21,7 @@ A tier-OSD row that passed the gate SHALL be actionable only if at least one of 
 
 ### Requirement: FR-180 What each kind of ordered-statistics row does
 
-An actionable row SHALL be shown unmarked and logged, and SHALL be given to PSK Reporter and external reporting. A row that is not actionable SHALL by default not be published at all, only counted. No ordered-statistics row, actionable or not, SHALL be given to the answerer, caller or hound services, nor a batch of only such rows.
+An actionable row SHALL be shown unmarked and logged, and SHALL be given to PSK Reporter and external reporting. A row that is not actionable SHALL by default not be published at all, only counted. No ordered-statistics row, actionable or not, SHALL be given to the answerer, caller or hound services, nor a batch of only such rows, except as FR-182 allows.
 
 #### Scenario: Actionable
 
@@ -46,3 +46,22 @@ An actionable row SHALL be shown unmarked and logged, and SHALL be given to PSK 
 
 - **WHEN** the setting is on and a row fails the test
 - **THEN** the panel shows it with the mark and a double-click does nothing
+
+### Requirement: FR-182 A row from the engaged partner reaches the running QSO
+
+While a QSO is in progress with a station, an ordered-statistics row addressed to our call from that station SHALL be published unmarked and given to the service running the QSO, which SHALL accept it only as it accepts any decode. No ordered-statistics row SHALL start a QSO, and Hound mode SHALL receive none.
+
+#### Scenario: The expected message
+
+- **WHEN** we are engaged with a station and its expected report arrives only as an ordered-statistics row
+- **THEN** the QSO advances
+
+#### Scenario: Never a start
+
+- **WHEN** no QSO is in progress, or the row is not from the partner or not addressed to us
+- **THEN** no automatic service receives it
+
+#### Scenario: Not the expected message
+
+- **WHEN** the partner's row is not what the controller expects next
+- **THEN** it is ignored as any such decode is

@@ -23,8 +23,15 @@ The build must classify rows exactly as the desk count did (`qa/rr-study/bit-met
 
 **D8. Setting.** `decoder.osdShowUnconfirmed`, bool, default false (absent reads false), config file and API only, POST an overlay, read once per cycle.
 
+**D9. The engaged partner (spec amendment 2; this is the one exception to D6).** While a QSO is in progress with station P, an OSD row addressed to us from P (first call field ours, second P's, matched as the controller already matches them) is actionable whatever D1 says, is published unmarked, and is given to the channel of the controller running that QSO, on the existing late-batch path. The controller accepts it only as it accepts any decode. Nothing else changes in D6.
+- **Only an existing partner.** With no partner (idle, or calling CQ before a station is selected) no OSD row is delivered: no OSD row can start a QSO. So a first reply to our CQ never comes from OSD; a first reply to **our call to P** can.
+- **Not the hound channel:** Hound mode gets no OSD row.
+- **The decoder must know too:** suppression happens in the decoder (D4), so a failing row from P must be recognised there, not only in `DecodePump`. State where the partner comes from (the `IApConstraintSink` constraints are one candidate; say whether they are set in every engaged state).
+- Counter `osd_qso=` in the log.
+
 ## Risks
 
 - A right pair with a wrong report passes the test and can now be spotted. Stated to the Captain; not solvable here.
 - A UDP Reply on an actionable row is ignored (the answerer only accepts a CQ from its own batch). Intended.
 - With both OSD keys off nothing may change.
+- A corrupted OSD copy of the partner's own message can now advance a QSO and key the transmitter. Only the controller's expected-next rule limits it; unmeasured (the recorded nights were receive-only). The Captain accepted it (spec §8b).

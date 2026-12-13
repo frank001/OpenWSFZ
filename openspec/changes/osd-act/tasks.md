@@ -21,6 +21,14 @@
 - [ ] 3.7 Setting on: marked in the panel, in ALL.TXT, in no channel, double-click, responder click and sheet do nothing (web test).
 - [ ] 3.8 Both OSD keys off: byte-identical published output on the OSD-RESCUE fixtures.
 
+## 3a. The engaged partner (amendment 2)
+
+- [ ] 3a.1 D9 in the decoder and `DecodePump`; `osd_qso=`; FR-182 in `REQUIREMENTS.md`.
+- [ ] 3a.2 Engaged with P, "ours P R-12" as an OSD row advances the QSO.
+- [ ] 3a.3 The same row while not engaged does not reach a service; nor does one with P's call but not ours.
+- [ ] 3a.4 An OSD CQ from P while idle starts nothing; a CQ reply while calling CQ with no partner reaches nothing.
+- [ ] 3a.5 A partner row the controller does not expect next changes nothing.
+
 ## 4. QA
 
 - [ ] 4.1 Code review record (HK-039).
