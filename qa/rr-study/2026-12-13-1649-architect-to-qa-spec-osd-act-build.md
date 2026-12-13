@@ -1,7 +1,7 @@
 # Architect to QA: OSD-ACT build. OSD rows that pass a live pair / grid test become actionable; the rest are hidden by default (or shown, clearly marked, by a setting)
 
 **Stamped:** 2026-12-13 16:49Z (`date -u` 16:49:01Z, when drafting began). **To: QA**, who writes the Developer task (HK-015).
-- 🔴 **`src/` change (managed only; no `native/`): a separate Developer session (HK-011).** `pre_merge_check` before any push (HK-006).
+- 🔴 **`src/` change, including the web UI (amendment 1; no `native/`): a separate Developer session (HK-011).** `pre_merge_check` before any push (HK-006).
 - Branch `arch/362-call-check` (docs only).
 
 **The Product Owner, 2026-12-13**, on OSD-ACT's counts (QA `2026-12-13-1644-qa-to-architect-osd-act-result.md`):
@@ -33,6 +33,7 @@ Applied to **tier-OSD rows only**, after the existing OSD-SEEN gate and `IsPlaus
 
 | | panel / `ALL.TXT` | PSK Reporter spot | external UDP | double-click (manual QSO) | automatic answering / auto-QSO |
 |---|---|---|---|---|---|
+| *(today, v1.19: every OSD row)* | *shown, unmarked* | *no* | *no* | ***yes** (amendment 1)* | *no* |
 | ordinary row | as today | yes | yes | yes | yes |
 | **OSD, actionable** | shown, **unmarked** | **yes** | **yes** | **yes** | **no** (unchanged) |
 | **OSD, not actionable, default** | **not published** (counted only) | no | no | no | no |
@@ -71,6 +72,20 @@ Run the build's classifier (the managed method, through a test hook) over the OS
 ## 8. The first live night
 
 Read it like OSD-RESCUE's: `osd_act` and `osd_unconfirmed` against 408 / 429; spots from OSD rows on PSK Reporter; no restarts or abandoned cycles.
+
+## 8a. Amendment 1 (2026-12-13, QA's (k) review; a wrong premise corrected)
+
+🔴 **My premise "no OSD row can be acted on" was WRONG**, and I repeated it to the Captain.
+- **Today (v1.19, live since 2026-12-12) every OSD row can be double-clicked in the panel and will transmit.** `DecodeResult.OsdRescued` is `[JsonIgnore]` (`DecodeResult.cs:76-77`), nothing in the web UI knows it, and the manual `engage-decode` call never looks at OSD.
+- Only the automatic services, PSK Reporter and UDP are filtered (`DecodePump.WithoutOsd`, `DecodePump.cs:340`). The operator is in the loop for every such transmission, but a probably-false row can start one.
+- QA verified this; I confirmed the `JsonIgnore`.
+
+**Changes to this spec:**
+1. **Scope:** `src/` **including the web UI.** Marking and blocking unconfirmed rows needs the OSD flags **serialised** into the panel feed, plus a web change. The double-click block is **UI-only**: the `engage-decode` API accepts any call, as it does today for every decode. Stated, not changed.
+2. **Double-click for actionable OSD rows needs no work** (it already works). What is new is blocking it for unconfirmed rows shown under `decoder.osdShowUnconfirmed`. **With the default (suppressed), unconfirmed rows are never in the panel, so there is nothing to double-click.** That is what closes today's gap.
+3. **FR-173 and FR-175 are amended:** PSK Reporter and external UDP now receive actionable OSD rows (and a batch of them). The answerer and caller channels still receive **no** OSD row, and no OSD-only batch, not even an empty one.
+4. **A UDP Reply (for example a GridTracker click) on an actionable OSD row is ignored.** `TryEngageExternal` only accepts a CQ in the answerer's own batch, which excludes OSD rows. That is the safe side; it is stated, not changed.
+5. **L-GRID is `call_check_grid.sender_grid` ported exactly** (QA's harness rule), so that §7 matches row for row.
 
 ## 9. Predictions
 
