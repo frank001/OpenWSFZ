@@ -21,7 +21,7 @@ public sealed class OsdWeakApiTests : IClassFixture<WebTestFactory>
     public async Task PostConfig_Overlay()
     {
         var store = _factory.Services.GetRequiredService<IConfigStore>();
-        await store.SaveAsync(new AppConfig() with { Decoder = new DecoderConfig { KMinScorePass2 = 11, OsdRescue = false } });
+        await store.SaveAsync(new AppConfig() with { Decoder = new DecoderConfig { KMinScorePass2 = 11, OsdRescue = false, OsdWeak = false } });
         var client = _factory.CreateClient();
 
         var r1 = await client.PostAsync("/api/v1/config", Json("""{"decoder":{"osdWeak":true}}"""));
@@ -33,5 +33,12 @@ public sealed class OsdWeakApiTests : IClassFixture<WebTestFactory>
         var r2 = await client.PostAsync("/api/v1/config", Json("""{"decoder":{"kMinScorePass2":12}}"""));
         r2.StatusCode.Should().Be(HttpStatusCode.OK);
         store.Current.Decoder!.OsdWeak.Should().BeTrue("an overlay without the key keeps it");
+
+        // default ON: an overlay that does not mention the key must keep an explicit false, not reset it to the default.
+        var r3 = await client.PostAsync("/api/v1/config", Json("""{"decoder":{"osdWeak":false}}"""));
+        r3.StatusCode.Should().Be(HttpStatusCode.OK);
+        var r4 = await client.PostAsync("/api/v1/config", Json("""{"decoder":{"kMinScorePass2":13}}"""));
+        r4.StatusCode.Should().Be(HttpStatusCode.OK);
+        store.Current.Decoder!.OsdWeak.Should().BeFalse("an explicit false stays off");
     }
 }

@@ -21,7 +21,7 @@ namespace OpenWSFZ.Ft8.Interop;
 /// T1-ROUND0 (FR-151): <paramref name="PrimaryUngated"/> carries <c>decoder.coherentFallbackPrimaryUngated</c>: round 0 also publishes a tier-B row whose F1b is above T1 (off by default; independent of the fallback audio mode).
 /// START-CUT (FR-167): <paramref name="StartRetry"/> carries <c>decoder.startCutRetry</c>: round 0 retries a strong candidate that failed tier A with the start of its message blanked (off by default).
 /// OSD-RESCUE (FR-170): <paramref name="OsdRescue"/> carries <c>decoder.osdRescue</c>: last in round 0, strong candidates nothing decoded get the ordered-statistics rescue; its rows are tier <see cref="LeanTier.Osd"/> (off by default).
-/// OSD-WEAK (FR-176): <paramref name="OsdWeak"/> carries <c>decoder.osdWeak</c>: after the rescue, weak candidates nothing decoded get one ordered-statistics decode of tier B's likelihoods; same tier <see cref="LeanTier.Osd"/> (off by default).
+/// OSD-WEAK (FR-176): <paramref name="OsdWeak"/> carries <c>decoder.osdWeak</c>: after the rescue, weak candidates nothing decoded get one ordered-statistics decode of tier B's likelihoods; same tier <see cref="LeanTier.Osd"/> (off unless asked here; the setting itself defaults to on).
 /// QSO-AP: <paramref name="QsoApMycall"/> and <paramref name="QsoApHiscall"/> are Pack28's four bytes of MyCall and HisCall (both set, or the QSO a-priori attempt is off); the daemon fills them from the QSO services' AP constraints, once per cycle.
 /// </summary>
 internal readonly record struct LeanCycleParams(

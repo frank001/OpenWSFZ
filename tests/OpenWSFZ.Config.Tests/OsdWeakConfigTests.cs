@@ -7,17 +7,19 @@ using Xunit;
 namespace OpenWSFZ.Config.Tests;
 
 /// <summary>
-/// OSD-WEAK (FR-177): <c>decoder.osdWeak</c> defaults to <c>false</c> (an absent key and a missing decoder section read false) and is independent of <c>decoder.osdRescue</c>.
+/// OSD-WEAK (FR-177): <c>decoder.osdWeak</c> defaults to <c>true</c> (an absent key and a missing decoder section read true; ON since the Captain's decision of 2026-12-13) and is independent of <c>decoder.osdRescue</c>.
 /// HK-035: what an ABSENT key deserialises to is checked through the real source-generated deserialisation and the real store.
 /// </summary>
 public sealed class OsdWeakConfigTests
 {
-    [Fact(DisplayName = "FR-177: the default is false, an absent key reads false whatever osdRescue says, explicit values are read, the wire name is camelCase")]
-    public void Default_IsFalse()
+    [Fact(DisplayName = "FR-177: the default is true, an absent key reads true whatever osdRescue says, explicit values are read, the wire name is camelCase")]
+    public void Default_IsTrue()
     {
-        new DecoderConfig().OsdWeak.Should().BeFalse();
-        JsonSerializer.Deserialize("""{"decoder":{}}""", ConfigJsonContext.Default.AppConfig)!.Decoder!.OsdWeak.Should().BeFalse();
-        JsonSerializer.Deserialize("""{"decoder":{"osdRescue":true}}""", ConfigJsonContext.Default.AppConfig)!.Decoder!.OsdWeak.Should().BeFalse();
+        new DecoderConfig().OsdWeak.Should().BeTrue();
+        JsonSerializer.Deserialize("""{"decoder":{}}""", ConfigJsonContext.Default.AppConfig)!.Decoder!.OsdWeak.Should().BeTrue();
+        JsonSerializer.Deserialize("""{"decoder":{"osdRescue":false}}""", ConfigJsonContext.Default.AppConfig)!.Decoder!.OsdWeak.Should().BeTrue();
+        JsonSerializer.Deserialize("""{}""", ConfigJsonContext.Default.AppConfig)!.Decoder.Should().BeNull("no decoder section: the daemon falls back to a new DecoderConfig, which is true");
+        JsonSerializer.Deserialize("""{"decoder":{"osdWeak":false}}""", ConfigJsonContext.Default.AppConfig)!.Decoder!.OsdWeak.Should().BeFalse();
         var on = JsonSerializer.Deserialize("""{"decoder":{"osdRescue":false,"osdWeak":true}}""", ConfigJsonContext.Default.AppConfig)!.Decoder!;
         on.OsdWeak.Should().BeTrue();
         on.OsdRescue.Should().BeFalse();
@@ -26,8 +28,8 @@ public sealed class OsdWeakConfigTests
         doc.RootElement.GetProperty("osdWeak").GetBoolean().Should().BeTrue();
     }
 
-    [Theory(DisplayName = "FR-177: a stored file without the key loads false; an explicit value survives an unrelated save and a reload")]
-    [InlineData("", false)]
+    [Theory(DisplayName = "FR-177: a stored file without the key loads true (ON on upgrade); an explicit value survives an unrelated save and a reload")]
+    [InlineData("", true)]
     [InlineData("\"osdWeak\":true,", true)]
     [InlineData("\"osdWeak\":false,", false)]
     public async Task Stored_Value_Survives(string key, bool expected)
@@ -43,6 +45,9 @@ public sealed class OsdWeakConfigTests
 
             await store.SaveAsync(store.Current with { ShowCycleCountdown = !store.Current.ShowCycleCountdown });
             new JsonConfigStore(path).Current.Decoder!.OsdWeak.Should().Be(expected);
+
+            File.WriteAllText(path, "{\"showCycleCountdown\":true}");
+            (new JsonConfigStore(path).Current.Decoder ?? new DecoderConfig()).OsdWeak.Should().BeTrue("no decoder section");
         }
         finally
         {

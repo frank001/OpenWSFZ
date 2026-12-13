@@ -190,7 +190,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <summary>OSD-RESCUE (FR-174): whether the rescue is requested now (the read-back of <see cref="SetOsdRescue"/>).</summary>
     public bool OsdRescue => _osdRescue;
 
-    private volatile bool _osdWeak;
+    private volatile bool _osdWeak;   // false until the daemon sets the configured value (default true) before the first cycle
 
     /// <summary>
     /// OSD-WEAK (FR-177): sets <c>decoder.osdWeak</c>. <c>true</c>: round 0 of the full-window lean cycle also tries one ordered-statistics decode at weak candidates

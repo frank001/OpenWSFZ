@@ -28,5 +28,5 @@
 
 ## 5. Default ON (the Captain, 2026-12-13)
 
-- [ ] 5.1 `decoder.osdWeak` defaults true; absent key and missing section read true; explicit false stays off.
-- [ ] 5.2 Tests, doc comments, FR-177 and the change's own texts updated.
+- [x] 5.1 `decoder.osdWeak` defaults true; absent key and missing section read true; explicit false stays off.
+- [x] 5.2 Tests, doc comments, FR-177 and the change's own texts updated.

@@ -16,7 +16,7 @@ The lean decoder SHALL accept a parameter flag `FTZ_FLAG_OSD_WEAK` (4096). With 
 
 ### Requirement: FR-177 The rows obey every ordered-statistics rule, under their own setting
 
-`decoder.osdWeak` (bool, default false; an absent key reads false) SHALL set the flag, independently of `decoder.osdRescue`. Its rows SHALL be subject to FR-171, FR-172, FR-173 and FR-175 exactly as the rescue's rows are. The cycle's log line SHALL carry the step's attempts, CRC-valid words and CPU time when the setting is on.
+`decoder.osdWeak` (bool, default true, the Captain's decision of 2026-12-13; an absent key reads true, an explicit false stays off) SHALL set the flag, independently of `decoder.osdRescue`. Its rows SHALL be subject to FR-171, FR-172, FR-173 and FR-175 exactly as the rescue's rows are. The cycle's log line SHALL carry the step's attempts, CRC-valid words and CPU time when the setting is on.
 
 #### Scenario: The gate applies
 
