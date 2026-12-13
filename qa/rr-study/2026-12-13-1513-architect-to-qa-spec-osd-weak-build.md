@@ -90,6 +90,17 @@ The replay's table, with no line: he set the default OFF and decides any change.
 
 Reasoning for OW2: the desk's 120 is a lower bound (C-GATE (b): the probe gate was stricter than live). Later rounds and the cross-cycle stage will take some of these first, though, so I expect about the same, not more.
 
+## 6a. Amendment 1 (2026-12-13, QA's (k) review of `19d1a9ce`; accepted in full, carried into the Developer task by QA)
+
+QA confirmed the LLR hand-over: `llr_out` is copied before BP, V3 only, the same raw floats the desk used.
+1. **A positive test (7th):** a recorded or synthetic cycle where the key ON publishes a row that OFF does not. Without it, tests 2–6 pass with the feature dead.
+2. **Position:** OSD-WEAK rows carry tier B's refined `b_freq` / `b_dt` (as tier B and the desk did), not the candidate's `pos_f` / `pos_t`.
+3. **Counters:** a new 32-byte stats block. `reserved_osd` is a 4-byte spare.
+4. **Keys:** `decoder.osdWeak` is independent of `decoder.osdRescue` (it works with that key off). It is never set on the partial pass or the cross-cycle call, and it does nothing under effort `fast` (no tier B). **An ABSENT key reads false**, unlike `osdRescue`.
+5. **Replay faithfulness figure:** the share of ON's new rows that are among the desk's W-COH words (on disk). No bar.
+
+Tie with OSD-RESCUE: no special code. Round-0 dedup keeps the higher score, and every OSD-RESCUE candidate scores ≥ 14.
+
 ## 7. Output
 
 The Developer's branch, QA's review record, the replay report To: Architect, and the dossier §11 #9 row updated at the ruling. One sprint PR (QA), merged on the Captain's go.
