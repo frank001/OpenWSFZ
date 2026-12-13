@@ -10,6 +10,7 @@
  * (round 0, steps 2a and 2b); then, with FTZ_FLAG_ROUNDS, up to three subtract-and-retry rounds (step 2c, shim 20260075): subtract what
  * was found, re-compute the residual's spectrogram, search only where the subtraction happened, decode those candidates the same way.
  * With FTZ_FLAG_OSD_RESCUE (off by default), last in round 0: an ordered-statistics rescue of strong candidates nothing decoded (ftz_osd.c).
+ * With FTZ_FLAG_OSD_WEAK (off by default), after it: one ordered-statistics decode of tier B's likelihoods at weak candidates nothing decoded.
  */
 #ifndef FTZ_DECODER_H
 #define FTZ_DECODER_H
@@ -48,6 +49,7 @@ extern "C" {
 #define FTZ_FLAG_START_RETRY      1024 /* START-CUT (FR-167, #347): round 0 only, a candidate with sync score at or above FTZ_START_RETRY_MIN_SCORE on which tier A failed is retried with its first 4 to 20 data symbols' LLRs zeroed (decoder.startCutRetry) */
 #define FTZ_START_RETRY_MIN_SCORE 14   /* about the 10th percentile of the sync score of the isolated strong misses the retry is meant for (night 20261205_2153) */
 #define FTZ_FLAG_OSD_RESCUE       2048 /* OSD-RESCUE (FR-170, #347): last in round 0, a candidate with sync score at or above FTZ_START_RETRY_MIN_SCORE that no tier decoded is retried with amplitude likelihoods, belief propagation and an order-2 OSD. The result is RETURNED ONLY: native does nothing else with it (decoder.osdRescue) */
+#define FTZ_FLAG_OSD_WEAK         4096 /* OSD-WEAK (FR-176): last in round 0, after the OSD rescue, a candidate with sync score BELOW FTZ_START_RETRY_MIN_SCORE that no tier decoded and on which tier B ran V3's belief propagation without a CRC-valid word gets ONE order-2 OSD of those V3 likelihoods. Same return-only rows and tier (FTZ_TIER_OSD) as the rescue, at tier B's refined frequency and time; independent of FTZ_FLAG_OSD_RESCUE (decoder.osdWeak) */
 #define FTZ_FLAG_QSO_AP           256  /* QSO-AP (params version 8): one extra BP-only attempt per eligible candidate with MyCall (payload bits 0-27) and HisCall (29-56) forced, before CQ-AP; params.ap_mycall / ap_hiscall */
 #define FTZ_FLAG_PROBE            128  /* SUB-PROBE (params version 6): test-only diagnostic; fill the caller's ftz_probe_t. OFF: nothing is allocated or computed. ON: the published decodes are byte-identical */
 
@@ -205,7 +207,7 @@ typedef struct
 /* Output statistics (aggregates only, never message text). Times are microseconds: wall per stage, and CPU summed over the
  * threads that worked on the stage. The counts and stage times of the first part are CUMULATIVE over all rounds (with the loop
  * off they are round 0's, as in step 2b). Twenty 32-bit fields and fourteen 64-bit times (80 + 112 = 192 bytes), then four
- * ftz_round_stats_t (448 bytes): 640 bytes, then the QSO-AP block (32 bytes, shim 20260084): 672 bytes, then the OSD-RESCUE block (32 bytes, shim 20260093): 704 bytes. */
+ * ftz_round_stats_t (448 bytes): 640 bytes, then the QSO-AP block (32 bytes, shim 20260084): 672 bytes, then the OSD-RESCUE block (32 bytes, shim 20260093): 704 bytes, then the OSD-WEAK block (32 bytes, shim 20260094): 736 bytes. */
 typedef struct
 {
     int32_t struct_size;
@@ -249,6 +251,12 @@ typedef struct
     int32_t n_osd_rows;
     int32_t reserved_osd;
     int64_t osd_wall_us, osd_cpu_us;
+    /* OSD-WEAK (FR-177, shim 20260094), counts and times only: candidates tried, candidates that gave a CRC-valid non-zero word, two spares. total_cpu_us includes
+     * osdw_cpu_us. n_osd_rows counts the rows of both OSD steps. 32 bytes. */
+    int32_t n_osdw_attempts;
+    int32_t n_osdw_crc;
+    int32_t reserved_osdw[2];
+    int64_t osdw_wall_us, osdw_cpu_us;
 } ftz_stats_t;
 
 #define FTZ_MAX_CANDIDATES 256
@@ -333,6 +341,17 @@ int ftz_test_start_retry(const float* llr174, int max_iterations, uint8_t* paylo
  * start by the variant that succeeded (0, 4, 8, 12, 16, 20) and writes payload10, or -1. */
 int ftz_test_osd(const float* llr174, uint8_t* plain174);
 int ftz_test_osd_rescue(const float* llr174, int max_iterations, uint8_t* payload10);
+
+/* OSD-WEAK (FR-176) test exports. ftz_osd_weak_eligible: 1 when the cycle would try this candidate (pure; the cycle itself calls it): the flag, an ordinary cycle's
+ * round 0, no tier result, tier B's V3 run held without a CRC-valid word, and a sync score below FTZ_START_RETRY_MIN_SCORE. ftz_test_osd_weak: the one order-2 OSD on
+ * a caller-built 174-LLR vector plus the CRC-14 and non-zero checks (no start variants, no belief propagation); returns 1 and writes payload10, or 0.
+ * ftz_test_payload_from_codeword: the same CRC-14 and non-zero check on a codeword (one byte per bit, message bits first); returns 1 and writes payload10, or 0. */
+int ftz_osd_weak_eligible(int flag_on, int round, int decoded, int v3_no_crc, int score);
+int ftz_test_osd_weak(const float* llr174, uint8_t* payload10);
+int ftz_test_payload_from_codeword(const uint8_t* codeword174, uint8_t* payload10);
+/* The V3 likelihoods the step is fed, by the cycle's own call: pcm is 180000 floats, (freq_hz, time_s) the coarse position. 1: V3 itself decoded (llr174 and payload10
+ * written); 0: it did not; -1: bad argument or no memory. */
+int ftz_test_v3_llr(const float* pcm, float freq_hz, float time_s, float* llr174, uint8_t* payload10);
 
 /* 1 if a CRC-valid, new tier-B row of a residual round is published. f1b_passed: F1b <= T1. Since step 2e: an F1b-passed row, or (ungated on) any row, at any
  * frequency; rescand_on (decoder.coherentFallbackResidualCandidates) is accepted and has NO effect in the lean engine (the faithful union of classic's residual run

@@ -227,6 +227,42 @@ public sealed class OsdRescueDecoderTests
         rows.Should().ContainSingle().Which.OsdRescued.Should().BeFalse();
     }
 
+    [Fact(DisplayName = "FR-177: decoder.osdWeak sets its own flag, rescue off or on; a bare decoder starts off; the partial pass never carries it")]
+    public async Task WeakRequest_CarriesItsOwnFlag()
+    {
+        var (d, fake, _) = Build(osd: false);
+        d.OsdWeak.Should().BeFalse();
+        await d.DecodeAsync(Pcm(), T0, null);
+        d.SetOsdWeak(true);
+        await d.DecodeAsync(Pcm(), T0.AddSeconds(15), null);
+        var window = new float[180_000];
+        for (int i = 0; i < 156_000; i++) window[i] = (i & 1) == 0 ? 0.01f : -0.01f;
+        await d.DecodePartialAsync(window, 156_000, T0.AddSeconds(30), null, 1000);
+
+        fake.Requests.Select(r => r.OsdWeak).Should().Equal(false, true, false);
+        fake.Requests.Select(r => r.OsdRescue).Should().OnlyContain(r => !r);
+    }
+
+    [Fact(DisplayName = "FR-177: with only osdWeak on, its rows pass the gate, are published last, a refused one is counted, and the line carries the step's counts and time")]
+    public async Task WeakOnly_RowsAreGatedAndTheLineCountsThem()
+    {
+        var (d, fake, log) = Build(osd: false);
+        d.SetOsdWeak(true);
+        var batches = new List<(int Number, IReadOnlyList<DecodeResult> Rows)>();
+        Task Publish(int n, IReadOnlyList<DecodeResult> b) { batches.Add((n, b)); return Task.CompletedTask; }
+        fake.Cycles.Enqueue([Ordinary("CQ Q1ABC JO22")]);
+        await d.DecodeStagedAsync(Pcm(), T0, null, Publish);
+        batches.Clear();
+        fake.Cycles.Enqueue([Osd("CQ Q1ABC JO22"), Osd("CQ Q9ZZZ JO22")]);
+
+        await d.DecodeStagedAsync(Pcm(), T0.AddSeconds(15), null, Publish);
+
+        batches[^1].Number.Should().Be(Ft8Decoder.LeanBatchOsd);
+        batches[^1].Rows.Should().ContainSingle().Which.OsdRescued.Should().BeTrue();
+        log.LastLean.Should().Contain("osd attempts=0 crc=0 published=1 osd_gated_out=1 osdw attempts=0 crc=0 ")
+            .And.Contain(" osdw=0.0 ").And.NotContain(" osd=0.0 ", "the rescue's time is printed only when the rescue is on");
+    }
+
     [Fact(DisplayName = "FR-174: the cycle line counts attempts, CRC-valid words, published and gated-out rows and the step's CPU time")]
     public async Task CycleLine_ShowsTheCounts()
     {

@@ -48,6 +48,8 @@ public sealed record DecoderConfig
         bool startCutRetry = true,
         // OSD-RESCUE (FR-174): in the constructor with its default (true, the Captain's decision of 2026-12-13), for the same reason as the fields above.
         bool osdRescue = true,
+        // OSD-WEAK (FR-177): in the constructor with its default (false, the Captain's "Build, default OFF"), for the same reason as the fields above.
+        bool osdWeak = false,
         // CQ-AP: in the constructor with its default (false), for the same reason as the fields above.
         bool cqApEnabled = false,
         // COH-RES-CAND v2: in the constructor with its default (false), for the same reason as the fields above.
@@ -75,6 +77,7 @@ public sealed record DecoderConfig
         CoherentFallbackPrimaryUngated = coherentFallbackPrimaryUngated;
         StartCutRetry = startCutRetry;
         OsdRescue = osdRescue;
+        OsdWeak = osdWeak;
         CqApEnabled = cqApEnabled;
         CoherentFallbackResidualCandidates = coherentFallbackResidualCandidates;
         CrossCyclePrior = crossCyclePrior;
@@ -238,6 +241,15 @@ public sealed record DecoderConfig
     /// and API only (no Settings-page control); the POST is an overlay. Read once per cycle; takes effect on the next cycle.
     /// </summary>
     public bool OsdRescue { get; init; } = true;
+
+    /// <summary>
+    /// OSD-WEAK (FR-176, FR-177): when <c>true</c>, last in round 0, a candidate with sync score below 14 that nothing decoded, and on which the second decode tier found
+    /// no valid word, gets one ordered-statistics decode of that tier's likelihoods. Its words follow every <see cref="OsdRescue"/> rule (the recently-heard gate,
+    /// published last, no automatic QSO service, spot uploader or external feed). Independent of <see cref="OsdRescue"/>; does nothing under <c>effort: fast</c>.
+    /// <b>Default <c>false</c></b>: an absent key reads <c>false</c> (as does a missing <c>decoder</c> section). Config file and API only (no Settings-page control);
+    /// the POST is an overlay. Read once per cycle; takes effect on the next cycle.
+    /// </summary>
+    public bool OsdWeak { get; init; }
 
     /// <summary>
     /// CQ-AP: when <c>true</c>, a candidate whose normal decode attempt failed (the QSO-context AP attempt included) gets ONE more attempt, a CQ a-priori

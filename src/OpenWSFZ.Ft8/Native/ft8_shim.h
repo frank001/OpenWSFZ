@@ -926,8 +926,12 @@ extern "C" {
  *   20260093 - OSD-RESCUE (FR-170..FR-174, #347): new flag FTZ_FLAG_OSD_RESCUE = 2048 and tier FTZ_TIER_OSD = 4: last in round 0, a candidate with sync score 14 or above
  *              that no tier decoded gets amplitude likelihoods, belief propagation and an order-2 OSD (ftz_osd.c). The row is returned only (no subtraction, de-duplication,
  *              fit-skip or hash write). ftz_stats_t gains a 32-byte block at its end (704 bytes). Test exports ftz_test_osd, ftz_test_osd_rescue. Flag off: as 20260092.
+*   20260094 - OSD-WEAK (FR-176..FR-178): new flag FTZ_FLAG_OSD_WEAK = 4096: last in round 0, after the OSD rescue, a candidate with sync score below 14 that no tier
+ *              decoded and on which tier B ran V3's belief propagation without a CRC-valid word gets one order-2 OSD of those V3 likelihoods; a CRC-valid, non-zero word is
+ *              a tier FTZ_TIER_OSD row at tier B's refined frequency and time. ftz_stats_t gains a 32-byte block at its end (736 bytes). Test exports ftz_osd_weak_eligible,
+ *              ftz_test_osd_weak, ftz_test_payload_from_codeword, ftz_test_v3_llr. Flag off: as 20260093.
 */
-#define FT8_SHIM_VERSION 20260093
+#define FT8_SHIM_VERSION 20260094
 
 /* One decoded FT8 message. sizeof(FT8Result) == 48. */
 typedef struct

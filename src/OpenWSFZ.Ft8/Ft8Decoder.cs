@@ -190,6 +190,19 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <summary>OSD-RESCUE (FR-174): whether the rescue is requested now (the read-back of <see cref="SetOsdRescue"/>).</summary>
     public bool OsdRescue => _osdRescue;
 
+    private volatile bool _osdWeak;
+
+    /// <summary>
+    /// OSD-WEAK (FR-177): sets <c>decoder.osdWeak</c>. <c>true</c>: round 0 of the full-window lean cycle also tries one ordered-statistics decode at weak candidates
+    /// nothing decoded; its rows take the same path and the same gate as the rescue's. Independent of <see cref="SetOsdRescue"/>. Never set on the partial pass or the
+    /// cross-cycle round. Takes effect on the next cycle.
+    /// </summary>
+    public void SetOsdWeak(bool enabled)
+        => _osdWeak = enabled;
+
+    /// <summary>OSD-WEAK (FR-177): whether it is requested now (the read-back of <see cref="SetOsdWeak"/>).</summary>
+    public bool OsdWeak => _osdWeak;
+
     /// <summary>OSD-RESCUE (FR-172): the callsigns heard, fed every cycle so that the gate is warm when the setting is turned on.</summary>
     private readonly OsdSeenGate _osdSeen = new();
 
@@ -724,7 +737,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             ResidualUngated: residualUngated, ResidualCandidates: residualCands,
             NoTierB: effort == DecoderEffort.Fast, WantResidual: xcOn, SkipFits: true,
             Thin: LeanThin, TimeOsr: LeanTimeOsr, FreqOsr: LeanFreqOsr,
-            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall, PrimaryUngated: primaryUngated, StartRetry: _startCutRetry, OsdRescue: _osdRescue);
+            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall, PrimaryUngated: primaryUngated, StartRetry: _startCutRetry, OsdRescue: _osdRescue, OsdWeak: _osdWeak);
 
         // Batch 1 leaves from the native call's round-0 hand-off: the callback (on the native call's thread) only completes this source with a copy; THIS flow publishes.
         var round0 = new TaskCompletionSource<LeanRound0>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -829,7 +842,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             if (effort != DecoderEffort.Fast && ctx.PublishedDetections.Count > 0 && outcome.Residual is not null)
             {
                 int xcBudgetMs = (int)Math.Max(0, (SubtractionCycleBudget - CoherentFallbackPublishReserve - sw.Elapsed).TotalMilliseconds);
-                var xcRequest = request with { WantResidual = false, BudgetMs = xcBudgetMs, OsdRescue = false };
+                var xcRequest = request with { WantResidual = false, BudgetMs = xcBudgetMs, OsdRescue = false, OsdWeak = false };
                 float[] xcResidual = outcome.Residual;
                 IReadOnlyList<LeanXcDetection> xcDetections = ctx.PublishedDetections;
                 LeanCycleOutcome xr;
@@ -888,6 +901,14 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         sw.Stop();
 
         // HK-037 / NFR-021: the line carries counts and times only, never message text or a callsign.
+        // OSD-RESCUE / OSD-WEAK (FR-174, FR-177): the block is present only when either step was asked for (with both off the line is unchanged). attempts= / crc= after
+        // "osd" are the rescue's (0 when only OSD-WEAK is on); published= / osd_gated_out= count the rows of BOTH steps, which share the tier and the gate.
+        var osdInvariant = System.Globalization.CultureInfo.InvariantCulture;
+        string osdCounts = !(request.OsdRescue || request.OsdWeak) ? ""
+            : $" osd attempts={st.OsdAttempts} crc={st.OsdCrcValid} published={osdRows} osd_gated_out={osdGatedOut}"
+              + (request.OsdWeak ? $" osdw attempts={st.OsdWeakAttempts} crc={st.OsdWeakCrcValid}" : "");
+        string osdCpu = (request.OsdRescue ? string.Create(osdInvariant, $" osd={st.OsdCpuUs / 1000.0:F1}") : "")
+            + (request.OsdWeak ? string.Create(osdInvariant, $" osdw={st.OsdWeakCpuUs / 1000.0:F1}") : "");
         _logger?.LogInformation(
             "Cycle {Time}: lean: candidates={Candidates} tierA={TierA} results={Results} threads={Threads} abandoned={Abandoned} error={Error}{StartRetry} " +
             "tierB: eligible={BEligible} attempted={BAttempted} crc={BCrc} f1b={BF1b} gated={BGated} published={BPublished} edge={BEdge} skipped={BSkipped} " +
@@ -903,11 +924,10 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             st.CqApAttempts, st.CqApDecodes,
             // QSO-AP: present only on a cycle where AP was armed (an unarmed cycle's line is unchanged); counts, never a callsign (HK-037 / NFR-021).
             request.QsoAp ? $" qso-ap attempts={st.QsoApAttempts + xcQsoAttempts} decodes={st.QsoApDecodes + xcQsoDecodes} mismatch={st.QsoApMismatch + xcQsoMismatch}" : "",
-            // OSD-RESCUE (FR-174): present only on a cycle that asked for the rescue (a flag-off cycle's line is unchanged); counts only.
-            request.OsdRescue ? $" osd attempts={st.OsdAttempts} crc={st.OsdCrcValid} published={osdRows} osd_gated_out={osdGatedOut}" : "",
+            osdCounts,
             st.SpectrogramWallUs / 1000.0, st.CandidatesWallUs / 1000.0, st.TierAWallUs / 1000.0, st.TierBWallUs / 1000.0, st.CqApWallUs / 1000.0, st.UnpackWallUs / 1000.0, st.TotalWallUs / 1000.0,
             st.SpectrogramCpuUs / 1000.0, st.CandidatesCpuUs / 1000.0, st.TierACpuUs / 1000.0, st.TierBCpuUs / 1000.0, st.CqApCpuUs / 1000.0, st.UnpackCpuUs / 1000.0,
-            request.OsdRescue ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $" osd={st.OsdCpuUs / 1000.0:F1}") : "",
+            osdCpu,
             st.TotalCpuUs / 1000.0,
             st.RoundsRun, st.Ungated, st.S3FitSkipped, st.S3WallUs / 1000.0, st.S3CpuUs / 1000.0, st.S3FitCpuUs / 1000.0, st.S3SearchCpuUs / 1000.0, st.S3DecodeCpuUs / 1000.0, st.S3OtherCpuUs / 1000.0,
             FormatLeanRounds(st),

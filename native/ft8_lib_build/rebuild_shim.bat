@@ -223,6 +223,10 @@ link /DLL ^
   /EXPORT:ftz_test_start_retry ^
   /EXPORT:ftz_test_osd ^
   /EXPORT:ftz_test_osd_rescue ^
+  /EXPORT:ftz_osd_weak_eligible ^
+  /EXPORT:ftz_test_osd_weak ^
+  /EXPORT:ftz_test_payload_from_codeword ^
+  /EXPORT:ftz_test_v3_llr ^
   /EXPORT:ftz_test_thin ^
   /EXPORT:ftz_test_waterfall ^
   /EXPORT:ft8_subfeas_set_reference_mode ^

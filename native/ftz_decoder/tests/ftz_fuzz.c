@@ -404,6 +404,7 @@ static void fuzz(int runs)
         static uint8_t rounds[MAX_RESULTS];
         if ((rnd() & 1u) == 0) flags |= FTZ_FLAG_START_RETRY;                     /* START-CUT (FR-167) */
         if ((rnd() & 1u) == 0) flags |= FTZ_FLAG_OSD_RESCUE;                      /* OSD-RESCUE (FR-170) */
+        if ((rnd() & 1u) == 0) flags |= FTZ_FLAG_OSD_WEAK;                        /* OSD-WEAK (FR-176) */
         if ((rnd() & 3u) == 0) flags |= FTZ_FLAG_NO_TIER_B;                        /* decoder.effort = fast */
         if (rnd() & 1u) flags |= FTZ_FLAG_SKIP_FITS;                               /* step 2e: the fit-skip rule */
         g_inject = (real_run && (rnd() % 8u) == 0) ? 1 + (int)(rnd() % 3u) : 0;   /* step 2e: a simulated fit error after the first chunk of that round */
