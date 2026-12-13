@@ -11,7 +11,7 @@ Checked against spec `2026-12-13-1423` with amendment 1 (`c03aed56`); first revi
 - **§2 tests and pool:** T-SEEN and T-PAIR against the reference's rows only, the row's own cycle and same text excluded; no T-SHAPE. K-REAL is a seeded draw of the matched rows against the same pool; K-FALSE is the constant.
 - **§3:** the line sits under the report's OWS-only count; the counts go to `<report name>.call_column.json`. `call_column()` is importable for replay harnesses. No old night is recomputed and no old harness changed.
 - **§4:** each listed case has a test.
-- **HK-037:** the returned dict holds numbers and one null only; a test asserts it. Test callsigns are Q-prefix.
+- **HK-037:** the returned dict holds numbers and nulls only; a test asserts it. Test callsigns are Q-prefix.
 
 Notes:
 - `fields()` is a copy of `call_check.py`'s (that module loads study tooling on import); a test runs both on the same cases.
