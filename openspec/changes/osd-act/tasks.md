@@ -28,6 +28,7 @@
 - [x] 3a.3 The same row while not engaged does not reach a service; nor does one with P's call but not ours.
 - [x] 3a.4 An OSD CQ from P while idle starts nothing; a CQ reply while calling CQ with no partner reaches nothing.
 - [x] 3a.5 A partner row the controller does not expect next changes nothing.
+- [x] 3a.6 The engaged-partner row advances the QSO when our call was never heard; any other never-heard row is still refused.
 
 ## 4. QA
 

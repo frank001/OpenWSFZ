@@ -126,6 +126,16 @@ Read it like OSD-RESCUE's: `osd_act` and `osd_unconfirmed` against 408 / 429; sp
    - `DecodePump` then delivers only rows so marked to the engaged QSO's channel.
    - The Developer confirms that `_apConstraints` is set exactly while a QSO is engaged (not while merely calling CQ), and says so. If it is also set while calling CQ with no partner, the partner test must use the controller's engaged state instead.
 
+## 8d. Amendment 4 (2026-12-13 17:07Z, `date -u` 17:07:16Z): an engaged-partner OSD row skips the OSD-SEEN gate
+
+**Found by the Developer, routed by QA.** The OSD-SEEN gate (`Ft8Decoder.cs:884`) runs first and needs **every** call heard in an earlier cycle, **ours included**. We never decode ourselves, so "OURCALL P R-12" was refused unless someone else's ordinary decode had carried our call within 60 min. P's first reply via OSD would mostly be lost, quietly defeating amendment 2.
+
+**The Product Owner chose B** (via QA: *"tell him to switch to B"*; the Architect agreed):
+- An OSD row that is **actionable by engagement** (§8c 4: "OURCALL P …", with P the engaged `_apConstraints` partner, not hound mode) **skips the OSD-SEEN gate**.
+- **`IsPlausibleMessage` still applies**, and the QSO controller's expected-next check still decides whether it acts.
+- Why it is safe enough: a random false word matching both exact calls is negligible. The residual risk, a corrupted copy of P's real message, is the one already accepted, and it would pass the gate anyway once the calls are heard.
+- **Unit test 14:** engaged with P, with our call never heard by anyone, an OSD row "OURCALL P R-12" reaches the controller.
+
 ## 9. Predictions
 
 None. The split is already measured; §7 checks it.
