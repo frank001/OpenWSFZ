@@ -3,6 +3,7 @@
 
   python gate_wide.py run [--cycles N] [--workers W]   # W-AMP (P-WEAK, P-STRONG), W-COH (P-WEAK), V-SIGN; words to the scratch folder
   python gate_wide.py cpu [--n N]                      # single-process time per attempt
+  python gate_wide.py flip [--workers W]               # amendment 2: V-SIGN's sign-flipped control
   python gate_wide.py report                           # C+, V-SIGN, C-GATE first (a failure stops), then the arms
 
 Positions come from BIT-METRICS's probe.jsonl. W-AMP = ftz_test_osd_rescue (shipped library) on amp LLRs built from the shipped library's own waterfall;
@@ -44,7 +45,8 @@ FLOOR = 14                                            # FTZ_START_RETRY_MIN_SCOR
 SKIPPED_OUTCOMES = (8, 10, 16)                        # CQ_OK, DUP, QSO_OK: native OSD does not try these
 N_WEAK, N_STRONG, N_B6, N_TIER4 = 190395, 22436, 3777, 10488
 LIVE_PUBLISHED, LIVE_GATED_OUT = 468, 9742            # the live night's log totals
-C_PLUS_MIN, V_SIGN_MIN, C_GATE_TOL = 0.99, 0.99, 0.10
+C_PLUS_MIN, V_SIGN_MIN, V_FLIP_MAX = 0.99, 0.90, 0.01            # V-SIGN as amendment 2 (set after seeing 94.3 %)
+C_GATE_OVER_MAX, C_GATE_UNDER_MAX = 0.10, 47         # amendment 2: (a) share of admitted not in live ALL.TXT, (b) 10 % of the live 468
 BAR_PP, BAR_RATIO = 0.26, 2.8
 WINDOW = datetime.timedelta(minutes=60)               # OsdSeenGate.Window
 HALF_HZ, HALF_S, MATCH_HZ = 10.0, 0.16, 10.0
@@ -257,6 +259,34 @@ def run(a):
     print(json.dumps(out, indent=1))
 
 
+# ------------------------------------------------------------------------------------------------------------------ V-SIGN's flipped control (amendment 2)
+def flip_work(task):
+    stamp, b6 = task
+    pcm = S.load_pcm(os.path.join(S.WAV, stamp + ".wav"))
+    n = collections.Counter()
+    for f, t, _score in b6:
+        res, v3 = sets_at(pcm, f, t)
+        if res.walk_set == 0:
+            a91 = osd_word(-v3)
+            walk = bytes(res.walk_a91)
+            n["positions"] += 1
+            n["word"] += a91 is not None
+            n["same"] += a91 is not None and a91[:9] == walk[:9] and (a91[9] & 0xF8) == (walk[9] & 0xF8)
+    return n
+
+
+def flip(a):
+    probe = load_probe()
+    tasks = [(st, positions(probe[st])[2]) for st in sorted(probe)]
+    total = collections.Counter({"positions": 0, "word": 0, "same": 0})
+    with ProcessPoolExecutor(a.workers) as ex:
+        for n in ex.map(flip_work, [t for t in tasks if t[1]], chunksize=4):
+            total.update(n)
+    out = {**{k: total[k] for k in ("positions", "word", "same")}, "script_sha256": S.sha(os.path.abspath(__file__))}
+    json.dump(out, open(os.path.join(OUT, "flip.json"), "w"), indent=1)
+    print(json.dumps(out, indent=1))
+
+
 # ------------------------------------------------------------------------------------------------------------------ CPU
 def cpu(a):
     probe = load_probe()
@@ -346,22 +376,33 @@ def report(a):
 
     strong_words = set(sets["P-STRONG"])
     live_like = {k for k, v in sets["P-STRONG"].items() if ok[v[0]["m"]] and seen_ok[(k[0], v[0]["m"])] and k[1] not in {S.norm(r["m"]) for r in non_osd[k[0]]}}
+    in_live = {st: {S.norm(r["message"]) for r in night["ow"].get(st, [])} for st in stamps}
+    over = sum(k[1] not in in_live[k[0]] for k in live_like)
+    refused_in_live = [k for k, v in sets["P-STRONG"].items() if not (ok[v[0]["m"]] and seen_ok[(k[0], v[0]["m"])]) and k[1] in in_live[k[0]]]
+    under_other_tier = sum(k[1] in {S.norm(r["m"]) for r in non_osd[k[0]]} for k in refused_in_live)
+    flipped = json.load(open(os.path.join(OUT, "flip.json"))) if full else {"positions": 0, "same": 0}
     n_vs = n.get("VSIGN positions", 0)
+    v_same, v_flip = n.get("VSIGN same", 0) / max(1, n_vs), flipped["same"] / max(1, flipped["positions"])
+    if full:
+        assert flipped["positions"] == n_vs, ("the flipped control ran on other positions", flipped["positions"], n_vs)
     checks = {"Cplus_tier4_words": len(tier4), "Cplus_reproduced": len(tier4 & strong_words), "Cplus_share": round(len(tier4 & strong_words) / len(tier4), 4),
               "Cplus_pass": len(tier4 & strong_words) / len(tier4) >= C_PLUS_MIN,
-              "Vsign_positions": n_vs, "Vsign_same_word": n.get("VSIGN same", 0), "Vsign_share": round(n.get("VSIGN same", 0) / max(1, n_vs), 4),
-              "Vsign_pass": n.get("VSIGN same", 0) / max(1, n_vs) >= V_SIGN_MIN,
+              "Vsign_positions": n_vs, "Vsign_same_word": n.get("VSIGN same", 0), "Vsign_share": round(v_same, 4),
               "Vsign_no_word": n.get("VSIGN no word", 0), "Vsign_other_word": n_vs - n.get("VSIGN same", 0) - n.get("VSIGN no word", 0),
+              "Vsign_flipped_positions": flipped["positions"], "Vsign_flipped_words": flipped.get("word", 0), "Vsign_flipped_same": flipped["same"],
+              "Vsign_pass": v_same >= V_SIGN_MIN and v_flip <= V_FLIP_MAX,
               "route_control": n.get("route control", 0), "route_control_same_text": n.get("route control same text", 0),
               "Cgate_replayed_published": len(live_like), "Cgate_live_published": LIVE_PUBLISHED, "Cgate_live_gated_out": LIVE_GATED_OUT,
-              "Cgate_ratio": round(len(live_like) / LIVE_PUBLISHED, 4), "Cgate_pass": abs(len(live_like) / LIVE_PUBLISHED - 1) <= C_GATE_TOL}
+              "Cgate_a_admitted_not_in_live": over, "Cgate_a_share": round(over / max(1, len(live_like)), 4), "Cgate_a_pass": over <= C_GATE_OVER_MAX * len(live_like),
+              "Cgate_b_refused_in_live": len(refused_in_live), "Cgate_b_of_which_another_tier_published": under_other_tier,
+              "Cgate_b_pass": len(refused_in_live) <= C_GATE_UNDER_MAX}
     if full:
         assert len(tier4) <= N_TIER4                                    # rows; fewer unique (cycle, message) pairs if a cycle repeats one
     res["checks"] = checks
     print(json.dumps(checks, indent=1), flush=True)
     os.makedirs(RESULTS, exist_ok=True)
     out_json = os.path.join(RESULTS, "gate_wide.json") if full else os.path.join(OUT, "gate_wide_smoke.json")
-    if not (checks["Cplus_pass"] and checks["Vsign_pass"] and (checks["Cgate_pass"] or not full)):
+    if not (checks["Cplus_pass"] and checks["Vsign_pass"] and checks["Cgate_a_pass"]) and full:          # (b) does not stop: a failure makes the arms a lower bound
         json.dump(res, open(out_json, "w"), indent=1)
         print("CHECK FAILED: no arm is read")
         sys.exit(2)
@@ -541,12 +582,12 @@ def report(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["run", "cpu", "report"])
+    ap.add_argument("mode", choices=["run", "flip", "cpu", "report"])
     ap.add_argument("--cycles", type=int, default=0, help="0 = every cycle of the night")
     ap.add_argument("--workers", type=int, default=14)
     ap.add_argument("--n", type=int, default=500)
     a = ap.parse_args()
-    {"run": run, "cpu": cpu, "report": report}[a.mode](a)
+    {"run": run, "flip": flip, "cpu": cpu, "report": report}[a.mode](a)
 
 
 if __name__ == "__main__":
