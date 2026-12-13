@@ -19,8 +19,8 @@
 
 ## 1. Positions
 
-- **P-WEAK (headline):** P-OWS with sync score < 14. **190,440.**
-- **P-STRONG (control and gate reach):** the round-0 candidates OSD-RESCUE already treats on this night (score ≥ 14, no tier decoded). QA names how they are read from `probe.jsonl`.
+- **P-WEAK (headline):** P-OWS with sync score < 14, **excluding outcomes 8 (CQ_OK), 10 (DUP) and 16**, which native OSD skips (amendment 1, QA (k) point 2). **190,395.**
+- **P-STRONG (control and gate reach):** the same at score ≥ 14: **22,436.**
 
 ## 2. Arms (each is what a build would do; two only)
 
@@ -29,13 +29,15 @@
 | **W-AMP** | OSD-RESCUE's own path: amp-metric LLRs, start variants none/4/8/12/16/20, BP then order-2 OSD, first CRC-valid word (`ftz_test_osd_rescue`, `ftz_decoder.h:331-335`; amp LLRs as `qa/decoder-rebuild/bit_profile_rescue.py:61-80`) | lower OSD-RESCUE's score floor (a constant, `FTZ_START_RETRY_MIN_SCORE`) |
 | **W-COH** | order-2 OSD (`ftz_test_osd`) on **tier B's V3 LLRs** at the same position (the `raw` LLR block `ft8_coherent_fallback_sets_at` already returns, reference `0ef023d5…`) | one OSD on LLRs tier B has already computed; no new front end |
 
+**CRC (amendment 1, QA (k) point 4):** `ftz_test_osd` returns a codeword **without** a CRC check. W-COH and V-SIGN therefore apply CRC14 and refuse the all-zero payload, as `ftz_osd_rescue_llr` does. W-AMP's path already does both.
+
 Each CRC-valid word then goes through `IsPlausibleMessage` and **the shipped gate, OSD-SEEN**, replayed causally (spec `2026-12-12-2005` §2.2):
 - every callsign field appears in the **seen store** with a last-seen time in an **earlier cycle, at most 60 min ago**; no pair test; a hashed `<...>` field or no call field means refused;
-- **seen store = the probe run's published results of earlier cycles, tier OSD excluded.** The probe has no cross-cycle stage, so the shipped rule "no XC rows in the store" holds by construction. It starts empty at the night's first cycle, as the daemon does.
+- **seen store = the probe run's results of earlier cycles that pass `IsPlausibleMessage`, tier OSD excluded** (amendment 1, QA (k) point 3: live records "heard" from rows after the managed filter). The probe has no cross-cycle stage, so the shipped rule "no XC rows in the store" holds by construction. It starts empty at the night's first cycle, as the daemon does.
 
 ## 3. Checks, first (mechanical; a failure stops the run and goes to me)
 
-- **C+ (the OSD path is today's):** W-AMP run at P-STRONG reproduces the probe's tier-4 words: same payload at the same candidate for **≥ 99 %** of the 10,488. Judgement bar: anything lower means the harness is not the shipped OSD.
+- **C+ (the OSD path is today's):** W-AMP run at P-STRONG reproduces the probe's tier-4 words, **matched by (cycle, message)**: ≥ 99 % of the 10,488 are produced by W-AMP at some P-STRONG position of the same cycle (amendment 1, QA (k) point 1: probe rows carry no payload). Judgement bar: anything lower means the harness is not the shipped OSD.
 - **V-SIGN (W-COH's LLRs are fed the right way round):** on the `b_code` 6 positions where V3 itself won the walk (`walk_set` = 0), `ftz_test_osd` on V3's LLRs returns V3's own word in **≥ 99 %**. A confident, correct LLR vector must come back unchanged; failure means a sign or order error.
 - **C-GATE (the replayed gate is the shipped one):** at P-STRONG, the replayed gate's published count against the live night's `osd ... published=` total (468, `Ft8Decoder.cs:907` log line), within **±10 %**. Judgement bar: the probe's store differs from live in the managed stages (QSO-AP, XC); the size of that difference is what this reports.
 
@@ -49,7 +51,7 @@ Once per (cycle, message), hashed calls normalised:
 🔴 **The circularity, and how it is avoided:** the gate already demands that every call was heard, so **T-SEEN cannot judge a word the gate let through**: it would pass by construction. NEW-NW rows that passed the gate are judged **only by tests the gate does not use**:
 - **T-PAIR** (two-call rows): both calls together in another decode that night, at any time, in the pool = WSJT-X's `ALL.TXT` + the probe's non-OSD results; the row's own cycle and same-text copies excluded.
 - **T-GRID** (rows with a grid): the grid equals one the same call sent elsewhere that night.
-- **NEW-NW-pass:** passes every test that applies. **NEW-NW-fail:** fails one. **NEW-NW-NJ (not judgeable):** a one-call row with no grid. Counted, and left out of both G and F.
+- **NEW-NW-pass:** passes every test that applies. **NEW-NW-fail:** fails one. **NEW-NW-NJ (not judgeable):** a one-call row with no grid, and any three-call (DXpedition) row (amendment 1, QA (k) point 5). Counted, and left out of both G and F.
 - **Half-real subset:** NEW-NW-pass within ±10 Hz / ±0.16 s of a WSJT-X decode with **different** text. Out of G, counted (as TB-RECHECK amendment 1).
 - **K-REAL for T-PAIR:** the night's two-call matched rows, seeded 2,000, same pool. It is reported so the reader sees how often a real pair fails.
 
@@ -94,10 +96,21 @@ A **build spec** for an arm follows (default OFF, unit tests, one replay) only i
 | GW1 | C+ and V-SIGN both hold | 0.80 | C |
 | GW2 | W-AMP meets the §8 line | 0.25 | H |
 | GW3 | W-COH meets the §8 line | 0.25 | H |
-| GW4 | ungated F is at least 10 × gated F, in both arms (the gate removes ≥ 90 % of the false) | 0.70 | C |
+| GW4 | ungated F is at least 10 × gated F, in both arms (the gate removes ≥ 90 % of the false); **both F's under the gated judge (T-PAIR / T-GRID)**, amendment 1 clarification before any data | 0.70 | C |
 | GW5 | at P-STRONG, ≥ 10 % of the gate-refused words are NEW-W | 0.35 | C |
 
 Reasoning for GW2 / GW3: weak candidates are mostly noise or crowded, so OSD will make many CRC-valid words. The gate removes most of the false ones but also most of the first appearances. On the strong slice, 468 published from about 10,000 words is a 5 % yield, and weak positions should yield less per attempt while having 8 × as many attempts. I expect G near the line, not well over it. (My ledger bias is towards "there is a lever"; GW2 and GW3 are set below even odds on purpose.)
+
+## 9a. Amendment 1 (2026-12-13, QA's (k) review of `a38962ac`; nothing run)
+
+All five points and the GW4 precision note are accepted and edited in place, each marked "amendment 1":
+1. C+ is matched by (cycle, message).
+2. Outcomes 8, 10 and 16 are excluded: P-STRONG 22,436, P-WEAK 190,395.
+3. The seen store takes only plausible probe rows.
+4. CRC14 and the all-zero refusal for `ftz_test_osd`.
+5. DXpedition rows are NJ.
+
+GW4 is scored with one judge (gated) on both sides; QA reports the ungated rows under both judges. QA's amp-LLR port (taken from `(f, t)`, covered by C+) is accepted.
 
 ## 10. Output
 
