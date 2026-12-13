@@ -1,6 +1,6 @@
 # QA code review: OSD-WEAK
 
-Reviewed-commit: 7512aeac885d2bbd26138833eeaf44a01c81f33e
+Reviewed-commit: c2acef202516a393e00ab16bb930b31395032341
 
 Verdict: APPROVED
 
@@ -22,3 +22,6 @@ Notes, none blocking:
 
 
 **Second review: default ON (`7512aeac`, amendment 2, the Captain's "Default ON"; first reviewed at `e365d70a`).** `DecoderConfig.OsdWeak` defaults true in the constructor and the property; `Program.cs` passes the configured value as before; a bare `Ft8Decoder` still starts off. Tests cover: absent key true, missing `decoder` section true, explicit false kept through a save and through a configuration POST that does not mention the key. No native, shim or `VERSION` change. The replay is not repeated: its ON arm is this behaviour.
+
+
+**Third review: `c2acef20`, the rebuilt `linux-x64/libft8.so`.** The first build was stale: it was made before `ftz_test_v3_llr` was added, and QA's review checked only the Windows library's hash, so it passed; `pre_merge_check` on `1f1c3b33` caught it (1 WSL test failed). The new commit changes that binary and its hash line only. `.so` `7348cd24…`; all 58 names in `rebuild_shim.bat` are present in both libraries. Developer: Ft8 tests under WSL 800 passed, 1 skipped, 0 failed; the Windows DLL (`409851e4…`) is from the same final source and unchanged.
