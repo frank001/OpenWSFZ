@@ -1,0 +1,37 @@
+{
+ "data_quality": {
+  "ok": false,
+  "n_files": 2439,
+  "n_errors": 0,
+  "format_consistent": true,
+  "clipping_file_count": 2,
+  "silent_file_count": 60,
+  "hot_file_count": 0,
+  "dbfs_median": -39.41304058960234,
+  "dbfs_mad": 6.684700805700146,
+  "dbfs_range": [
+   -115.00842540011975,
+   -22.46966947973757
+  ]
+ },
+ "hum": {
+  "this_run_median_db": 12.576355790207288,
+  "control_median_db": 12.437639377033847,
+  "delta_db": 0.13871641317344086,
+  "verdict": "consistent with control -- predates any chain change"
+ },
+ "spur": {
+  "ran": false,
+  "material": false,
+  "top_freq_hz": 1330,
+  "top_count": 56,
+  "share_of_files": 0.022960229602296024,
+  "verdict": "no dominant bin (top = 2.3% of files, below the 5% materiality bar) -- ordinary spread traffic"
+ },
+ "representative_file": "261213_064430.wav",
+ "spectral_trace_panels": [
+  "QUIET",
+  "TYPICAL",
+  "LOUD"
+ ]
+}
