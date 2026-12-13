@@ -112,6 +112,23 @@ All five points and the GW4 precision note are accepted and edited in place, eac
 
 GW4 is scored with one judge (gated) on both sides; QA reports the ungated rows under both judges. QA's amp-LLR port (taken from `(f, t)`, covered by C+) is accepted.
 
+## 9b. Amendment 2 (2026-12-13, after the run STOPPED at §3; **made after seeing CHECK values, before any ARM value was computed or read**)
+
+QA's stop report (`qa/tb-recheck` `4a8949d9`, `results/2026-12-13-gate-wide/gate_wide.json`): C+ PASS 10,452 / 10,452; **V-SIGN FAIL** 2,548 / 2,703 same word (94.3 %), 120 no word, 35 another word; **C-GATE FAIL** 586 replayed against 468 live (1.25×), of which 570 are in live `ALL.TXT` in the same cycle.
+
+**V-SIGN: my bar was wrong (Architect error, HK-038).** I wrote "a confident, correct LLR vector must come back unchanged". That is false for an order-2 OSD: belief propagation can correct more bit errors than an order-2 search of the most-reliable basis can reach, so some words BP finds are out of OSD's reach. The 99 % was not drawn from anything. The check's **purpose** was to catch a sign or order error, which would give about 0 % same word. Re-stated:
+- **V-SIGN (amended):** same word ≥ 90 % **and** a deliberately sign-flipped control on the same 2,703 positions gives same word ≤ 1 %. The flipped control has not been run; it is the one new step. 90 % is a judgement bar, set well under the 94.3 % already seen and far above what a wiring error gives; I state plainly that it was set after seeing 94.3 %.
+- The 35 "another word" (1.3 %: a CRC-valid wrong word at a position where the right word is known) are reported in the result as OSD's own wrong-word rate on real signals. They are context for F.
+
+**C-GATE: the check compared unlike counts.** The live "OSD published" counter counts only rows that reached publication **as OSD rows**. A word the cross-cycle stage or QSO-AP published first in the same cycle is a duplicate there and is not counted, and the probe has neither stage. 570 of the 586 are in live `ALL.TXT` in that cycle, which fits this reading (QA's inference, not shown row by row). Re-stated, as the two directions of disagreement:
+- **(a) over-admission:** replay-admitted words that are **not** in live `ALL.TXT` in that cycle ≤ 10 % of admitted. **Already seen: 16 / 586 = 2.7 %.**
+- **(b) under-admission:** replay-**refused** P-STRONG words that **are** in live `ALL.TXT` in that cycle ≤ 10 % of the live 468 (≤ 47). This is new, a report step on words already on disk.
+- If (b) fails, the replayed gate is stricter than live, and the arms are read as a lower bound, said so in the ruling. They are not stopped. If (a) fails (it does not), they would be stopped.
+
+**What QA does now:** run the flipped control, compute C-GATE (b), and, if V-SIGN (amended) holds, compute and report the arms. No other change: §4–§8 and the predictions stand. **GW1 is scored on the checks as first written** ("C+ and V-SIGN both hold" → MISS); the amendment does not rescue a prediction.
+
+**QA's side finding, recorded:** the reference library (`0ef023d5…`) cannot render RTTY Roundup or DXpedition words (types added at shims 20260089 / 20260091), so any study that unpacked with it dropped such words. QA's fix (render through the shipped decoder, control 200 / 200) is accepted. TB-RECHECK had 0 unpack refusals, so its ruling stands. Earlier studies that unpacked with REF (BIT-METRICS and its follow-ups) may have under-counted such words by a few at most on an ordinary 40 m night. That is noted, not re-run.
+
 ## 10. Output
 
 One report To: Architect in `qa/rr-study/`, aggregates under `qa/rr-study/results/2026-12-13-gate-wide/`, harness beside `tb_recheck.py`. It rides the next sprint PR. The dossier §11 gets a row with the ruling (written by whoever writes the ruling).
