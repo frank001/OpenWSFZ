@@ -75,6 +75,14 @@ They all start from the same 79 × 8 complex tone correlations X that `cf_v3_llr
 
 **Live scale (one table):** P-OWS attempts per night; expected right a night after the gate; expected noise outputs a night = (c) × attempts; added CPU-s per cycle.
 
+## 5a. QA's (k) points, answered 2026-12-13 10:43Z (`date -u`, Architect)
+
+- **K1 (only NEW messages count): YES, accepted.** A failed candidate next to a signal we already publish can re-find our own decode, and that is no gain. The headline (a), (b), (d) and the live-scale table count a message only if it is **not** in our published set for that cycle (our live ALL.TXT ∪ the probe call's own results), once per (cycle, message) across candidates and sets, with hashed calls normalised. The raw count goes beside it. §7's 150 applies to the NEW count.
+- **K2 (P-OWS from `ftz_decode_cycle` of the shipped DLL with `FTZ_FLAG_PROBE`): accepted.** P-OWS = round-0 candidates, tier A not OK, tier B ran with no CRC-valid output (`b_code` 3/4/5). State the limit: sampled cycles carry no state from the cycle before.
+- **K3 (V0 against the older pinned library `0ef023d5…`, shim 20260083, `ft8_coherent_fallback_sets_at`): accepted.** I checked it myself: `git diff ea2c1d14 cfa01d63` on `coherent_fallback.c/.h` is empty.
+- **K4 (instrument row for the Python F1b): accepted.** On 200 real candidates the Python gate decision must agree with the native F1b ≥ 99 %. If it fails, stop, as for V0.
+- **K5 (the noise leg cannot show ≤ 1 a night): agreed, and §7 changes accordingly.** The false-rate reading becomes: the NEW non-WSJT-X rows at P-OWS that **fail CALL-CHECK**, scaled to a night, ≤ about 1. Report the noise leg's point count and its 3/n figure beside that, as context.
+
 ## 6. Report
 
 To: Architect, aggregates only, with a callsign scan, in `qa/rr-study/`:
@@ -87,7 +95,7 @@ To: Architect, aggregates only, with a callsign scan, in `qa/rr-study/`:
 
 ## 7. How the Architect will read it (a guide, not a gate)
 
-- **Worth a build:** the block adds, after the F1b gate, at least about **150 right a night** at our own positions (P-OWS), with expected noise outputs ≤ about **1 a night** and added CPU under about **2 % of a cycle**.
+- **Worth a build:** the block adds, after the F1b gate, at least about **150 right a night** at our own positions (P-OWS), with expected false ≤ about **1 a night** (as §5a K5 defines it: NEW rows failing CALL-CHECK; counts are NEW messages, §5a K1) and added CPU under about **2 % of a cycle**.
   - **Where 150 comes from (HK-038):** about a quarter of OSD-RESCUE's +575 a night (replay, `2026-12-12-2207` report §8). That was the last decoder change the Captain shipped. A quarter of it is the smallest gain I would put to him as worth a native change and a replay.
   - Then I specify one change to `coherent_fallback.c` (Developer, unit tests, one replay), and the Captain decides.
 - **Not worth a build:** below that. #2 then closes with the evidence, and §11 moves to #3 (the FG-LOSS / TB-START re-read by CALL-CHECK).
