@@ -850,7 +850,7 @@ internal static class Ft8LibInterop
 
         var parameters = new FtzParamsWire
         {
-            StructSize    = Marshal.SizeOf<FtzParamsWire>(),
+            StructSize    = request.StructSize > 0 ? request.StructSize : Marshal.SizeOf<FtzParamsWire>(),
             Threads       = request.Threads,
             MaxCandidates = request.MaxCandidates,
             Flags         = (request.CqAp ? FtzParamsWire.FlagCqAp : 0) | (request.BudgetMs.HasValue ? FtzParamsWire.FlagBudget : 0)

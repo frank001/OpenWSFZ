@@ -1,8 +1,8 @@
 === CURRENT: PATH-LOG, a per-result origin byte (FT8_SHIM_VERSION 20260095) ===
 
 Built 2026-12-13 on feat/path-log (from qa/path-log 984b9c53), local, not pushed. Win-x64 DLL (MSVC, rebuild_shim.bat) and linux-x64 .so (WSL Debian, build_linux.sh; highest glibc needed GLIBC_2.35) rebuilt here; the osx-arm64 .dylib is rebuilt by CI only (expected).
-SHA-256: libft8.dll a511fcc3f2306071c20077c070f8eeab4b4a96197637c8f17b6170896c2b0805; libft8.so 449558813e4452d61af2313cf6b200f9c7439bf4504ec2673211ed7f3250368a.
-What changed (native). ftz_decoder.h: ftz_params_t gains out_origin (params version 9, 112 bytes), FTZ_ORIGIN_NONE / START_CUT / OSD_RESCUE / OSD_WEAK. ftz_decoder.c: writes it beside out_tiers and out_rounds, also for the round-0 hand-off; nothing reads it. No decode, tier, row or export change.
+SHA-256: libft8.dll 5edbead34fa884dbeb83cee0f53b4d74822a00529ed74c920605aa7ae05d52e7; libft8.so 0f9dfa66b7413da0714aceaa35b8b20ef6ba0207e1f297fb7c1861217aa7ccdc.
+What changed (native). ftz_decoder.h: ftz_params_t gains out_origin (params version 9, 112 bytes), FTZ_ORIGIN_NONE / START_CUT / OSD_RESCUE / OSD_WEAK. ftz_decoder.c: writes it beside out_tiers and out_rounds, also for the round-0 hand-off; nothing reads it. No decode, tier, row or export change. A caller built against params version 8 (104 bytes) keeps QSO-AP; FTZ_PARAMS_VERSION is 9.
 
 === PREVIOUS: OSD-WEAK, one ordered-statistics decode of tier B's likelihoods at weak failed candidates (FT8_SHIM_VERSION 20260094) ===
 

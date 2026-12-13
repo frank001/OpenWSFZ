@@ -15,6 +15,7 @@
 #ifndef FTZ_DECODER_H
 #define FTZ_DECODER_H
 
+#include <stddef.h>   /* offsetof: the params size a version-8 caller has */
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -30,7 +31,7 @@ extern "C" {
 #define FTZ_ERR_BADAUDIO (-4)   /* a sample is NaN, infinite or beyond +-FTZ_MAX_ABS_SAMPLE: not decodable audio        */
 #define FTZ_ERR_PARAM    (-5)   /* FINE-GRID: thin is not 0 or 1, or time_osr / freq_osr is not 0, 2 or 4 (nothing was run)  */
 
-#define FTZ_PARAMS_VERSION   8
+#define FTZ_PARAMS_VERSION   9
 #define FTZ_MIN_THREADS      1
 #define FTZ_MAX_THREADS      16
 #define FTZ_DEFAULT_THREADS  2

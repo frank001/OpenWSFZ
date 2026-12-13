@@ -23,6 +23,7 @@ namespace OpenWSFZ.Ft8.Interop;
 /// OSD-RESCUE (FR-170): <paramref name="OsdRescue"/> carries <c>decoder.osdRescue</c>: last in round 0, strong candidates nothing decoded get the ordered-statistics rescue; its rows are tier <see cref="LeanTier.Osd"/> (off by default).
 /// OSD-WEAK (FR-176): <paramref name="OsdWeak"/> carries <c>decoder.osdWeak</c>: after the rescue, weak candidates nothing decoded get one ordered-statistics decode of tier B's likelihoods; same tier <see cref="LeanTier.Osd"/> (off unless asked here; the setting itself defaults to on).
 /// PATH-LOG: <paramref name="WantOrigin"/> asks for <see cref="LeanCycleOutcome.Origins"/> (and <see cref="LeanRound0.Origins"/>); off, native gets no buffer.
+/// <paramref name="StructSize"/> is a TEST HOOK: the params size native is told, as a caller built against an older params version would (0 = the whole struct).
 /// QSO-AP: <paramref name="QsoApMycall"/> and <paramref name="QsoApHiscall"/> are Pack28's four bytes of MyCall and HisCall (both set, or the QSO a-priori attempt is off); the daemon fills them from the QSO services' AP constraints, once per cycle.
 /// </summary>
 internal readonly record struct LeanCycleParams(
@@ -32,7 +33,7 @@ internal readonly record struct LeanCycleParams(
     bool Probe = false, int ProbeCapacity = LeanProbe.MaxRows,
     bool Thin = false, int TimeOsr = 0, int FreqOsr = 0,
     byte[]? QsoApMycall = null, byte[]? QsoApHiscall = null, bool PrimaryUngated = false, bool StartRetry = false, bool OsdRescue = false, bool OsdWeak = false,
-    bool WantOrigin = false)
+    bool WantOrigin = false, int StructSize = 0)
 {
     /// <summary>True when both callsigns are given (four bytes each): the native QSO-AP attempt runs.</summary>
     public bool QsoAp => QsoApMycall is { Length: 4 } && QsoApHiscall is { Length: 4 };

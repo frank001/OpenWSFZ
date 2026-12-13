@@ -2269,7 +2269,7 @@ static int ftz_entry(const float* pcm, int n, const ftz_params_t* params, const 
     {
         size_t have = (size_t)params->struct_size < sizeof(p) ? (size_t)params->struct_size : sizeof(p);
         memcpy(&p, params, have);
-        if ((size_t)params->struct_size < sizeof(p)) p.flags &= ~FTZ_FLAG_QSO_AP;   /* a caller built before params version 8 has no ap_mycall / ap_hiscall: the flag reads off */
+        if ((size_t)params->struct_size < offsetof(ftz_params_t, out_origin)) p.flags &= ~FTZ_FLAG_QSO_AP;   /* a caller built before params version 8 has no ap_mycall / ap_hiscall: the flag reads off */
         p.struct_size = (int32_t)sizeof(p);
     }
 
