@@ -67,4 +67,27 @@ No predictions were registered for MISS-109, so there is nothing to score. Lesso
    - Report as §2 says: new matched, new non-WSJT-X judged by CALL-CHECK, lost, CPU-s per cycle (mean and P95), wall median / P95 / max, and the cycles where the budget stopped a round.
 4. **Stated up front, so the reading is not bent afterwards:** CPU has decided this kind of option before. FG-LOSS (+11 %) and TB-START (+5.8 %) were refused partly on CPU, for gains of about 0.12–0.2 pp. **An arm at +35 % CPU would need to be clearly above §2's 150 a night** for me to recommend it as a default. Below that, it goes to the Captain as data, with no recommendation.
 
+## 6. Stage 2 ruled, 2026-12-13 13:24Z (`date -u` 13:24:42Z, Architect)
+
+**Reads:** QA `qa/rr-study/2026-12-13-1325-qa-to-architect-search-probe-stage2.md` (`f8320ae5`). Whole night, 2,439 cycles, on the Product Owner's "go".
+
+1. **Result ACCEPTED.** BOTH (256/7) against base:
+   - **+43 new matched, 1 lost (net +42)**;
+   - 17 new non-WSJT-X rows, of which 16 pass CALL-CHECK and 1 fails;
+   - CPU **+36 %** mean (+16 % at P95); wall median 609 → 751 ms, max 1,358 ms of a 12.75 s budget; no budget stop.
+   - B8 is the same search (the 256 cap binds in almost every cycle at either threshold).
+2. **By §5.4, this goes to the Captain as data, with no recommendation.** 42 net is about 0.08 % of WSJT-X's decodes, well short of 150.
+   - **For comparison**, the CPU history: FG-LOSS (+11 % CPU) and TB-START (+5.8 %) were refused at about 0.12–0.2 pp. This option is less gain for more CPU than either.
+3. **§11 #4 is answered:** with the engine's limits as they are (cap ≤ 256), widening the candidate search recovers about 42 a night. A cap above 256 needs a native change and was not measured. Of the 151, most stay out of reach at 256/7.
+4. **Not measured, and the only cheap point left:** CAP alone (256/10) gave 6 on the 105 cycles at +4 % CPU in Stage 1. It was not run on the whole night. I do not propose running it: even several times 6 is far below any line set today.
+
+### Options for the Captain
+
+| option | what changes | gain | cost |
+|---|---|---|---|
+| **Leave the defaults** (cap 140, threshold 10) | nothing | — | — |
+| **Cap 256 + threshold 7 as the default** | two settings, unit tests, `pre_merge_check` | about +42 matched a night (+16 CALL-CHECK passes, 1 fail) | about 36 % more decoder CPU, every cycle |
+
+Either way, §11 #4 is then closed. What is left on the Tier 1 list is #3 (FG-LOSS / TB-START re-read), #6 (3.0.2's false-decode filter, a 15-minute code read), #7 (contest types, waits for a recording) and #8 (CPU, parked).
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
