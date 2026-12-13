@@ -1,0 +1,62 @@
+{
+ "info": {
+  "cycles": 2439,
+  "cycles_in_night": 2439,
+  "counts": {
+   "AMP S": 22436,
+   "AMP W": 190395,
+   "COH W": 190395,
+   "VSIGN positions": 2703,
+   "VSIGN no word": 120,
+   "VSIGN same": 2548,
+   "P-WEAK": 190395,
+   "P-STRONG": 22436,
+   "B6": 3777,
+   "shipped-only type words": 24980,
+   "shipped-only type payloads without text": 851,
+   "route control": 200,
+   "route control same text": 200
+  },
+  "delta_s": 0.6999999284744263,
+  "wall_s": 904.2,
+  "workers": 14,
+  "shipped_sha256": "75c078856a4d290fbe0c3e659940cc2c4b589a5755d13a9e134106c913c353d7",
+  "ref_sha256": "0ef023d55a381db9da5ccd209d4b720f1b902ed1e1e55b9c8ea6cfd114d1d77b",
+  "probe_sha256": "5eb4af3a8c272ff666eabe73e476a6b2de91c6917174e8ba1979974415ddab61",
+  "words_sha256": "f7ab2daf30ef523e1fe1447f2d38c505b4d9386f11fdff5758b224f104b3eaf9",
+  "script_sha256": {
+   "gate_wide.py": "28ea9cf13b4c4d3cab02f43ccb42e426622311976b962e9d8f75b5ceaf5162b5",
+   "bm_study.py": "6d97112e13b8b9c97573c1b3fb0491ab99ef53febd83bfc8ddc667c01aa1807f",
+   "bm_report.py": "a74964b91c872df9749d3b8c32ade7809f38ef63a174f782a0ac1ecf57acedd8"
+  }
+ },
+ "filter_assemblies_sha256": [
+  [
+   "OpenWSFZ.Ft8.dll",
+   "83cbc28cb0ea7db734013e3fd90acdafd74214134cad313d60759036d2cfe3f1"
+  ],
+  [
+   "OpenWSFZ.Abstractions.dll",
+   "6ae8a14be128b4b46a82dbc52150f2b95288b22dd6cf0624ac16a2e08bdac70c"
+  ]
+ ],
+ "checks": {
+  "Cplus_tier4_words": 10452,
+  "Cplus_reproduced": 10452,
+  "Cplus_share": 1.0,
+  "Cplus_pass": true,
+  "Vsign_positions": 2703,
+  "Vsign_same_word": 2548,
+  "Vsign_share": 0.9427,
+  "Vsign_pass": false,
+  "Vsign_no_word": 120,
+  "Vsign_other_word": 35,
+  "route_control": 200,
+  "route_control_same_text": 200,
+  "Cgate_replayed_published": 586,
+  "Cgate_live_published": 468,
+  "Cgate_live_gated_out": 9742,
+  "Cgate_ratio": 1.2521,
+  "Cgate_pass": false
+ }
+}
