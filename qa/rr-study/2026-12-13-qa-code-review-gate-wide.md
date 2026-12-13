@@ -1,6 +1,6 @@
 # QA code review: GATE-WIDE harness
 
-Reviewed-commit: 53d8e3c64c8dd74254d3986653e9f97897ab1f32
+Reviewed-commit: 4f7debaaefa445be72afb1b8bbc61d15b78d474d
 
 Verdict: APPROVED
 
@@ -19,3 +19,5 @@ Where the harness departs from, or completes, the spec:
 - **A row with a grid whose sender gave no other grid** has no T-GRID; with no T-PAIR either it is NJ.
 - **CRC (amendment 1 point 4):** `ftz_osd_decode` already returns only CRC-14-valid, non-zero words (`ftz_osd.c`, step 4), so QA's (k) point 4 was wrong. The harness asserts the CRC with the library's own check instead of filtering.
 - **CPU** times the native call only; the amp-LLR build (a 58 × 8 table) is not included.
+
+**Second review, after the first 40-cycle smoke run (first reviewed at `53d8e3c6`).** C+ failed at 82 %: every miss was a word the harness produced but the reference library could not render (RTTY Roundup, DXpedition: types added after it was built, shim 20260089/91). Those two types now get their text from the shipped decoder itself (the payload synthesised as a clean signal and decoded; no build); 200 words of other types go the same way as a control. V-SIGN is now split into "no word" and "another word". No bar, position, arm or judge changed.
