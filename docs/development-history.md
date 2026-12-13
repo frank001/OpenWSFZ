@@ -89,3 +89,4 @@ separately archived). Rows below `osd-sign-fix` give the merge date of the pull 
 | decode callsign filter | A text filter in the waterfall bar (v1.16) | 2026-12-11 | ✅ merged |
 | Hound mode UI | Fox rows, click to call, worked tag (v1.17) | 2026-12-12 | ✅ merged |
 | START-CUT retry (#347) | A second attempt for strong signals whose start is missing, on by default (v1.18) | 2026-12-12 | ✅ merged |
+| OSD-RESCUE (#347) | A second-order OSD for strong candidates that fail, published only for calls already heard, on by default (v1.19) | 2026-12-13 | ✅ merged |

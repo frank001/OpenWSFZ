@@ -20,9 +20,9 @@ Confirm FR-170 to FR-174 are free in `origin/main`'s `REQUIREMENTS.md`; otherwis
 
 ## 3. Not the Developer's (QA)
 
-- [ ] 3.1 HK-039 review record; `pre_merge_check` once in a new scratch worktree.
-- [ ] 3.2 The one replay (spec §3): night `20261205_2153`, whole night, OFF against ON, one binary.
-- [ ] 3.3 One combined PR with the study records; the Captain's go before any push.
+- [x] 3.1 HK-039 review record; `pre_merge_check` once in a new scratch worktree.
+- [x] 3.2 The one replay (spec §3): night `20261205_2153`, whole night, OFF against ON, one binary.
+- [x] 3.3 One combined PR with the study records; the Captain's go before any push.
 
 ## 4. Amendment 2 (spec §4b, design D10; D7 is void)
 
