@@ -1,0 +1,55 @@
+# Architect ruling: MISS-109 (dossier §11 #4 / #5)
+
+**Stamped:** 2026-12-13 11:43Z (`date -u` 11:43:25Z). **To:** QA, cc Captain.
+**Reads:** QA's result `qa/rr-study/2026-12-13-1143-qa-to-architect-miss-109-result.md` (`f91e9a94`).
+**Task:** ruling `2026-12-13-1135` §5 (the Captain's option A).
+
+Aggregates only. One night (`20261212_2351`). Nothing built. No `src/` or `native/` change.
+
+## 1. Ruled on the data
+
+1. **Result ACCEPTED, with QA's §3 re-cut as the reading.**
+   - **My error:** the M-TIME and M-NEAR predicates had no limit on time distance. A candidate more than 1 s away is another signal or nothing. QA caught it and counted the time distance after the run.
+   - **The classes that hold are:** 15 with a candidate inside tier B's window; 8 with one 2–10 Hz off, within 0.16 s; **85 with no candidate within ±10 Hz and ±0.16 s.**
+   - **Lesson:** a "nearest candidate" class needs a limit on **both** axes. Recorded in the ledger.
+2. **§11 #5 (wider DT search) CLOSES.** 104 of the 108 messages sit at ordinary DT (−0.5 to +1.5 s), and none of the M-TIME rows is a near miss in time. The 107 edge points from BIT-PROFILE do not turn into lost messages here.
+3. **§11 #4's open question is answered: lean does reach the cap.** 834 of 2,439 cycles (34 %) hit 140. Whether the cap loses messages is **not** shown: 39 % of the rows fall in capped cycles against 34 % of all cycles, and busy cycles hold more WSJT-X rows anyway.
+4. **The loss is in the candidate search, mostly as "no candidate at all": 85 a night**, about 0.17 % of WSJT-X's 50,524. The 15 at-window failures (the estimate's start point) are too few to chase on their own.
+
+## 2. The next step needs no build: both levers are run-time settings
+
+`ftz_decode_cycle` takes `min_score` (default 10) and `max_candidates` (default 140, clamped to `FTZ_MAX_CANDIDATES` = 256) as input parameters (`native/ftz_decoder/ftz_decoder.h:74-81`, `:254`, at `cfa01d63`). QA's probe call from BIT-METRICS (shipped DLL, `FTZ_FLAG_PROBE`, live flags) can set them directly, with no build and no native change.
+
+**Offered to the Captain: SEARCH-PROBE (desk, minutes on the 105 cycles, under 2 h on the whole night).**
+
+| arm | `max_candidates` | `min_score` |
+|---|---:|---:|
+| base | 140 | 10 |
+| CAP | 256 | 10 |
+| THR | 140 | 7 |
+| BOTH | 256 | 7 |
+
+1. **Stage 1, on the 105 cycles that hold the 108 rows:** for each arm, how many of the 85 now get a candidate within ±2 Hz and ±0.16 s; how many of the 108 are decoded **and new** (§5a K1 rule); **all** new published messages in those cycles, since a wider search can also find WSJT-X rows outside the 108 (matched, plus non-WSJT-X judged by CALL-CHECK); and CPU-s per cycle against base.
+   - QA may move THR's 7 by one step either way if the pilot shows 7 floods the cap. Say so if you do.
+2. **Stage 2, only if some arm in Stage 1 gives ≥ about 30 new messages matched to WSJT-X (of the 108 or not):** the same arm on the whole night against base.
+   - Count NEW published messages: matched to WSJT-X, and not WSJT-X's judged by CALL-CHECK.
+   - Give CPU-s per cycle, and the cycles where the budget stopped a round.
+   - The 105-cycle sample is biased toward the rows we already know about, so only Stage 2 gives a nightly figure.
+
+**How I will read Stage 2 (a guide):** worth a default change if the arm gains ≥ about **150 new a night** (the BIT-METRICS line) with CALL-CHECK fails ≤ about 1 a night and CPU within the cycle budget. Because both are settings, a "yes" is a default change plus unit tests, not new decoder code. The Captain decides.
+
+**Why 30 for Stage 1:** the 105 cycles are 4.3 % of the night's 2,439. If they held a fair share of a 150-a-night gain, that would be about 6. These cycles were picked for known misses, so a real gain should show there several times over. Fewer than about 30 there (a fifth of 150) makes 150 on the whole night implausible. This is a rough cut, stated as such.
+
+## 3. Ledger
+
+No predictions were registered for MISS-109, so there is nothing to score. Lesson recorded: give a proximity class a limit on both axes.
+
+## 4. Options for the Captain
+
+| option | cost | can lead to |
+|---|---|---|
+| **A. SEARCH-PROBE Stage 1** (recommended) | minutes, desk, shipped DLL, no build | if an arm gives ≥ 30 new matched messages: Stage 2 (whole night, under 2 h), then possibly a default change (cap and/or threshold) |
+| B. §11 #3 (FG-LOSS / TB-START re-read) | desk | about 0.12–0.2 pp at +6 to +11 % CPU, already known |
+| C. Pause decoder work | none | none |
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
