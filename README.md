@@ -215,8 +215,8 @@ the correction in issue [#215](https://github.com/frank001/OpenWSFZ/issues/215).
 - **Decode path log (v1.22)** — with `ALL.TXT` logging on, `decode-paths.csv` beside it says which part of the
   decoder delivered each row (and which weak-signal rows were held back), with no message text or callsigns.
   On by default; set `decodeLog.pathLog` to `false` to turn it off.
-- **A deeper weak-signal rescue (v1.23, off by default)** — set `decoder.osdRescueOrder3` to `true` and the
-  ordered-statistics rescue of strong signals that failed tries more alternatives. Its rows pass the same checks as
+- **A deeper weak-signal rescue (v1.23)** — the ordered-statistics rescue of strong signals that failed now tries
+  more alternatives. On by default; set `decoder.osdRescueOrder3` to `false` to turn it off. Its rows pass the same checks as
   the other rescue rows; `decode-paths.csv` labels those it alone could reach `OSD-RESCUE3`.
 - **Signals at the edge of the slot (v1.8)** — a signal that starts before the 15 s window or ends after it is now
   subtracted too, so a weaker signal under it can be decoded, and the search starts about 2 s early instead of 1.6 s.

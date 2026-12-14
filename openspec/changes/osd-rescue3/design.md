@@ -18,7 +18,7 @@ The order is a parameter of the decode (2 or 3). Do not copy the function. The v
 
 ## D5. Config
 
-`decoder.osdRescueOrder3`, default false, absent reads false, explicit true survives a Settings-page save (the overlay merges sections; test it). Read at startup and applied from the next cycle on a config change, as `osdRescue` is (`Program.cs`).
+`decoder.osdRescueOrder3`, default true (Captain, 2026-12-14), absent reads true, an explicit value (false included) survives a Settings-page save (the overlay merges sections; test it). Read at startup and applied from the next cycle on a config change, as `osdRescue` is (`Program.cs`).
 
 ## D6. Test export
 
