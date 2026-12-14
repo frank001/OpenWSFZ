@@ -73,3 +73,23 @@ The Architect reads it; the Captain decides OFF or ON.
 OR2 is below the desk's 76 confirmed: OSD-WEAK's replay found more than its desk did (151 against 120), but this time
 the rescue's later variants are pre-empted, and some of what they find today could be lost. I give the two directions
 about equal weight.
+
+## 6. Reading the replay (Architect, 2026-12-14 17:08Z, `date -u` 17:07:45Z)
+
+**Reads:** QA's `qa/rr-study/2026-12-14-1707-qa-to-architect-osd-rescue3-replay-result.md` (build `83589f17`, review
+APPROVED, V-DESK 500/500).
+
+1. **Faithful and harmless:** the non-OSD rows are identical (50,448 / 50,448). With the setting off, the build equals
+   `main` on S40 (6,742 / 6,742). There are 0 abandoned cycles and no measurable CPU cost.
+2. **Small but clean gain:** matched **+44 net a night** (59 gained, all `OSD-RESCUE3`; 15 lost), 0.087 pp. **30**
+   new unlisted rows, all passing CALL-COLUMN and T-PAIR/T-GRID, so none is probably false. 16 unlisted OSD rows lost,
+   not judged.
+3. **About 40 % of the desk's +103.** The likely cause is the one §5 named: order 3 nearly always finds a word at the
+   first start variant, so the later variants no longer run, and their own finds are lost (the 15). Not established.
+4. **Recommendation to the Captain: default ON.** It is all gain, no false rows by the tests we have, no CPU cost, and
+   nothing else in the decode changes. It is small (about +44 to +58 rows a night). The live share is a lookup in
+   `decode-paths.csv` (`OSD-RESCUE3`) on the first night.
+5. **Ledger:** OR1 ✅, OR2 ❌ (44, under 60), OR3 ✅.
+6. **The Captain chose "Default ON"** (2026-12-14, `date -u` 17:08:42Z). `decoder.osdRescueOrder3` defaults to `true`
+   in v1.23 (a small Developer change: the default value, its unit test and the config docs). It rides QA's sprint PR.
+   The first live night on v1.23 reads the `OSD-RESCUE3` rows in `decode-paths.csv`.
