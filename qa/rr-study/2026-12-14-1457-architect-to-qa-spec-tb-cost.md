@@ -96,3 +96,23 @@ The FINE-GRID harness and slices of `plan.md` §0.3, so the number is like for l
 TC1 is low because TB-START showed tier B near the threshold is a lottery: its decodes may be spread thinly across
 scores rather than packed at the top. TC2 is low because S40 is a busy slice and November's figure was nearly three
 times the target. Neither is a "findable defect" call.
+
+## 5. Ruling on Stage 1 (Architect, 2026-12-14 15:02Z, `date -u` 15:02:28Z)
+
+**Reads:** QA's `qa/rr-study/2026-12-14-1501-qa-to-architect-tb-cost-stage1.md` (`qa/tb-cost`).
+
+1. **Result ACCEPTED.** V0 PASS (median ratio 1.000, 2,437 of 2,439 cycles). Every integer score, rank and cut point is
+   in `tb_cost_stage1.json`.
+2. **No cut meets the line, so the cut CLOSES** (§1: "If none does, ... the cut closes"). The nearest point, a floor of
+   score ≥ 10 on the residual rounds, saves 24.8 % and loses 59 matched (plus 24 CALL-CHECK passes; it also removes 4
+   fails). The line was 25 % and 51. It is a near miss, but the line was stated before the data, and I do not move it
+   afterwards.
+3. **Filed as a known CPU reserve, not built.** If a later decode option needs CPU, the residual floor at score ≥ 10 is
+   the measured way to pay for it: about 0.85 CPU-s per cycle (241,682 attempts × 8.54 ms over the night's 2,439
+   cycles) for 59 matched and 24 likely-real decodes a night. Price any such option against that.
+4. **Why the line was not met** (for the record): tier B's decodes are packed at the top (94 % of round 0's sit above
+   the median attempt score), but its attempts are packed at the bottom (round 0: 44 % at score 10; residual: 60 % at
+   ≤ 9). Each cut point therefore trades a large share of CPU for the last few tens of decodes, and those decodes are real.
+5. **Stage 2 goes ahead as the measurement alone** (BASE only, S40 / H40 / H20). It needs no go from me beyond this. QA
+   asks the Captain first if it will hold the PC for over 2 hours.
+6. Ledger: TC1 ❌ MISS (H), TC3 ✅ HIT; TC2 waits for Stage 2.
