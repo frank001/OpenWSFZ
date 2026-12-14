@@ -1,0 +1,4 @@
+{"pid": 14384, "exe": "D:\\Projects\\claude\\_run-main\\src\\OpenWSFZ.Daemon\\bin\\Release\\net10.0\\win-x64\\publish\\OpenWSFZ.Daemon.exe", "config": "D:\\Projects\\claude\\OpenWSFZ\\worktrees\\qa\\qa\\endurance\\path-night-config\\config.json", "port": 8080, "t": "2026-12-13T21:33:00Z", "kind": "daemon_start"}
+{"start": "2026-12-13T21:33:18Z", "end": "2026-12-14T07:00:00Z", "t": "2026-12-13T21:33:18Z", "kind": "window_open"}
+{"why": "window end", "t": "2026-12-14T07:00:49Z", "kind": "daemon_stop"}
+{"exit_code": 0, "out_name": "20261213_2133_endurance_run-gathered", "t": "2026-12-14T07:01:11Z", "kind": "gathered"}
