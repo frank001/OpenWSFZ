@@ -90,3 +90,6 @@ APPROVED, V-DESK 500/500).
    nothing else in the decode changes. It is small (about +44 to +58 rows a night). The live share is a lookup in
    `decode-paths.csv` (`OSD-RESCUE3`) on the first night.
 5. **Ledger:** OR1 ✅, OR2 ❌ (44, under 60), OR3 ✅.
+6. **The Captain chose "Default ON"** (2026-12-14, `date -u` 17:08:42Z). `decoder.osdRescueOrder3` defaults to `true`
+   in v1.23 (a small Developer change: the default value, its unit test and the config docs). It rides QA's sprint PR.
+   The first live night on v1.23 reads the `OSD-RESCUE3` rows in `decode-paths.csv`.
