@@ -13,9 +13,9 @@ public sealed class PathLogDecoderTests
 {
     private static readonly DateTime T0 = new(2026, 12, 13, 12, 0, 0, DateTimeKind.Utc);
 
-    private sealed record Row(string Message, byte Tier, byte Origin = LeanOrigin.None, byte Round = 0);
+    internal sealed record Row(string Message, byte Tier, byte Origin = LeanOrigin.None, byte Round = 0);
 
-    private sealed class Fake : IFt8NativeInterop
+    internal sealed class Fake : IFt8NativeInterop
     {
         public Queue<Row[]> Cycles { get; } = new();
         public List<LeanCycleParams> Requests { get; } = [];
@@ -63,7 +63,7 @@ public sealed class PathLogDecoderTests
             => throw new NotSupportedException();
     }
 
-    private static float[] Pcm()
+    internal static float[] Pcm()
     {
         var pcm = new float[180_000];
         for (int i = 0; i < pcm.Length; i++) pcm[i] = (i & 1) == 0 ? 0.01f : -0.01f;
@@ -87,6 +87,7 @@ public sealed class PathLogDecoderTests
     [InlineData(LeanTier.Qso, LeanOrigin.None, null, DecodePath.QsoAp)]
     [InlineData(LeanTier.Osd, LeanOrigin.OsdRescue, null, DecodePath.OsdRescue)]
     [InlineData(LeanTier.Osd, LeanOrigin.OsdWeak, null, DecodePath.OsdWeak)]
+    [InlineData(LeanTier.Osd, LeanOrigin.OsdRescue3, null, DecodePath.OsdRescue3)]
     [InlineData(LeanTier.Osd, LeanOrigin.None, null, DecodePath.Unknown)]
     [InlineData(LeanTier.A, LeanOrigin.None, Ft8Decoder.PathTemplate, DecodePath.Template)]
     public void PathNames(byte tier, byte origin, int? pathOverride, DecodePath expected)

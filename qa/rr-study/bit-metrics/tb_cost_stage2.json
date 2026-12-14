@@ -1,0 +1,98 @@
+{
+ "match_rule_check": {
+  "ours": 6469,
+  "matched_by_my_rule": 6167,
+  "recorded_ours": 6469,
+  "recorded_matched": 6115
+ },
+ "libft8_sha256": "5edbead34fa884dbeb83cee0f53b4d74822a00529ed74c920605aa7ae05d52e7",
+ "slices": {
+  "S40": {
+   "cycles": 170,
+   "process_cpu_s_per_cycle": 8.175,
+   "decoder_cycle_stats_cpu_s_mean": 6.63,
+   "last_p95_ms": 1086,
+   "wall_median_ms": 941,
+   "wall_max_ms": 1151,
+   "abandoned_cycles": 0,
+   "ours": 6712,
+   "matched": 6285,
+   "wsjtx": 6773,
+   "rate_pct": 92.795,
+   "ours_only_pct": 6.304,
+   "within_target_6_31": false,
+   "november_cpu_rate_oursonly_p95": [
+    18.058,
+    90.285,
+    5.227,
+    2569
+   ],
+   "harness_stdout": "done: 171 cycles, warnings+errors=0"
+  },
+  "H40": {
+   "cycles": 240,
+   "process_cpu_s_per_cycle": 8.342,
+   "decoder_cycle_stats_cpu_s_mean": 6.521,
+   "last_p95_ms": 1129,
+   "wall_median_ms": 975,
+   "wall_max_ms": 1220,
+   "abandoned_cycles": 0,
+   "ours": 9383,
+   "matched": 8232,
+   "wsjtx": 8983,
+   "rate_pct": 91.64,
+   "ours_only_pct": 12.813,
+   "within_target_6_31": false,
+   "november_cpu_rate_oursonly_p95": [
+    16.874,
+    89.291,
+    8.316,
+    2414
+   ],
+   "harness_stdout": "done: 241 cycles, warnings+errors=0"
+  },
+  "H20": {
+   "cycles": 240,
+   "process_cpu_s_per_cycle": 7.94,
+   "decoder_cycle_stats_cpu_s_mean": 6.248,
+   "last_p95_ms": 1110,
+   "wall_median_ms": 947,
+   "wall_max_ms": 1196,
+   "abandoned_cycles": 0,
+   "ours": 9178,
+   "matched": 8239,
+   "wsjtx": 9154,
+   "rate_pct": 90.004,
+   "ours_only_pct": 10.258,
+   "within_target_6_31": false,
+   "november_cpu_rate_oursonly_p95": [
+    16.881,
+    86.88,
+    8.237,
+    2540
+   ],
+   "harness_stdout": "done: 241 cycles, warnings+errors=0"
+  }
+ },
+ "script_sha256": "721dfd87b9a2f80bb797098900aa4bdd0cc7c31738764e60a66c55e9a36c0976",
+ "november_rescored_with_this_match_rule": {
+  "S40": {
+   "ours": 6469,
+   "matched": 6167,
+   "rate_pct": 91.053,
+   "ours_only_pct": 4.459
+  },
+  "H40": {
+   "ours": 8768,
+   "matched": 8040,
+   "rate_pct": 89.502,
+   "ours_only_pct": 8.104
+  },
+  "H20": {
+   "ours": 8707,
+   "matched": 8028,
+   "rate_pct": 87.699,
+   "ours_only_pct": 7.418
+  }
+ }
+}

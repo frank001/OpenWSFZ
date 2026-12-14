@@ -932,8 +932,10 @@ extern "C" {
  *              ftz_test_osd_weak, ftz_test_payload_from_codeword, ftz_test_v3_llr. Flag off: as 20260093.
 *   20260095 - PATH-LOG (FR-183): ftz_params_t gains out_origin (params version 9, 112 bytes): NULL, or cap bytes that receive per result whether it came from the start-cut
  *              retry, the OSD rescue or OSD-WEAK (FTZ_ORIGIN_*). Written only; no decode, tier or result changes. No new export.
+ *   20260096 - OSD-RESCUE3 (FR-185, FR-186): new flag FTZ_FLAG_OSD_RESCUE_ORDER3 = 8192 (acts only with FTZ_FLAG_OSD_RESCUE): the rescue's OSD searches order 3; new origin
+ *              FTZ_ORIGIN_OSD_RESCUE3 = 4 for a word that needed three flips. Params version stays 9. Test exports ftz_test_osd3, ftz_test_osd_rescue3. Flag off: as 20260095.
 */
-#define FT8_SHIM_VERSION 20260095
+#define FT8_SHIM_VERSION 20260096
 
 /* One decoded FT8 message. sizeof(FT8Result) == 48. */
 typedef struct

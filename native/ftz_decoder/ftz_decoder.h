@@ -51,6 +51,7 @@ extern "C" {
 #define FTZ_START_RETRY_MIN_SCORE 14   /* about the 10th percentile of the sync score of the isolated strong misses the retry is meant for (night 20261205_2153) */
 #define FTZ_FLAG_OSD_RESCUE       2048 /* OSD-RESCUE (FR-170, #347): last in round 0, a candidate with sync score at or above FTZ_START_RETRY_MIN_SCORE that no tier decoded is retried with amplitude likelihoods, belief propagation and an order-2 OSD. The result is RETURNED ONLY: native does nothing else with it (decoder.osdRescue) */
 #define FTZ_FLAG_OSD_WEAK         4096 /* OSD-WEAK (FR-176): last in round 0, after the OSD rescue, a candidate with sync score BELOW FTZ_START_RETRY_MIN_SCORE that no tier decoded and on which tier B ran V3's belief propagation without a CRC-valid word gets ONE order-2 OSD of those V3 likelihoods. Same return-only rows and tier (FTZ_TIER_OSD) as the rescue, at tier B's refined frequency and time; independent of FTZ_FLAG_OSD_RESCUE (decoder.osdWeak) */
+#define FTZ_FLAG_OSD_RESCUE_ORDER3 8192 /* OSD-RESCUE3 (FR-185): with FTZ_FLAG_OSD_RESCUE, the rescue's OSD searches order 3 instead of order 2; without it, nothing. OSD-WEAK ignores it (decoder.osdRescueOrder3) */
 #define FTZ_FLAG_QSO_AP           256  /* QSO-AP (params version 8): one extra BP-only attempt per eligible candidate with MyCall (payload bits 0-27) and HisCall (29-56) forced, before CQ-AP; params.ap_mycall / ap_hiscall */
 #define FTZ_FLAG_PROBE            128  /* SUB-PROBE (params version 6): test-only diagnostic; fill the caller's ftz_probe_t. OFF: nothing is allocated or computed. ON: the published decodes are byte-identical */
 
@@ -65,6 +66,7 @@ extern "C" {
 #define FTZ_ORIGIN_START_CUT  1   /* tier A, from the retry with the message start blanked (FR-167)         */
 #define FTZ_ORIGIN_OSD_RESCUE 2   /* tier OSD, the rescue of a strong candidate (FR-170)                    */
 #define FTZ_ORIGIN_OSD_WEAK   3   /* tier OSD, the one decode of a weak candidate (FR-176)                  */
+#define FTZ_ORIGIN_OSD_RESCUE3 4  /* tier OSD, a rescue word that needed exactly three flipped basis bits (FR-186) */
 
 /* Which tier produced a result (the optional out_tiers array of ftz_decode_cycle). */
 #define FTZ_TIER_A   0
@@ -351,6 +353,11 @@ int ftz_test_start_retry(const float* llr174, int max_iterations, uint8_t* paylo
  * start by the variant that succeeded (0, 4, 8, 12, 16, 20) and writes payload10, or -1. */
 int ftz_test_osd(const float* llr174, uint8_t* plain174);
 int ftz_test_osd_rescue(const float* llr174, int max_iterations, uint8_t* payload10);
+
+/* OSD-RESCUE3 (FR-185, FR-186) test exports. ftz_test_osd3: the order-<=3 decode alone, returns 1 or 0 as ftz_test_osd does; flips receives the basis bits flipped
+ * (0 to 3). ftz_test_osd_rescue3: ftz_test_osd_rescue with the order-3 OSD; origin receives FTZ_ORIGIN_OSD_RESCUE or FTZ_ORIGIN_OSD_RESCUE3. */
+int ftz_test_osd3(const float* llr174, uint8_t* plain174, int* flips);
+int ftz_test_osd_rescue3(const float* llr174, int max_iterations, uint8_t* payload10, uint8_t* origin);
 
 /* OSD-WEAK (FR-176) test exports. ftz_osd_weak_eligible: 1 when the cycle would try this candidate (pure; the cycle itself calls it): the flag, an ordinary cycle's
  * round 0, no tier result, tier B's V3 run held without a CRC-valid word, and a sync score below FTZ_START_RETRY_MIN_SCORE. ftz_test_osd_weak: the one order-2 OSD on

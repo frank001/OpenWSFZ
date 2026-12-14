@@ -917,6 +917,7 @@ app.Lifetime.ApplicationStarted.Register(() =>
     ft8Decoder.SetCoherentFallbackAudio(initialDecoder.CoherentFallbackAudio);   // COH-FB-AUDIO: default Both (key absent = Both); read once per cycle
     ft8Decoder.SetStartCutRetry(initialDecoder.StartCutRetry);   // START-CUT (FR-168): default true (key absent = ON; explicit false = off)
     ft8Decoder.SetOsdRescue(initialDecoder.OsdRescue);   // OSD-RESCUE (FR-174): default true (key absent = ON; explicit false = off); read once per cycle
+    ft8Decoder.SetOsdRescueOrder3(initialDecoder.OsdRescueOrder3);   // OSD-RESCUE3 (FR-185): default true
     ft8Decoder.SetOsdWeak(initialDecoder.OsdWeak);       // OSD-WEAK (FR-177): default true (key absent = ON; explicit false = off); read once per cycle
     ft8Decoder.SetOsdShowUnconfirmed(initialDecoder.OsdShowUnconfirmed);   // OSD-ACT (FR-181): default false; read once per cycle
     ft8Decoder.SetCoherentFallbackPrimaryUngated(initialDecoder.CoherentFallbackPrimaryUngated);   // T1-ROUND0 (FR-152): default true (key absent = ON; explicit false = off)
@@ -1011,6 +1012,7 @@ configStore.OnSaved += newConfig =>
     ft8Decoder.SetCoherentFallbackAudio(dec.CoherentFallbackAudio);   // COH-FB-AUDIO: next cycle
     ft8Decoder.SetStartCutRetry(dec.StartCutRetry);   // START-CUT (FR-168): next cycle
     ft8Decoder.SetOsdRescue(dec.OsdRescue);   // OSD-RESCUE (FR-174): next cycle
+    ft8Decoder.SetOsdRescueOrder3(dec.OsdRescueOrder3);   // OSD-RESCUE3 (FR-185): default true
     ft8Decoder.SetOsdWeak(dec.OsdWeak);       // OSD-WEAK (FR-177): next cycle
     ft8Decoder.SetOsdShowUnconfirmed(dec.OsdShowUnconfirmed);   // OSD-ACT (FR-181): next cycle
     ft8Decoder.SetCoherentFallbackPrimaryUngated(dec.CoherentFallbackPrimaryUngated);   // T1-ROUND0 (FR-152): next cycle

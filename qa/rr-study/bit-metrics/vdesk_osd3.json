@@ -1,0 +1,15 @@
+{
+ "positions": 500,
+ "same_word": 500,
+ "same_flips": 500,
+ "desk_words_by_flips": {
+  "0": 7,
+  "1": 8,
+  "2": 34,
+  "3": 451
+ },
+ "rescue_same_payload_and_start": 500,
+ "rescue_same_origin": 500,
+ "libft8_sha256": "e11dec96ccc69ca9a9cd23fa7a30348ce0644464dd538fc7fd2457599602f0d4",
+ "pass": true
+}

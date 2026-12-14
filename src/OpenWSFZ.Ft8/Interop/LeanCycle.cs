@@ -21,6 +21,7 @@ namespace OpenWSFZ.Ft8.Interop;
 /// T1-ROUND0 (FR-151): <paramref name="PrimaryUngated"/> carries <c>decoder.coherentFallbackPrimaryUngated</c>: round 0 also publishes a tier-B row whose F1b is above T1 (off by default; independent of the fallback audio mode).
 /// START-CUT (FR-167): <paramref name="StartRetry"/> carries <c>decoder.startCutRetry</c>: round 0 retries a strong candidate that failed tier A with the start of its message blanked (off by default).
 /// OSD-RESCUE (FR-170): <paramref name="OsdRescue"/> carries <c>decoder.osdRescue</c>: last in round 0, strong candidates nothing decoded get the ordered-statistics rescue; its rows are tier <see cref="LeanTier.Osd"/> (off by default).
+/// OSD-RESCUE3 (FR-185): <paramref name="OsdRescueOrder3"/> carries <c>decoder.osdRescueOrder3</c>: the rescue's ordered statistics search order 3; nothing without <paramref name="OsdRescue"/> (off by default).
 /// OSD-WEAK (FR-176): <paramref name="OsdWeak"/> carries <c>decoder.osdWeak</c>: after the rescue, weak candidates nothing decoded get one ordered-statistics decode of tier B's likelihoods; same tier <see cref="LeanTier.Osd"/> (off unless asked here; the setting itself defaults to on).
 /// PATH-LOG: <paramref name="WantOrigin"/> asks for <see cref="LeanCycleOutcome.Origins"/> (and <see cref="LeanRound0.Origins"/>); off, native gets no buffer.
 /// <paramref name="StructSize"/> is a TEST HOOK: the params size native is told, as a caller built against an older params version would (0 = the whole struct).
@@ -32,7 +33,7 @@ internal readonly record struct LeanCycleParams(
     bool NoTierB = false, bool WantResidual = false, bool SkipFits = false, int InjectErrorRound = 0,
     bool Probe = false, int ProbeCapacity = LeanProbe.MaxRows,
     bool Thin = false, int TimeOsr = 0, int FreqOsr = 0,
-    byte[]? QsoApMycall = null, byte[]? QsoApHiscall = null, bool PrimaryUngated = false, bool StartRetry = false, bool OsdRescue = false, bool OsdWeak = false,
+    byte[]? QsoApMycall = null, byte[]? QsoApHiscall = null, bool PrimaryUngated = false, bool StartRetry = false, bool OsdRescue = false, bool OsdWeak = false, bool OsdRescueOrder3 = false,
     bool WantOrigin = false, int StructSize = 0)
 {
     /// <summary>True when both callsigns are given (four bytes each): the native QSO-AP attempt runs.</summary>
@@ -68,6 +69,9 @@ internal static class LeanOrigin
     public const byte StartCut = 1;
     public const byte OsdRescue = 2;
     public const byte OsdWeak = 3;
+
+    /// <summary>A rescue word that needed exactly three flipped basis bits (FR-186).</summary>
+    public const byte OsdRescue3 = 4;
 }
 
 /// <summary>
@@ -139,6 +143,10 @@ internal struct FtzParamsWire
 
     /// <summary><c>FTZ_FLAG_OSD_RESCUE</c> (OSD-RESCUE, FR-170).</summary>
     public const int FlagOsdRescue = 2048;
+
+    /// <summary><c>FTZ_FLAG_OSD_RESCUE_ORDER3</c> (OSD-RESCUE3, FR-185): acts only with <see cref="FlagOsdRescue"/>.</summary>
+    public const int FlagOsdRescueOrder3 = 8192;
+
     /// <summary><c>FTZ_FLAG_OSD_WEAK</c> (OSD-WEAK, FR-176).</summary>
     public const int FlagOsdWeak = 4096;
 

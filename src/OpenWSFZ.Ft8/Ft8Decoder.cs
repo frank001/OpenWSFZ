@@ -190,6 +190,18 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
     /// <summary>OSD-RESCUE (FR-174): whether the rescue is requested now (the read-back of <see cref="SetOsdRescue"/>).</summary>
     public bool OsdRescue => _osdRescue;
 
+    private volatile bool _osdRescueOrder3;
+
+    /// <summary>
+    /// OSD-RESCUE3 (FR-185): sets <c>decoder.osdRescueOrder3</c>. <c>true</c>: the rescue's ordered statistics search order 3; its rows take the same path and the
+    /// same gate. Requested only while <see cref="OsdRescue"/> is on. Read once per cycle.
+    /// </summary>
+    public void SetOsdRescueOrder3(bool enabled)
+        => _osdRescueOrder3 = enabled;
+
+    /// <summary>OSD-RESCUE3 (FR-185): whether it is set now (the read-back of <see cref="SetOsdRescueOrder3"/>).</summary>
+    public bool OsdRescueOrder3 => _osdRescueOrder3;
+
     private volatile bool _osdWeak;   // false until the daemon sets the configured value (default true) before the first cycle
 
     /// <summary>
@@ -657,7 +669,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         LeanTier.B    => DecodePath.B,
         LeanTier.CqAp => DecodePath.CqAp,
         LeanTier.Qso  => DecodePath.QsoAp,
-        LeanTier.Osd  => origin switch { LeanOrigin.OsdRescue => DecodePath.OsdRescue, LeanOrigin.OsdWeak => DecodePath.OsdWeak, _ => DecodePath.Unknown },
+        LeanTier.Osd  => origin switch { LeanOrigin.OsdRescue => DecodePath.OsdRescue, LeanOrigin.OsdWeak => DecodePath.OsdWeak, LeanOrigin.OsdRescue3 => DecodePath.OsdRescue3, _ => DecodePath.Unknown },
         _             => DecodePath.Unknown,
     };
 
@@ -784,13 +796,14 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
         // The cycle's wall-clock budget, as the classic staged decode has it: 13 s less the publish reserve. Tier B and CQ-AP stop between candidates when it is spent,
         // and no subtract-and-retry round starts with less than its reserve left.
         int budgetMs = (int)Math.Max(0, (SubtractionCycleBudget - CoherentFallbackPublishReserve - sw.Elapsed).TotalMilliseconds);
+        bool osdRescue = _osdRescue;   // read once: OSD-RESCUE3 is requested only with the rescue (FR-185)
         var request = new LeanCycleParams(
             threads, cqAp, budgetMs,
             Rounds: true, MaxRounds: effort == DecoderEffort.Fast ? 1 : 0,
             ResidualUngated: residualUngated, ResidualCandidates: residualCands,
             NoTierB: effort == DecoderEffort.Fast, WantResidual: xcOn, SkipFits: true,
             Thin: LeanThin, TimeOsr: LeanTimeOsr, FreqOsr: LeanFreqOsr,
-            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall, PrimaryUngated: primaryUngated, StartRetry: _startCutRetry, OsdRescue: _osdRescue, OsdWeak: _osdWeak,
+            QsoApMycall: qsoApMycall, QsoApHiscall: qsoApHiscall, PrimaryUngated: primaryUngated, StartRetry: _startCutRetry, OsdRescue: osdRescue, OsdRescueOrder3: osdRescue && _osdRescueOrder3, OsdWeak: _osdWeak,
             WantOrigin: true);
 
         // Batch 1 leaves from the native call's round-0 hand-off: the callback (on the native call's thread) only completes this source with a copy; THIS flow publishes.
@@ -896,7 +909,7 @@ public sealed class Ft8Decoder : IModeDecoder, IApConstraintSink, IDisposable
             if (effort != DecoderEffort.Fast && ctx.PublishedDetections.Count > 0 && outcome.Residual is not null)
             {
                 int xcBudgetMs = (int)Math.Max(0, (SubtractionCycleBudget - CoherentFallbackPublishReserve - sw.Elapsed).TotalMilliseconds);
-                var xcRequest = request with { WantResidual = false, BudgetMs = xcBudgetMs, OsdRescue = false, OsdWeak = false, WantOrigin = false };
+                var xcRequest = request with { WantResidual = false, BudgetMs = xcBudgetMs, OsdRescue = false, OsdRescueOrder3 = false, OsdWeak = false, WantOrigin = false };
                 float[] xcResidual = outcome.Residual;
                 IReadOnlyList<LeanXcDetection> xcDetections = ctx.PublishedDetections;
                 LeanCycleOutcome xr;
