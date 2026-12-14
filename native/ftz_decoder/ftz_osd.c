@@ -1,5 +1,5 @@
 /*
- * ftz_osd.c -- an order-2 ordered-statistics decode of FT8's LDPC(174,91) with CRC-14, for the lean decoder's OSD-RESCUE step (FR-170, #347).
+ * ftz_osd.c -- an ordered-statistics decode, order 2 or 3, of FT8's LDPC(174,91) with CRC-14, for the lean decoder's OSD-RESCUE step (FR-170, FR-185, #347).
  *
  * PROVENANCE: OpenWSFZ-original, written 2026-12-12 from the published method (Fossorier and Lin, 1995), with our own desk version
  * qa/decoder-rebuild/osd_desk.py as the reference. No line of WSJT-X is copied or ported, and the vendored osd_decode (patched/ft8/decode.c)
@@ -10,13 +10,16 @@
  *
  *   1. sort the positions by |LLR|, most reliable first (a tie keeps the lower position first);
  *   2. row-reduce the generator, pivots taken in that order: the pivots are the most reliable basis (91 independent positions);
- *   3. order 0 is the codeword that agrees with the hard decisions on the basis; orders 1 and 2 flip one or two basis bits, all of them;
+ *   3. order 0 is the codeword that agrees with the hard decisions on the basis; orders 1, 2 and (if asked) 3 flip one, two or three basis bits, all of them,
+ *      in that order and each ascending, so that of two equally near words the one of the lower order stays;
  *   4. of the candidates whose CRC-14 holds, the one with the smallest soft distance (sum of |LLR| where it differs from the hard decisions).
- * The code and the CRC are linear over GF(2), so each basis row carries its CRC syndrome and all 4,187 candidates are screened with XORs.
+ * The code and the CRC are linear over GF(2), so each basis row carries its CRC syndrome and all 4,187 candidates of order 2 (125,672 of order 3) are screened with XORs.
  * Input convention: positive LLR = bit 1 (ft8_extract_likelihood's). The all-zero word passes CRC-14 and is never returned.
  */
 
 #define FTZ_OSD_W 3     /* 64-bit words of a 174-bit codeword: bit p of the set = position p */
+#define FTZ_OSD_ORDER  2    /* the order of the rescue and of OSD-WEAK as shipped                                  */
+#define FTZ_OSD_ORDER3 3    /* the rescue's with FTZ_FLAG_OSD_RESCUE_ORDER3 (FR-185)                              */
 
 typedef struct
 {
@@ -88,8 +91,9 @@ static void ftz_osd_order(const float* mag, int* order)
     }
 }
 
-/* Keeps word if it is not all zero and nearer to the received values than the best so far (strictly: the first of equals stays). */
-static void ftz_osd_consider(const uint64_t* word, const float* mag, const uint64_t* hard, uint64_t* best, double* best_d)
+/* Keeps word if it is not all zero and nearer to the received values than the best so far (strictly: the first of equals stays). n_flips: the basis bits word was
+ * made by flipping, kept with it. */
+static void ftz_osd_consider(const uint64_t* word, const float* mag, const uint64_t* hard, int n_flips, uint64_t* best, double* best_d, int* best_flips)
 {
     if ((word[0] | word[1] | word[2]) == 0) return;
     double d = 0.0;
@@ -98,13 +102,14 @@ static void ftz_osd_consider(const uint64_t* word, const float* mag, const uint6
     if (*best_d < 0.0 || d < *best_d)
     {
         *best_d = d;
+        *best_flips = n_flips;
         memcpy(best, word, sizeof(uint64_t) * FTZ_OSD_W);
     }
 }
 
-/* llr174: positive = bit 1. plain174: the codeword, one byte per bit. Returns 1 when a CRC-valid, non-zero codeword of order <= 2 exists, else 0 (also for a
- * non-finite input). */
-static int ftz_osd_decode(const float* llr174, uint8_t* plain174)
+/* llr174: positive = bit 1. plain174: the codeword, one byte per bit. max_order: FTZ_OSD_ORDER or FTZ_OSD_ORDER3. Returns 1 when a CRC-valid, non-zero codeword of
+ * order <= max_order exists, else 0 (also for a non-finite input). flips, if not NULL, receives the number of basis bits flipped for the returned word. */
+static int ftz_osd_decode(const float* llr174, int max_order, uint8_t* plain174, int* flips)
 {
     float mag[FTX_LDPC_N];
     uint64_t hard[FTZ_OSD_W] = { 0, 0, 0 };
@@ -132,22 +137,36 @@ static int ftz_osd_decode(const float* llr174, uint8_t* plain174)
 
     uint64_t best[FTZ_OSD_W] = { 0, 0, 0 };
     double best_d = -1.0;
+    int best_flips = 0;
     uint64_t word[FTZ_OSD_W];
-    if (s0 == 0) ftz_osd_consider(c0, mag, hard, best, &best_d);
+    if (s0 == 0) ftz_osd_consider(c0, mag, hard, 0, best, &best_d, &best_flips);
     for (int i = 0; i < FTX_LDPC_K; ++i)
     {
         if ((b.syn[i] ^ s0) != 0) continue;
         for (int w = 0; w < FTZ_OSD_W; ++w) word[w] = c0[w] ^ b.row[i][w];
-        ftz_osd_consider(word, mag, hard, best, &best_d);
+        ftz_osd_consider(word, mag, hard, 1, best, &best_d, &best_flips);
     }
     for (int i = 0; i < FTX_LDPC_K; ++i)
         for (int j = i + 1; j < FTX_LDPC_K; ++j)
         {
             if ((b.syn[i] ^ b.syn[j] ^ s0) != 0) continue;
             for (int w = 0; w < FTZ_OSD_W; ++w) word[w] = c0[w] ^ b.row[i][w] ^ b.row[j][w];
-            ftz_osd_consider(word, mag, hard, best, &best_d);
+            ftz_osd_consider(word, mag, hard, 2, best, &best_d, &best_flips);
         }
+    if (max_order >= FTZ_OSD_ORDER3)
+        for (int i = 0; i < FTX_LDPC_K; ++i)
+            for (int j = i + 1; j < FTX_LDPC_K; ++j)
+            {
+                const uint16_t need = (uint16_t)(b.syn[i] ^ b.syn[j] ^ s0);     /* the third row's syndrome must be this */
+                for (int k = j + 1; k < FTX_LDPC_K; ++k)
+                {
+                    if (b.syn[k] != need) continue;
+                    for (int w = 0; w < FTZ_OSD_W; ++w) word[w] = c0[w] ^ b.row[i][w] ^ b.row[j][w] ^ b.row[k][w];
+                    ftz_osd_consider(word, mag, hard, 3, best, &best_d, &best_flips);
+                }
+            }
     if (best_d < 0.0) return 0;
+    if (flips != NULL) *flips = best_flips;
     for (int p = 0; p < FTX_LDPC_N; ++p) plain174[p] = (uint8_t)ftz_osd_bit(best, p);
     return 1;
 }

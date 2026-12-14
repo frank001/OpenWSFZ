@@ -497,7 +497,7 @@ internal static class Ft8LibInterop
     /// <remarks>
     /// OSD-WEAK, shim 20260094: new flag <c>FTZ_FLAG_OSD_WEAK</c>, a second 32-byte block at the end of <c>ftz_stats_t</c>, three test exports.
     /// </remarks>
-    private const int ExpectedShimVersion = 20260095;
+    private const int ExpectedShimVersion = 20260096;
 
     /// <summary>
     /// The native shim's actual loaded ABI version, as read once by the startup ABI
@@ -859,6 +859,7 @@ internal static class Ft8LibInterop
                           | (request.PrimaryUngated ? FtzParamsWire.FlagPrimaryUngated : 0)
                           | (request.StartRetry ? FtzParamsWire.FlagStartRetry : 0)
                           | (request.OsdRescue ? FtzParamsWire.FlagOsdRescue : 0)
+                          | (request.OsdRescueOrder3 ? FtzParamsWire.FlagOsdRescueOrder3 : 0)
                           | (request.OsdWeak ? FtzParamsWire.FlagOsdWeak : 0)
                           | (request.ResidualCandidates ? FtzParamsWire.FlagResidualCandidates : 0)
                           | (request.NoTierB ? FtzParamsWire.FlagNoTierB : 0)
@@ -1280,6 +1281,33 @@ internal static class Ft8LibInterop
         EnsureInitialized();
         var payload = new byte[10];
         return (NativeFtzTestOsdRescue(llr174, maxIterations, payload), payload);
+    }
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_test_osd3", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzTestOsd3([In] float[] llr174, [In, Out] byte[] plain174, out int flips);
+
+    [DllImport("libft8.dll", EntryPoint = "ftz_test_osd_rescue3", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int NativeFtzTestOsdRescue3([In] float[] llr174, int maxIterations, [In, Out] byte[] payload10, out byte origin);
+
+    /// <summary>OSD-RESCUE3 (FR-185, test export): the order-3 OSD on a 174-LLR vector (positive = bit 1); the codeword and the number of basis bits flipped, or <c>null</c>.</summary>
+    internal static (byte[] Codeword, int Flips)? LeanOsd3(float[] llr174)
+    {
+        ArgumentNullException.ThrowIfNull(llr174);
+        if (llr174.Length != 174) throw new ArgumentException("Exactly 174 likelihoods.", nameof(llr174));
+        EnsureInitialized();
+        var plain = new byte[174];
+        return NativeFtzTestOsd3(llr174, plain, out int flips) != 0 ? (plain, flips) : null;
+    }
+
+    /// <summary>OSD-RESCUE3 (FR-186, test export): <see cref="LeanOsdRescue"/> with the order-3 OSD; <c>Origin</c> is the <see cref="LeanOrigin"/> the cycle would report.</summary>
+    internal static (int Start, byte[] Payload, byte Origin) LeanOsdRescue3(float[] llr174, int maxIterations = 50)
+    {
+        ArgumentNullException.ThrowIfNull(llr174);
+        if (llr174.Length != 174) throw new ArgumentException("Exactly 174 likelihoods.", nameof(llr174));
+        EnsureInitialized();
+        var payload = new byte[10];
+        int start = NativeFtzTestOsdRescue3(llr174, maxIterations, payload, out byte origin);
+        return (start, payload, origin);
     }
 
     [DllImport("libft8.dll", EntryPoint = "ftz_osd_weak_eligible", CallingConvention = CallingConvention.Cdecl)]

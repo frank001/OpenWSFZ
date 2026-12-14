@@ -403,9 +403,10 @@ typedef struct
     const uint8_t*         q_eligible;      /* set before the job                                                                  */
     ftz_pstat_t*           pstat;           /* SUB-PROBE: NULL unless FTZ_FLAG_PROBE; per candidate, each item writes only its own index                  */
     uint8_t*               o_attempted;     /* OSD-RESCUE: NULL unless FTZ_FLAG_OSD_RESCUE                                          */
-    uint8_t*               o_ok;
+    uint8_t*               o_ok;            /* 0 = no word, else the FTZ_ORIGIN_OSD_RESCUE* of the word                          */
     ftx_message_t*         o_msgs;
     const uint8_t*         o_eligible;      /* set before the job                                                                  */
+    int                    o_order;         /* the rescue's OSD order: FTZ_OSD_ORDER, or FTZ_OSD_ORDER3 with its flag (FR-185)     */
     float*                 w_llr;           /* OSD-WEAK: NULL unless the flag is on in round 0; FTX_LDPC_N of V3's raw LLRs per candidate, as tier B left them */
     uint8_t*               w_attempted;
     uint8_t*               w_ok;
@@ -575,8 +576,9 @@ static void ftz_qso_item(void* vctx, int i, int worker)
 }
 
 /* OSD-RESCUE (FR-170): the start variants of one amplitude-likelihood vector (none, then the first 4 to 20 data symbols' LLRs zeroed), each with belief propagation
- * and then, if that fails, the order-2 OSD on the same vector. The first CRC-valid word that is not all zero wins. Returns the variant's symbol count, or -1. A vector
- * with no two different values carries nothing and is skipped. log174 is not modified. */
+ * and then, if that fails, the OSD of order max_order on the same vector. The first CRC-valid word that is not all zero wins. Returns the variant's symbol count, or -1. A vector
+ * with no two different values carries nothing and is skipped. log174 is not modified. origin, if not NULL, receives FTZ_ORIGIN_OSD_RESCUE3 when the word came from
+ * the OSD with exactly three basis bits flipped, else FTZ_ORIGIN_OSD_RESCUE (FR-186). */
 #define FTZ_OSD_START_STEP 4
 #define FTZ_OSD_START_MAX  20
 
@@ -603,8 +605,9 @@ static int ftz_payload_from_codeword(const uint8_t* plain174, ftx_message_t* mes
     return 1;
 }
 
-static int ftz_osd_rescue_llr(const float* log174, int max_iterations, ftx_message_t* message)
+static int ftz_osd_rescue_llr(const float* log174, int max_iterations, int max_order, ftx_message_t* message, uint8_t* origin)
 {
+    if (origin != NULL) *origin = FTZ_ORIGIN_OSD_RESCUE;
     for (int n = 0; n <= FTZ_OSD_START_MAX; n += FTZ_OSD_START_STEP)
     {
         float cut[FTX_LDPC_N];
@@ -619,7 +622,9 @@ static int ftz_osd_rescue_llr(const float* log174, int max_iterations, ftx_messa
         if (ftx_llr_tier_a(cut, max_iterations, message, &status) && ftz_payload_nonzero(message->payload)) return n;
 
         uint8_t plain174[FTX_LDPC_N];
-        if (!ftz_osd_decode(cut, plain174) || !ftz_payload_from_codeword(plain174, message)) continue;
+        int flips = 0;
+        if (!ftz_osd_decode(cut, max_order, plain174, &flips) || !ftz_payload_from_codeword(plain174, message)) continue;
+        if (origin != NULL && flips == FTZ_OSD_ORDER3) *origin = FTZ_ORIGIN_OSD_RESCUE3;
         return n;
     }
     return -1;
@@ -627,7 +632,12 @@ static int ftz_osd_rescue_llr(const float* log174, int max_iterations, ftx_messa
 
 int ftz_test_osd(const float* llr174, uint8_t* plain174)
 {
-    return llr174 != NULL && plain174 != NULL ? ftz_osd_decode(llr174, plain174) : 0;
+    return llr174 != NULL && plain174 != NULL ? ftz_osd_decode(llr174, FTZ_OSD_ORDER, plain174, NULL) : 0;
+}
+
+int ftz_test_osd3(const float* llr174, uint8_t* plain174, int* flips)
+{
+    return llr174 != NULL && plain174 != NULL && flips != NULL ? ftz_osd_decode(llr174, FTZ_OSD_ORDER3, plain174, flips) : 0;
 }
 
 int ftz_test_osd_rescue(const float* llr174, int max_iterations, uint8_t* payload10)
@@ -635,7 +645,17 @@ int ftz_test_osd_rescue(const float* llr174, int max_iterations, uint8_t* payloa
     ftx_message_t msg;
     if (llr174 == NULL || payload10 == NULL) return -1;
     memset(&msg, 0, sizeof(msg));
-    const int n = ftz_osd_rescue_llr(llr174, max_iterations < 1 ? 1 : max_iterations, &msg);
+    const int n = ftz_osd_rescue_llr(llr174, max_iterations < 1 ? 1 : max_iterations, FTZ_OSD_ORDER, &msg, NULL);
+    if (n >= 0) memcpy(payload10, msg.payload, FTZ_PAYLOAD_BYTES);
+    return n;
+}
+
+int ftz_test_osd_rescue3(const float* llr174, int max_iterations, uint8_t* payload10, uint8_t* origin)
+{
+    ftx_message_t msg;
+    if (llr174 == NULL || payload10 == NULL || origin == NULL) return -1;
+    memset(&msg, 0, sizeof(msg));
+    const int n = ftz_osd_rescue_llr(llr174, max_iterations < 1 ? 1 : max_iterations, FTZ_OSD_ORDER3, &msg, origin);
     if (n >= 0) memcpy(payload10, msg.payload, FTZ_PAYLOAD_BYTES);
     return n;
 }
@@ -649,14 +669,15 @@ static void ftz_osd_item(void* vctx, int i, int worker)
     float log174[FTX_LDPC_N];
     c->o_attempted[i] = 1u;
     ftx_extract_amp_llr(c->wf, &c->cands[i], log174);
-    c->o_ok[i] = ftz_osd_rescue_llr(log174, c->ldpc_iterations, &c->o_msgs[i]) >= 0 ? 1u : 0u;
+    uint8_t origin;
+    c->o_ok[i] = ftz_osd_rescue_llr(log174, c->ldpc_iterations, c->o_order, &c->o_msgs[i], &origin) >= 0 ? origin : 0u;   /* 0: no word */
 }
 
 /* OSD-WEAK (FR-176): one order-2 OSD of tier B's V3 likelihoods, then the same two checks as the rescue. No start variants, no BP. */
 static int ftz_osd_weak_llr(const float* log174, ftx_message_t* message)
 {
     uint8_t plain174[FTX_LDPC_N];
-    return ftz_osd_decode(log174, plain174) && ftz_payload_from_codeword(plain174, message);
+    return ftz_osd_decode(log174, FTZ_OSD_ORDER, plain174, NULL) && ftz_payload_from_codeword(plain174, message);
 }
 
 int ftz_osd_weak_eligible(int flag_on, int round, int decoded, int v3_no_crc, int score)
@@ -1257,6 +1278,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
     const int osd_rescue_on = (params->flags & FTZ_FLAG_OSD_RESCUE) != 0 && xc == NULL;  /* OSD-RESCUE (FR-170): round 0 of an ordinary cycle only */
     const int osd_weak_on   = (params->flags & FTZ_FLAG_OSD_WEAK) != 0 && !no_tier_b && xc == NULL;   /* OSD-WEAK (FR-176): likewise; tier B supplies its likelihoods */
     const int osd_on        = osd_rescue_on || osd_weak_on;                             /* the return-only OSD rows of either step */
+    const int osd_order     = (params->flags & FTZ_FLAG_OSD_RESCUE_ORDER3) != 0 ? FTZ_OSD_ORDER3 : FTZ_OSD_ORDER;   /* FR-185: read by the rescue only */
     uint8_t* const out_origin = params->out_origin;                                     /* PATH-LOG (FR-183): cap bytes, or NULL */
     const int inject_round = params->inject_error_round;
     /* FINE-GRID: validated before anything is allocated. 0 = today's value (thin off, osr 2/2). */
@@ -1758,7 +1780,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
         cyc.c_attempted = c_at; cyc.c_ok = c_ok; cyc.c_msgs = cmsgs; cyc.c_eligible = c_el;
         cyc.q_attempted = q_at; cyc.q_ok = q_ok; cyc.q_mis = q_mis; cyc.q_msgs = qmsgs; cyc.q_eligible = q_el;
         cyc.pstat = pstat;                                                     /* NULL unless FTZ_FLAG_PROBE */
-        cyc.o_attempted = o_at; cyc.o_ok = o_ok; cyc.o_msgs = omsgs; cyc.o_eligible = o_el;
+        cyc.o_attempted = o_at; cyc.o_ok = o_ok; cyc.o_msgs = omsgs; cyc.o_eligible = o_el; cyc.o_order = osd_order;
         cyc.w_llr = round == 0 ? w_llr : NULL;                                 /* OSD-WEAK: a residual round keeps no likelihoods */
         cyc.w_attempted = w_at; cyc.w_ok = w_ok; cyc.w_msgs = wmsgs; cyc.w_eligible = w_el;
         if (round > 0)
@@ -2157,7 +2179,7 @@ static int ftz_decode_cycle_impl(const float* pcm, int n, const ftz_params_t* pa
                 text[FTX_MAX_MESSAGE_LENGTH] = '\0';
                 uint8_t tones[FT8_NN];
                 ft8_encode(msg.payload, tones);
-                ores_org[n_osd] = (uint8_t)(k < n_rescue_hits ? FTZ_ORIGIN_OSD_RESCUE : FTZ_ORIGIN_OSD_WEAK);   /* PATH-LOG: the sort above keeps the two blocks apart */
+                ores_org[n_osd] = (uint8_t)(k < n_rescue_hits ? o_ok[i] : FTZ_ORIGIN_OSD_WEAK);   /* PATH-LOG: the sort above keeps the two blocks apart; a rescue's o_ok is its origin */
                 FT8Result* r = &ores[n_osd++];
                 r->freq_hz = (int)roundf(ohits[k].freq_hz);
                 r->dt      = ohits[k].dt;
