@@ -57,6 +57,7 @@ internal sealed class DecodePathLogWriter
         DecodePath.QsoAp     => "QSO-AP",
         DecodePath.OsdRescue => "OSD-RESCUE",
         DecodePath.OsdWeak   => "OSD-WEAK",
+        DecodePath.OsdRescue3 => "OSD-RESCUE3",
         DecodePath.Template  => "TEMPLATE",
         _                    => "UNKNOWN",
     };

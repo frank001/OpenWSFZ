@@ -1,4 +1,10 @@
-=== CURRENT: PATH-LOG, a per-result origin byte (FT8_SHIM_VERSION 20260095) ===
+=== CURRENT: OSD-RESCUE3, order-3 ordered statistics on the OSD rescue, default off (FT8_SHIM_VERSION 20260096) ===
+
+Built 2026-12-14 on feat/osd-rescue3 (from qa/deep-osd 146379e3), local, not pushed. Win-x64 DLL (MSVC, rebuild_shim.bat) and linux-x64 .so (WSL Debian, build_linux.sh; highest glibc needed GLIBC_2.35) rebuilt here; the osx-arm64 .dylib is rebuilt by CI only (expected).
+SHA-256: libft8.dll e11dec96ccc69ca9a9cd23fa7a30348ce0644464dd538fc7fd2457599602f0d4; libft8.so 162526d4eb2895e15801bbcbcca7bdda9b25581f2fcbb65f7b30646fea81e5ee.
+What changed (native). ftz_decoder.h: FTZ_FLAG_OSD_RESCUE_ORDER3 = 8192 (acts only with FTZ_FLAG_OSD_RESCUE), FTZ_ORIGIN_OSD_RESCUE3 = 4; params version stays 9, no struct change. ftz_osd.c: the OSD takes its order (2 or 3) and reports the flips of the word returned. ftz_decoder.c: the rescue uses order 3 with the flag; OSD-WEAK stays order 2. Flag off: same decode output as 20260095. Test exports ftz_test_osd3 and ftz_test_osd_rescue3 (rebuild_shim.bat /EXPORT).
+
+=== PREVIOUS: PATH-LOG, a per-result origin byte (FT8_SHIM_VERSION 20260095) ===
 
 Built 2026-12-13 on feat/path-log (from qa/path-log 984b9c53), local, not pushed. Win-x64 DLL (MSVC, rebuild_shim.bat) and linux-x64 .so (WSL Debian, build_linux.sh; highest glibc needed GLIBC_2.35) rebuilt here; the osx-arm64 .dylib is rebuilt by CI only (expected).
 SHA-256: libft8.dll 5edbead34fa884dbeb83cee0f53b4d74822a00529ed74c920605aa7ae05d52e7; libft8.so 0f9dfa66b7413da0714aceaa35b8b20ef6ba0207e1f297fb7c1861217aa7ccdc.

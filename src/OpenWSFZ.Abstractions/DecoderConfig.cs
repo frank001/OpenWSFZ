@@ -52,6 +52,8 @@ public sealed record DecoderConfig
         bool osdWeak = true,
         // OSD-ACT (FR-181): in the constructor with its default (false, the Captain's lean to hiding them), for the same reason as the fields above.
         bool osdShowUnconfirmed = false,
+        // OSD-RESCUE3 (FR-185): in the constructor with its default (false), for the same reason as the fields above.
+        bool osdRescueOrder3 = false,
         // CQ-AP: in the constructor with its default (false), for the same reason as the fields above.
         bool cqApEnabled = false,
         // COH-RES-CAND v2: in the constructor with its default (false), for the same reason as the fields above.
@@ -80,6 +82,7 @@ public sealed record DecoderConfig
         StartCutRetry = startCutRetry;
         OsdRescue = osdRescue;
         OsdWeak = osdWeak;
+        OsdRescueOrder3 = osdRescueOrder3;
         OsdShowUnconfirmed = osdShowUnconfirmed;
         CqApEnabled = cqApEnabled;
         CoherentFallbackResidualCandidates = coherentFallbackResidualCandidates;
@@ -244,6 +247,14 @@ public sealed record DecoderConfig
     /// and API only (no Settings-page control); the POST is an overlay. Read once per cycle; takes effect on the next cycle.
     /// </summary>
     public bool OsdRescue { get; init; } = true;
+
+    /// <summary>
+    /// OSD-RESCUE3 (FR-185): when <c>true</c> and <see cref="OsdRescue"/> is on, the rescue's ordered-statistics decode searches every flip of up to three of the
+    /// most reliable basis bits instead of up to two. Its words follow every <see cref="OsdRescue"/> rule. Does nothing with <see cref="OsdRescue"/> off.
+    /// <b>Default <c>false</c></b>: an absent key reads <c>false</c>, as does a missing <c>decoder</c> section. Config file and API only (no Settings-page control);
+    /// the POST is an overlay. Read once per cycle; takes effect on the next cycle.
+    /// </summary>
+    public bool OsdRescueOrder3 { get; init; }
 
     /// <summary>
     /// OSD-WEAK (FR-176, FR-177): when <c>true</c>, last in round 0, a candidate with sync score below 14 that nothing decoded, and on which the second decode tier found

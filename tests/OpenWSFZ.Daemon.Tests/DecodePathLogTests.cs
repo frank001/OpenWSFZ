@@ -103,6 +103,19 @@ public sealed class DecodePathLogTests : IDisposable
             "261213_203430,7.074,-17,0.5,2400,OSD-RESCUE,0,full,gated,");
     }
 
+    [Fact(DisplayName = "FR-186: an order-3 rescue row is written with path OSD-RESCUE3, shown or withheld")]
+    public async Task OrderThreeRows()
+    {
+        var (allTxt, paths, _) = Writers();
+
+        await allTxt.AppendAsync(Cycle, Dial, [Act with { DecodedBy = DecodePath.OsdRescue3 }]);
+        await paths.AppendWithheldAsync(Cycle, Dial, [Gated with { Path = DecodePath.OsdRescue3 }]);
+
+        File.ReadAllLines(CsvPath).Skip(1).Should().Equal(
+            "261213_203430,7.074,-21,0.2,2100,OSD-RESCUE3,0,full,shown,act+qso",
+            "261213_203430,7.074,-17,0.5,2400,OSD-RESCUE3,0,full,gated,");
+    }
+
     [Fact(DisplayName = "FR-184: no field of any row, shown, hidden or gated, holds three or more characters of a message, callsign or grid of the cycle")]
     public async Task NoMessageContent()
     {

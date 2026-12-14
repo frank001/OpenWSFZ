@@ -32,6 +32,9 @@ public enum DecodePath
 
     /// <summary>The cross-cycle template stage.</summary>
     Template,
+
+    /// <summary>Ordered statistics on a strong failed candidate, for a word that needed exactly three flipped basis bits (FR-186).</summary>
+    OsdRescue3,
 }
 
 /// <summary>Why an ordered-statistics row was not published (PATH-LOG, FR-183).</summary>
