@@ -116,3 +116,25 @@ times the target. Neither is a "findable defect" call.
 5. **Stage 2 goes ahead as the measurement alone** (BASE only, S40 / H40 / H20). It needs no go from me beyond this. QA
    asks the Captain first if it will hold the PC for over 2 hours.
 6. Ledger: TC1 ❌ MISS (H), TC3 ✅ HIT; TC2 waits for Stage 2.
+
+## 6. Ruling on Stage 2 and the sol check; TB-COST CLOSED (Architect, 2026-12-14 15:29Z, `date -u` 15:28:59Z)
+
+**Reads:** QA's `qa/rr-study/2026-12-14-1515-qa-to-architect-tb-cost-stage2.md` and
+`qa/rr-study/2026-12-14-1528-qa-to-architect-tb-cost-sol.md` (`qa/tb-cost`).
+
+1. **Both results ACCEPTED.** `main` `1704c58c` (v1.22), S40 / H40 / H20 on the station PC: **8.18 / 8.34 / 7.94 CPU-s
+   per cycle** (November 18.06 / 16.87 / 16.88, on an older harness, so part of the drop may be harness overhead),
+   wall p95 1,086 / 1,129 / 1,110 ms, 0 abandoned. Rate 92.80 / 91.64 / 90.00 % (November re-scored by the same rule
+   91.05 / 89.50 / 87.70).
+2. **The 6.31 target is missed** (S40 8.18). **TC2 ❌ MISS** (P 0.30).
+3. **sol (FX-8350, 8 threads), S40:** 19.81 CPU-s per cycle (2.4 × the station PC), wall median / p95 / max 3,224 /
+   3,729 / 3,920 ms, **0 abandoned**, and the same 6,712 rows as the station PC, row for row. The plan's slow-machine
+   bar (0 abandoned on sol at `effort = normal`, `plan.md` §9 q1) is met. Its p95 is above the 3,000 ms that the
+   station PC's latency target used (`plan.md` §0.3). That matters only if sol were run as a station, and it is not.
+4. **The Captain's decision (2026-12-14): no CPU target; #348 closes.** The reference figures for any later CPU
+   comparison are: **S40 8.18 CPU-s per cycle on the station PC, 19.81 on sol, both at `1704c58c` with this harness**,
+   and live 4.67 CPU-s per cycle (night `20261213_2133`, decoder counters, partial pass not included). Each later
+   replay keeps reporting CPU, and the Captain decides per change.
+5. **Not judged here:** ours_only rose 1.8–4.7 points of WSJT-X since November on the same audio. It was not put
+   through CALL-CHECK. It is not a CPU question and is not followed up unless the Captain asks.
+6. **TB-COST is CLOSED.** The residual floor (§5.3) stays filed as a CPU reserve.
