@@ -1,0 +1,37 @@
+{
+ "station_pc": {
+  "cycles": 170,
+  "process_cpu_s_per_cycle": 8.175,
+  "decoder_cycle_stats_cpu_s_mean": 6.63,
+  "wall_median_ms": 941,
+  "wall_p95_ms": 1086,
+  "wall_max_ms": 1151,
+  "abandoned_cycles": 0,
+  "ours": 6712,
+  "matched": 6285,
+  "wsjtx": 6773,
+  "rate_pct": 92.795,
+  "ours_only_pct": 6.304
+ },
+ "sol": {
+  "cycles": 170,
+  "process_cpu_s_per_cycle": 19.805,
+  "decoder_cycle_stats_cpu_s_mean": 16.721,
+  "wall_median_ms": 3224,
+  "wall_p95_ms": 3729,
+  "wall_max_ms": 3920,
+  "abandoned_cycles": 0,
+  "ours": 6712,
+  "matched": 6285,
+  "wsjtx": 6773,
+  "rate_pct": 92.795,
+  "ours_only_pct": 6.304
+ },
+ "decodes_sol_against_station_pc": {
+  "both": 6712,
+  "only_station_pc": 0,
+  "only_sol": 0
+ },
+ "libft8_so_sha256": "e30377df7c977c95898ce74100f987c887437be236a4f71d794d34fd7db15c33",
+ "script_sha256": "0b1322af6e7bca10b6db4a30924662e98121d30335e120aea9cd902854308fcf"
+}
