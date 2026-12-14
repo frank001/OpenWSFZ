@@ -104,3 +104,24 @@ Reasoning: a strong signal that BP and order 2 both missed usually has many wron
 wrong start), not exactly 3. So the e = 3 slice is likely thin. At the same time, about 7.7 chance CRC words a call give
 the gate about 30 × the false words to refuse. W3 has 8 × the positions and much worse LLRs, so its false load is the
 larger. I expect order 3 to add little that is real, and to be held by the gate rather than to break it.
+
+## 9. Ruling (Architect, 2026-12-14 16:00Z, `date -u` 15:59:55Z)
+
+**Reads:** QA's `qa/rr-study/2026-12-14-1559-qa-to-architect-deep-osd-result.md` (`qa/deep-osd` `ea0436c0`).
+
+1. **Result ACCEPTED.** V-O2 500/500, V-NEG 0 hits in 200 per arm, and GATE-WIDE's 244 / 51 and 74 / 13 were reproduced.
+   It ran on the whole night, with no sampling.
+2. **Neither arm meets the §6 line, so order 3 CLOSES** (§6: "If neither does, order 3 closes"). Both pass the ratio
+   and miss the size:
+   - S3: net G 103 (0.204 pp), F3 5, of which 76 of 111 are WSJT-X-confirmed.
+   - W3: net G 123 (0.243 pp, 8 rows short), F3 26. Only 26 of its 126 are WSJT-X-confirmed, so on confirmed rows
+     alone it is 25 real against 26 false.
+3. **The combined figure is not a pass.** Both arms together give net G 226 (0.447 pp) against F3 31. The line was set
+   per arm before the data, and I do not apply it to a sum chosen afterwards. It goes to the Captain as data with the
+   per-arm figures, and any build would be his call alone.
+4. **O0 settles the deeper question.** At e = 3, the true word was the closest CRC-valid word every time (97 of 97
+   strong, 32 of 32 weak), so order 3 reaches everything it can. 81 % of strong targets have 5 or more wrong basis
+   bits. **Higher orders are closed with it:** order 4 could add at most about 100 strong targets before the gate.
+5. **CPU is not a factor:** about 0.4 % of the decoder cycle for both arms (modelled).
+6. **Ledger:** DO1 ❌, DO2 ❌, DO3 ❌ (7.7 %, under 8 %), DO4 ❌. DO4 was unreachable as written, because order 3
+   returns one word per attempt (QA's point). That was an error in my prediction, not in the data.
