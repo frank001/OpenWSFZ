@@ -1,4 +1,4 @@
-**User-facing:** yes (a new config key, default off)
+**User-facing:** yes (a new config key, default on)
 
 ## Why
 
@@ -8,7 +8,7 @@ The DEEP-OSD desk study found that an order-3 ordered-statistics decode on OSD-R
 
 - New native flag `FTZ_FLAG_OSD_RESCUE_ORDER3` (8192), effective only with OSD-RESCUE: its OSD searches order <= 3 instead of <= 2.
 - A new origin `FTZ_ORIGIN_OSD_RESCUE3` (4) for a word that needed exactly three flipped basis bits; `decode-paths.csv` writes `OSD-RESCUE3`.
-- Config key `decoder.osdRescueOrder3`, bool, default false. No UI control.
+- Config key `decoder.osdRescueOrder3`, bool, default true (the Captain's decision of 2026-12-14, after the replay; it was built default off). No UI control.
 - Test export `ftz_test_osd3`.
 - Shim 20260095 to 20260096 (params version stays 9), `VERSION` 1.22 to 1.23, FR-185 and FR-186.
 

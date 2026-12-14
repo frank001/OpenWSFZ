@@ -2,7 +2,7 @@
 
 ### Requirement: FR-185 Order-3 OSD rescue
 
-When `decoder.osdRescueOrder3` (bool, default false; an absent key reads false; no Settings-page control) and `decoder.osdRescue` are both on, the OSD rescue's ordered-statistics decode SHALL search every flip of up to three of the 91 most reliable basis bits and return the CRC-valid, non-zero codeword with the smallest soft distance. Its rows SHALL pass the same gate and carry the same exclusions as the other rescue rows. With the setting off, decode output SHALL be unchanged. *Could Have.*
+When `decoder.osdRescueOrder3` (bool, default true, the Captain's decision of 2026-12-14; an absent key reads true, an explicit false stays off; no Settings-page control) and `decoder.osdRescue` are both on, the OSD rescue's ordered-statistics decode SHALL search every flip of up to three of the 91 most reliable basis bits and return the CRC-valid, non-zero codeword with the smallest soft distance. Its rows SHALL pass the same gate and carry the same exclusions as the other rescue rows. With the setting off, decode output SHALL be unchanged. *Could Have.*
 
 #### Scenario: Three wrong basis bits
 
@@ -21,8 +21,8 @@ When `decoder.osdRescueOrder3` (bool, default false; an absent key reads false; 
 
 #### Scenario: A settings save
 
-- **WHEN** the Settings page saves and the stored value is true
-- **THEN** it stays true
+- **WHEN** the Settings page saves and the stored value is false
+- **THEN** it stays false
 
 ### Requirement: FR-186 The order-3 path is labelled
 
