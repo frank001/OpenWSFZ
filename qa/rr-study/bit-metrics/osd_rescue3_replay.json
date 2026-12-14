@@ -1,0 +1,113 @@
+{
+ "OFF": {
+  "cycles": 2439,
+  "rows": 50856,
+  "decoder_cpu_s_median": 3.5469,
+  "decoder_cpu_s_mean": 3.6871,
+  "process_cpu_s_per_cycle": 4.5017,
+  "wall_ms_median": 587.2,
+  "wall_ms_p95": 938.9,
+  "wall_ms_max": 1168.0,
+  "abandoned_cycles": 0,
+  "osd_published": 408,
+  "osd_gated_out": 33495,
+  "withheld_by_path": {
+   "OsdRescue": 9946,
+   "OsdWeak": 23978
+  }
+ },
+ "ON": {
+  "cycles": 2439,
+  "rows": 50914,
+  "decoder_cpu_s_median": 3.4844,
+  "decoder_cpu_s_mean": 3.5918,
+  "process_cpu_s_per_cycle": 4.3753,
+  "wall_ms_median": 553.8,
+  "wall_ms_p95": 905.2,
+  "wall_ms_max": 1096.9,
+  "abandoned_cycles": 0,
+  "osd_published": 466,
+  "osd_gated_out": 36852,
+  "withheld_by_path": {
+   "OsdRescue3": 12085,
+   "OsdWeak": 23978,
+   "OsdRescue": 1227
+  }
+ },
+ "wsjtx_rows": 50524,
+ "libft8_sha256": "e11dec96ccc69ca9a9cd23fa7a30348ce0644464dd538fc7fd2457599602f0d4",
+ "non_OSD_rows": {
+  "OFF": 50448,
+  "ON": 50448,
+  "identical": 50448,
+  "only_OFF": 0,
+  "only_ON": 0
+ },
+ "matched": {
+  "OFF": 47240,
+  "ON": 47284,
+  "gained": 59,
+  "lost": 15,
+  "net": 44,
+  "net_pp_of_wsjtx": 0.0871,
+  "gained_by_path": {
+   "OsdRescue3": 59
+  }
+ },
+ "rows_new": {
+  "total": 89,
+  "OSD": 89,
+  "by_path": {
+   "OsdRescue3": 89
+  }
+ },
+ "rows_lost": {
+  "total": 31,
+  "OSD": 31
+ },
+ "OSD_RESCUE3_rows": {
+  "shown": 93,
+  "shown_matched": 62,
+  "withheld": 12085,
+  "in_OFF": 0
+ },
+ "unlisted_new": {
+  "rows": 30,
+  "call_column": {
+   "one_call_testable": 15,
+   "one_call_pass": 15,
+   "one_call_kreal_testable": 535,
+   "one_call_kreal_pass": 533,
+   "one_call_estimated_real_share": 1.0,
+   "two_call_testable": 15,
+   "two_call_pass": 15,
+   "two_call_kreal_testable": 1465,
+   "two_call_kreal_pass": 1370,
+   "two_call_estimated_real_share": 1.0,
+   "our_rows": 47314,
+   "ref_rows": 50524,
+   "ows_only_rows": 30,
+   "testable": 30,
+   "not_testable": 0,
+   "pass": 30,
+   "matched_rows": 47284,
+   "kreal_rows": 2000,
+   "kreal_testable": 2000,
+   "kreal_pass": 1903,
+   "k_false": 0.0001,
+   "estimated_real_share": 1.0
+  },
+  "call_column_line": "New unlisted rows 0.1 % (30 rows): 30 testable, PASS 100.0 % (matched rows 95.2 %), estimated real share 1.00. Pool: WSJT-X's log; a station WSJT-X never heard counts as not seen.",
+  "T_PAIR_T_GRID": {
+   "pass": 30,
+   "fail": 0,
+   "nj": 0
+  }
+ },
+ "flag_off_against_main_on_S40": {
+  "main_rows": 6742,
+  "new_build_rows": 6742,
+  "identical": 6742
+ },
+ "script_sha256": "730b699d1bce8071093678d609adba8294b649860c68b21c98bf97d36eb74468"
+}
