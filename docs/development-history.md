@@ -90,3 +90,7 @@ separately archived). Rows below `osd-sign-fix` give the merge date of the pull 
 | Hound mode UI | Fox rows, click to call, worked tag (v1.17) | 2026-12-12 | ✅ merged |
 | START-CUT retry (#347) | A second attempt for strong signals whose start is missing, on by default (v1.18) | 2026-12-12 | ✅ merged |
 | OSD-RESCUE (#347) | A second-order OSD for strong candidates that fail, published only for calls already heard, on by default (v1.19) | 2026-12-13 | ✅ merged |
+| OSD-WEAK (#362) | One order-2 OSD for weak candidates that fail, behind the same gate, on by default (v1.20) | 2026-12-13 | ✅ merged |
+| OSD-ACT | Only ordered-statistics rows that pass a live pair or grid test act; the rest are hidden by default (v1.21) | 2026-12-13 | ✅ merged |
+| decode path log | `decode-paths.csv` records which part of the decoder delivered each row (v1.22) | 2026-12-13 | ✅ merged |
+| OSD-RESCUE3 | An order-3 OSD on the rescue of strong candidates, on by default (v1.23) | 2026-12-14 | ✅ merged |
