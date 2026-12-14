@@ -1,0 +1,294 @@
+{
+ "checks": {
+  "V_O2_same": 500,
+  "V_O2_n": 500,
+  "rescue_path_same": 500,
+  "V_NEG": {
+   "S3": {
+    "positions": 200,
+    "words": 200,
+    "wsjtx_hits": 0
+   },
+   "W3": {
+    "positions": 200,
+    "words": 200,
+    "wsjtx_hits": 0
+   }
+  },
+  "cpu_ms_mean": {
+   "native_order2": 0.072,
+   "desk_order2": 0.556,
+   "desk_order3": 2.042
+  },
+  "desk_ratio_3_over_2": 3.67,
+  "targets": {
+   "S": 1457,
+   "W": 763
+  },
+  "shipped_sha256": "75c078856a4d290fbe0c3e659940cc2c4b589a5755d13a9e134106c913c353d7",
+  "pass": true
+ },
+ "run": {
+  "counts": {
+   "S attempts": 22436,
+   "W attempts": 190395,
+   "targets S": 1457,
+   "targets W": 763,
+   "targets S unpackable": 137,
+   "targets W unpackable": 79
+  },
+  "O0": {
+   "S": {
+    "targets": 1457,
+    "unpackable": 137,
+    "e": {
+     "0": 23,
+     "1": 13,
+     "2": 23,
+     "3": 97,
+     "4": 97,
+     ">=5": 1067
+    },
+    "e3_true_word_wins": 97,
+    "e3_false_word_beats_it": 0,
+    "e_min_over_start_variants": {
+     "0": 34,
+     "1": 22,
+     "2": 31,
+     "3": 111,
+     "4": 100,
+     ">=5": 1022
+    }
+   },
+   "W": {
+    "targets": 763,
+    "unpackable": 79,
+    "e": {
+     "0": 56,
+     "1": 49,
+     "2": 38,
+     "3": 32,
+     "4": 29,
+     ">=5": 480
+    },
+    "e3_true_word_wins": 32,
+    "e3_false_word_beats_it": 0
+   }
+  },
+  "wall_s": 1245.6,
+  "words_sha256": "328988f9f2b3c2d671d1a677176764698f2cb181aec0b0b656033fc090049345",
+  "shipped_sha256": "75c078856a4d290fbe0c3e659940cc2c4b589a5755d13a9e134106c913c353d7",
+  "script_sha256": "d0697744f06e5fcda49b283c17f0cf12507f4173cc229cdd797b784c3d067d1d"
+ },
+ "filter_assemblies_sha256": [
+  [
+   "OpenWSFZ.Ft8.dll",
+   "3a073d83a91aa2569fae81d148c18b2db5ad9fe275b9b5cdeef0742583eb126c"
+  ],
+  [
+   "OpenWSFZ.Abstractions.dll",
+   "609bf272129e54d27fcd0d5236072ee51bd83c89f78ca702a5c0c17701bf4952"
+  ]
+ ],
+ "gate_wide_reproduced": {
+  "W-COH": {
+   "G": 244,
+   "F": 51,
+   "NEW_NW_nj": 1
+  },
+  "W-AMP": {
+   "G": 74,
+   "F": 13,
+   "NEW_NW_nj": 0
+  }
+ },
+ "wsjtx_rows": 50524,
+ "arms": {
+  "S3": {
+   "desk_order2_against_gate_wide_words": {
+    "gate_wide": 16499,
+    "desk": 16499,
+    "same": 16499
+   },
+   "attempts": 22436,
+   "words_order2": 16499,
+   "words_order3": 22436,
+   "non_old_words_per_attempt": {
+    "order2": 0.7009,
+    "order3": 0.9644,
+    "ratio": 1.38
+   },
+   "order2_gated": {
+    "published_messages": 697,
+    "OLD": 681,
+    "NEW_W": 8,
+    "NEW_far": 0,
+    "NEW_NW_pass": 7,
+    "NEW_NW_half": 0,
+    "NEW_NW_fail": 1,
+    "NEW_NW_nj": 0,
+    "G": 15,
+    "F": 1,
+    "G_pp": 0.0297
+   },
+   "order3_gated": {
+    "published_messages": 825,
+    "OLD": 702,
+    "NEW_W": 80,
+    "NEW_far": 0,
+    "NEW_NW_pass": 38,
+    "NEW_NW_half": 0,
+    "NEW_NW_fail": 5,
+    "NEW_NW_nj": 0,
+    "G": 118,
+    "F": 5,
+    "G_pp": 0.2336
+   },
+   "order2_ungated": {
+    "published_messages": 6397,
+    "OLD": 764,
+    "NEW_W": 72,
+    "NEW_far": 0,
+    "NEW_NW_pass": 44,
+    "NEW_NW_half": 0,
+    "NEW_NW_fail": 4911,
+    "NEW_NW_nj": 606,
+    "G": 116,
+    "F": 4911,
+    "G_pp": 0.2296
+   },
+   "order3_ungated": {
+    "published_messages": 8196,
+    "OLD": 789,
+    "NEW_W": 171,
+    "NEW_far": 0,
+    "NEW_NW_pass": 80,
+    "NEW_NW_half": 0,
+    "NEW_NW_fail": 6090,
+    "NEW_NW_nj": 1066,
+    "G": 251,
+    "F": 6090,
+    "G_pp": 0.4968
+   },
+   "G3": 111,
+   "G3_NEW_W": 76,
+   "L3_real": 8,
+   "L3_NEW_W": 4,
+   "L3_NEW_NW_pass": 4,
+   "L3_NEW_NW_fail": 1,
+   "F3": 5,
+   "NJ_only_order3": 0,
+   "net_G": 103,
+   "net_G_pp": 0.2039,
+   "net_G_to_F3": 20.6,
+   "size_pass": false,
+   "ratio_pass": true,
+   "line_met": false,
+   "positions_where_order3_changed_the_word": 13896,
+   "cpu_model": {
+    "attempts_per_cycle": 9.2,
+    "extra_cpu_s_per_cycle_one_osd_call": 0.002,
+    "share_of_3_41": 0.0005,
+    "share_of_4_67": 0.0004
+   }
+  },
+  "W3": {
+   "desk_order2_against_gate_wide_words": {
+    "gate_wide": 43314,
+    "desk": 43314,
+    "same": 43314
+   },
+   "attempts": 190395,
+   "words_order2": 43314,
+   "words_order3": 190279,
+   "non_old_words_per_attempt": {
+    "order2": 0.2265,
+    "order3": 0.9981,
+    "ratio": 4.41
+   },
+   "order2_gated": {
+    "published_messages": 463,
+    "OLD": 166,
+    "NEW_W": 120,
+    "NEW_far": 0,
+    "NEW_NW_pass": 124,
+    "NEW_NW_half": 1,
+    "NEW_NW_fail": 51,
+    "NEW_NW_nj": 1,
+    "G": 244,
+    "F": 51,
+    "G_pp": 0.4829
+   },
+   "order3_gated": {
+    "published_messages": 663,
+    "OLD": 217,
+    "NEW_W": 145,
+    "NEW_far": 0,
+    "NEW_NW_pass": 222,
+    "NEW_NW_half": 1,
+    "NEW_NW_fail": 76,
+    "NEW_NW_nj": 2,
+    "G": 367,
+    "F": 76,
+    "G_pp": 0.7264
+   },
+   "order2_ungated": {
+    "published_messages": 12740,
+    "OLD": 193,
+    "NEW_W": 158,
+    "NEW_far": 0,
+    "NEW_NW_pass": 164,
+    "NEW_NW_half": 1,
+    "NEW_NW_fail": 10746,
+    "NEW_NW_nj": 1478,
+    "G": 322,
+    "F": 10746,
+    "G_pp": 0.6373
+   },
+   "order3_ungated": {
+    "published_messages": 54532,
+    "OLD": 246,
+    "NEW_W": 195,
+    "NEW_far": 0,
+    "NEW_NW_pass": 278,
+    "NEW_NW_half": 1,
+    "NEW_NW_fail": 47487,
+    "NEW_NW_nj": 6325,
+    "G": 473,
+    "F": 47487,
+    "G_pp": 0.9362
+   },
+   "G3": 126,
+   "G3_NEW_W": 26,
+   "L3_real": 3,
+   "L3_NEW_W": 1,
+   "L3_NEW_NW_pass": 2,
+   "L3_NEW_NW_fail": 1,
+   "F3": 26,
+   "NJ_only_order3": 1,
+   "net_G": 123,
+   "net_G_pp": 0.2434,
+   "net_G_to_F3": 4.73,
+   "size_pass": false,
+   "ratio_pass": true,
+   "line_met": false,
+   "positions_where_order3_changed_the_word": 27514,
+   "cpu_model": {
+    "attempts_per_cycle": 78.06,
+    "extra_cpu_s_per_cycle_one_osd_call": 0.015,
+    "share_of_3_41": 0.0044,
+    "share_of_4_67": 0.0032
+   }
+  }
+ },
+ "both_arms_together_outside_the_line": {
+  "G3": 237,
+  "G3_NEW_W": 102,
+  "L3_real": 11,
+  "net_G": 226,
+  "net_G_pp": 0.4473,
+  "F3": 31,
+  "NJ": 1
+ },
+ "script_sha256": "9719a285ee0296eb16e71ffaf43048ea09d7c6c52b096f04621d96ff8bdfc2c6"
+}
