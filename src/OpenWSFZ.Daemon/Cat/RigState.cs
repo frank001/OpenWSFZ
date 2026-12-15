@@ -76,6 +76,17 @@ public sealed class PttKeyTracker : IPttKeyState
 
     private long _keyedSinceTicks;   // 0 = not keyed; otherwise Environment.TickCount64 (never 0 when keyed)
 
+    // NOISE-HUM (FR-187, design D4): the instants of the last key-down and the last key-up, so "keyed at any point in a window" can be answered after the key is up.
+    private readonly Func<DateTime> _utcNow;
+    private long _lastDownUtcTicks;      // 0 = never keyed
+    private long _lastUpUtcTicks;        // 0 = no key-up since
+
+    /// <summary>The tracker on the system clock.</summary>
+    public PttKeyTracker() : this(() => DateTime.UtcNow) { }
+
+    /// <summary>A tracker on the given clock (tests).</summary>
+    internal PttKeyTracker(Func<DateTime> utcNow) => _utcNow = utcNow;
+
     /// <inheritdoc/>
     public bool IsKeyed
     {
@@ -87,5 +98,25 @@ public sealed class PttKeyTracker : IPttKeyState
     }
 
     internal void Set(bool keyed)
-        => Interlocked.Exchange(ref _keyedSinceTicks, keyed ? Math.Max(1, Environment.TickCount64) : 0);
+    {
+        Interlocked.Exchange(ref _keyedSinceTicks, keyed ? Math.Max(1, Environment.TickCount64) : 0);
+        var now = _utcNow().Ticks;
+        if (keyed) Interlocked.Exchange(ref _lastDownUtcTicks, now);
+        else       Interlocked.Exchange(ref _lastUpUtcTicks, now);
+    }
+
+    /// <summary>
+    /// NOISE-HUM: was the transmitter keyed at any instant in <c>[fromUtc, toUtc]</c>? Answers from the last key-down and key-up, so a transmission that ended
+    /// inside the window still counts. A key-down with no key-up is keyed while <see cref="IsKeyed"/> says so, and for <see cref="MaxKeyedAge"/> after the
+    /// key-down otherwise (the watchdog's release is not reported). Only the latest transmission is remembered: enough, because the question is asked as the
+    /// window closes.
+    /// </summary>
+    public bool WasKeyedBetween(DateTime fromUtc, DateTime toUtc)
+    {
+        long down = Interlocked.Read(ref _lastDownUtcTicks);
+        if (down == 0) return false;
+        long up = Interlocked.Read(ref _lastUpUtcTicks);
+        long end = up >= down ? up : IsKeyed ? long.MaxValue : down + MaxKeyedAge.Ticks;
+        return down <= toUtc.Ticks && end >= fromUtc.Ticks;
+    }
 }

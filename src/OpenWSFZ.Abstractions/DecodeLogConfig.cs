@@ -17,9 +17,10 @@ public sealed record DecodeLogConfig
 
     /// <summary>Deserialization constructor (parameter defaults mirror the initialisers).</summary>
     [JsonConstructor]
-    public DecodeLogConfig(bool enabled = false, string path = "ALL.TXT", double dialFrequencyMHz = 0.0, bool pathLog = true)
+    public DecodeLogConfig(bool enabled = false, string path = "ALL.TXT", double dialFrequencyMHz = 0.0, bool pathLog = true, bool noiseLog = true)
     {
         PathLog          = pathLog;
+        NoiseLog         = noiseLog;
         Enabled          = enabled;
         Path             = path;
         DialFrequencyMHz = dialFrequencyMHz;
@@ -47,4 +48,10 @@ public sealed record DecodeLogConfig
     /// Default: <c>true</c>. No UI control.
     /// </summary>
     public bool   PathLog          { get; init; } = true;
+
+    /// <summary>
+    /// NOISE-HUM (FR-188): with the decode log on, also write the capture level and mains-hum numbers of every full window to <c>noise-levels.csv</c> in the same folder.
+    /// Default: <c>true</c>; an absent key reads true. No UI control. The status-bar read-out does not depend on it.
+    /// </summary>
+    public bool   NoiseLog         { get; init; } = true;
 }

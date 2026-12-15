@@ -20,7 +20,7 @@ first, is in [`docs/multi-mode/PLAN.md`](docs/multi-mode/PLAN.md).
 ## Status
 
 > **Pre-release — source only.** No binaries are distributed yet.
-> The current release is **v1.23**. v1.0 marks the project's first milestone:
+> The current release is **v1.24**. v1.0 marks the project's first milestone:
 > the software completes confirmed two-way contacts end-to-end over RF
 > (RX + CAT rig control + TX on-air), and has done so routinely on the
 > author's station since mid-2026. v1.0 scope: FT8 receive and transmit,
@@ -218,6 +218,11 @@ the correction in issue [#215](https://github.com/frank001/OpenWSFZ/issues/215).
 - **A deeper weak-signal rescue (v1.23)** — the ordered-statistics rescue of strong signals that failed now tries
   more alternatives. On by default; set `decoder.osdRescueOrder3` to `false` to turn it off. Its rows pass the same checks as
   the other rescue rows; `decode-paths.csv` labels those it alone could reach `OSD-RESCUE3`.
+- **Level and mains hum in the status bar (v1.24)** — after the audio dot, `Level −46 dBFS · Hum +18 dB` for the last cycle, each with a
+  60-minute trend line. The hum value turns the warning colour and gains a ▲ when each of the last four cycles is 10 dB or more
+  above the median of the 30 minutes before them (no sound, no pop-up; no alert until 124 cycles are known on a band, and cycles
+  in which you transmitted are left out). The numbers are the night report's, per cycle. With `ALL.TXT` logging on, `noise-levels.csv`
+  beside it gains one row per cycle (numbers only; set `decodeLog.noiseLog` to `false` to turn the file off).
 - **Signals at the edge of the slot (v1.8)** — a signal that starts before the 15 s window or ends after it is now
   subtracted too, so a weaker signal under it can be decoded, and the search starts about 2 s early instead of 1.6 s.
   In one replay of 400 busy cycles this gave 0.8 % more decodes. No setting.

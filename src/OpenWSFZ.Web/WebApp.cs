@@ -908,6 +908,10 @@ public static class WebApp
         app.MapGet("/api/v1/decode-filter", (IDecodeFilterStore filterStore) =>
             TypedResults.Ok(filterStore.Current));
 
+        // NOISE-HUM (FR-187): the last 240 measured windows from the daemon's memory, oldest first, so a page that connects or reloads shows its trend at once.
+        app.MapGet("/api/v1/noise/history", (INoiseHistory history) =>
+            TypedResults.Json(history.Snapshot().ToList(), AppJsonContext.Default.ListNoiseLevelRow));
+
         app.MapPost("/api/v1/decode-filter", async (
             HttpRequest        request,
             IDecodeFilterStore filterStore,

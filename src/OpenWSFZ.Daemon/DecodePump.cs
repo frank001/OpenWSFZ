@@ -48,6 +48,12 @@ internal sealed record DecodePumpDependencies(
     /// consequence, no filter and no <c>partial:</c> line, and the pump is the pre-change pump, call for call.
     /// </summary>
     public PartialPassDependencies? Partial { get; init; }
+
+    /// <summary>
+    /// NOISE-HUM (FR-187): takes each full window the pump decodes (window audio, cycle start, dial frequency) and measures its level and hum on its own task.
+    /// It returns at once and never throws, and the pump never waits for it. <c>null</c> (the default; every existing caller): nothing is measured.
+    /// </summary>
+    public Action<float[], DateTime, double?>? MeasureNoise { get; init; }
 }
 
 /// <summary>What the partial pass needs beyond the pump's own delegates.</summary>
@@ -147,6 +153,10 @@ internal sealed class DecodePump
                 // qso-confirmation-band-awareness: resolve the session's current active band
                 // alongside dialFreq, using the same already-trustworthy (D-013) value.
                 var currentBand = _d.DeriveBand(dialFreq);
+
+                // NOISE-HUM (FR-187): after the dial discard above (a discarded window is not measured), before and outside the decode gate. The monitor copies the
+                // window and measures on its own task; this call returns at once.
+                _d.MeasureNoise?.Invoke(pcmWindow, cycleStart, windowDialFreq);
 
                 // REMOVE-CLASSIC: every window takes the staged entry. Batch 1 is published as ever; the later batches (the lean engine's rounds, the
                 // cross-cycle stage and its extra round) go to the same sinks (panel, ALL.TXT, filter admission, external reporting and the answerer and

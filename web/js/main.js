@@ -13,7 +13,7 @@ import { getConfig, getFrequencies, postTune, postAudioOffset,
          postTxCallerPartnerSelect, getApiKey, redirectToLogin,
          getPropModes, postLogQso, postLogQsoRaw, postTxResendLast,
          postTxEngageDecode,
-         getDecodeFilter, postDecodeFilter, getStatus }                      from './api.js';
+         getDecodeFilter, postDecodeFilter, getStatus, getNoiseHistory }     from './api.js';
 import { createCoalescer, createEpoch, applyIfCurrent, isSameQso }           from './stateSync.js';
 import { radioButtonState }                                                  from './radioLogic.js';
 import { createDecodeHold }                                                  from './decodeHold.js';
@@ -39,6 +39,7 @@ import { shouldCaptureDecode, buildTranscriptEntry, pushTranscriptEntry,
          hasEnteredNewActiveTxState, cacheRealRowText, pickRowText,
          TRANSCRIPT_LOG_MAX }                                               from './qsoTranscript.js';
 import { describeAbortReason } from './pttReasons.js';
+import { describeReadout, normaliseHistory, pushRow } from './noiseReadout.js';
 import { extractCqCallsign } from './cqCaller.js';
 import { applyActivePalette, applyEverywhere, clearPreviewProperties, PALETTE_EVENT } from './paletteLoader.js';
 
@@ -1896,6 +1897,37 @@ function setAudioActive(active) {
     : 'Audio inactive — no signal above noise floor in the last 5 seconds';
 }
 
+// ── Level and mains-hum read-out (NOISE-HUM, FR-187) ───────────────────────
+const noiseReadoutEl = /** @type {HTMLElement} */ (document.getElementById('noise-readout'));
+const noiseLevelEl   = /** @type {HTMLElement} */ (document.getElementById('noise-level'));
+const noiseHumEl     = /** @type {HTMLElement} */ (document.getElementById('noise-hum'));
+const noiseLevelLine = /** @type {SVGElement}   */ (document.querySelector('#noise-level-trend polyline'));
+const noiseHumLine   = /** @type {SVGElement}   */ (document.querySelector('#noise-hum-trend polyline'));
+
+/** The last hour of rows, oldest first: the daemon's history, then each `noise` event. */
+let noiseHistory = [];
+
+/** Draws the read-out from `noiseHistory` and the clock. The alert is the daemon's flag; nothing is computed here. */
+function renderNoiseReadout() {
+  const view = describeReadout(noiseHistory, Date.now());
+  noiseLevelEl.textContent = view.levelText;
+  noiseHumEl.textContent   = view.humText;
+  noiseLevelLine.setAttribute('points', view.levelPoints);
+  noiseHumLine.setAttribute('points', view.humPoints);
+  noiseReadoutEl.classList.toggle('noise-alert', view.alert);
+  noiseReadoutEl.title = view.title;
+}
+
+/** Reads the daemon's history (a connect or a reload) and draws it. A failure leaves the dashes. */
+function loadNoiseHistory() {
+  getNoiseHistory()
+    .then((rows) => { noiseHistory = normaliseHistory(rows); renderNoiseReadout(); })
+    .catch(() => { /* no history: the next noise event starts the line */ });
+}
+
+// A reading goes back to dashes when capture stops delivering rows (checked every few seconds, not per event).
+setInterval(renderNoiseReadout, 5000);
+
 /**
  * Update the merged decode status/toggle control to reflect the current pipeline state (FR-017).
  * @param {boolean} enabled  - Whether decoding is active.
@@ -2525,6 +2557,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (event.type === '__state') {
       if (event.payload === 'connected') {
         setWsState('connected', 'Connected');
+        loadNoiseHistory();
         if (wasDisconnected) {
           wasDisconnected = false;
           refreshConfigDerivedState();
@@ -2578,6 +2611,13 @@ document.addEventListener('DOMContentLoaded', () => {
     // FR-130: a QSO was logged (perhaps on another screen): its log dialog here is done with.
     if (event.type === 'qsoLogged') {
       onQsoLogged(event);
+      return;
+    }
+
+    // NOISE-HUM (FR-187): one row per measured window.
+    if (event.type === 'noise' && event.payload) {
+      noiseHistory = pushRow(noiseHistory, event.payload);
+      renderNoiseReadout();
       return;
     }
 

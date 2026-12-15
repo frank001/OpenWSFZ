@@ -22,6 +22,21 @@
       <span class="audio-indicator-label">Audio</span>
     </span>
 
+    <!-- NOISE-HUM (FR-187): capture level and mains hum of the last cycle, each with the last 60 minutes. The daemon decides the alert; the page only draws it. -->
+    <span id="noise-readout" title="No level measurement yet.">
+      <span class="noise-item">
+        <span class="noise-label">Level</span>
+        <span id="noise-level" class="noise-value">&mdash;</span>
+        <svg class="noise-trend" id="noise-level-trend" viewBox="0 0 60 16" aria-hidden="true"><polyline points="" /></svg>
+      </span>
+      <span class="noise-sep" aria-hidden="true">&middot;</span>
+      <span class="noise-item">
+        <span class="noise-label">Hum</span>
+        <span id="noise-hum" class="noise-value">&mdash;</span>
+        <svg class="noise-trend" id="noise-hum-trend" viewBox="0 0 60 16" aria-hidden="true"><polyline points="" /></svg>
+      </span>
+    </span>
+
     <span id="dial-freq" title="Effective dial frequency (CAT live value or configured value)">0.000 MHz</span>
 
     <span id="rig-readout" hidden title="RF power and mode as read from the rig"></span>

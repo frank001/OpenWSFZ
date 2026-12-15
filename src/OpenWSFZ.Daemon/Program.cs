@@ -334,6 +334,10 @@ var decodeFilterEventBus = new DecodeFilterEventBus(appScope);
 // PATH-LOG (FR-183): decode-paths.csv beside ALL.TXT. ALL.TXT's writer feeds it what it writes; the pump feeds it what the decoder withheld.
 var decodePathLog = new DecodePathLogWriter(configStore, loggerFactory.CreateLogger<DecodePathLogWriter>());
 var allTxtWriter = new AllTxtWriter(configStore, loggerFactory.CreateLogger<AllTxtWriter>(), decodePathLog);
+// NOISE-HUM (FR-187, FR-188): the broadcaster of the per-window level and hum numbers, and noise-levels.csv beside ALL.TXT. The monitor itself is registered with the
+// web host's services below (it needs the PTT key tracker, which DI constructs), and the pump is handed it once the host has started.
+var noiseEventBus    = new NoiseEventBus(appScope);
+var noiseLevelWriter = new NoiseLevelWriter(configStore, loggerFactory.CreateLogger<NoiseLevelWriter>());
 
 // Channel 1: CycleFramer → (float[] Pcm, DateTime CycleStart, double? DialFrequencyMHz) windows → decode pump
 // CycleFramer records the cycle-start timestamp AND the dial frequency snapshot at window-open
@@ -624,6 +628,13 @@ var app = WebApp.Create(
         services.AddSingleton<IRigState>(sp => sp.GetRequiredService<RigState>());
         services.AddSingleton<PttKeyTracker>();
         services.AddSingleton<IPttKeyState>(sp => sp.GetRequiredService<PttKeyTracker>());
+        // NOISE-HUM (FR-187): measures each full window off the decode path; "keyed at any point in the window" comes from the tracker's latched key-down / key-up instants.
+        services.AddSingleton(sp => new NoiseMonitor(
+            sp.GetRequiredService<PttKeyTracker>().WasKeyedBetween,
+            noiseLevelWriter.AppendAsync,
+            noiseEventBus.Publish,
+            loggerFactory.CreateLogger<NoiseMonitor>()));
+        services.AddSingleton<INoiseHistory>(sp => sp.GetRequiredService<NoiseMonitor>());
         // FR-144: colour palettes live in their own files, in palettes/ beside the configuration file.
         services.AddSingleton(sp => new PaletteStore(
             Path.Combine(Path.GetDirectoryName(Path.GetFullPath(configPath))!, "palettes"),
@@ -956,6 +967,7 @@ app.Lifetime.ApplicationStarted.Register(() =>
     var decodeFilterStore = app.Services.GetRequiredService<IDecodeFilterStore>();
     // cycle-audio-archive: resolved once here (not per-cycle), mirroring decodeFilterStore above.
     var cycleArchiveService = app.Services.GetRequiredService<CycleArchiveService>();
+    var noiseMonitor = app.Services.GetRequiredService<NoiseMonitor>();
     // sub-feas-speed-redesign two-stage publish (design.md D9): the pump body lives in DecodePump so it can be tested without the host. REMOVE-CLASSIC: every window
     // goes through the staged entry: round 0 is published as batch 1, the later batches follow through the same sinks as they exist.
     // NOTE: the decode is deliberately NOT passed the stopping token, exactly as before (shutdown waits for it).
@@ -980,6 +992,7 @@ app.Lifetime.ApplicationStarted.Register(() =>
         PskReporterChannel = pskReporterChannel.Writer,
         HoundChannel       = qsoHoundChannel.Writer,
         LogWithheld        = (cycleStart, dialFreq) => decodePathLog.AppendWithheldAsync(cycleStart, dialFreq, ft8Decoder.TakeWithheld()),
+        MeasureNoise       = noiseMonitor.Offer,
         // FR-131: the partial pass shares the pump's sinks and its decode gate.
         Partial = new PartialPassDependencies(
             Decode:     (pcm, captured, cycleStart, band, budgetMs, ct) => ft8Decoder.DecodePartialAsync(pcm, captured, cycleStart, band, budgetMs, ct),

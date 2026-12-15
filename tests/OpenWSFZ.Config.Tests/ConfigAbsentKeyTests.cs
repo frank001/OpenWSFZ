@@ -176,11 +176,20 @@ public sealed class ConfigAbsentKeyTests
         log.Path.Should().Be("ALL.TXT");
         log.DialFrequencyMHz.Should().Be(0.0);
         log.PathLog.Should().BeTrue("FR-183: an absent key reads true");
+        log.NoiseLog.Should().BeTrue("FR-188: an absent key reads true");
     }
 
     [Fact(DisplayName = "FR-183: a stored pathLog false is kept")]
     public void Store_PathLogFalse_IsKept()
         => LoadStored("""{"decodeLog":{"enabled":true,"pathLog":false}}""").DecodeLog!.PathLog.Should().BeFalse();
+
+    [Fact(DisplayName = "FR-188: a stored noiseLog false is kept, and an absent one reads true")]
+    public void Store_NoiseLog_DefaultsTrueAndKeepsFalse()
+    {
+        LoadStored("""{"decodeLog":{"enabled":true,"noiseLog":false}}""").DecodeLog!.NoiseLog.Should().BeFalse();
+        LoadStored("""{"decodeLog":{"enabled":true,"pathLog":false}}""").DecodeLog!.NoiseLog.Should().BeTrue();
+        new DecodeLogConfig().NoiseLog.Should().BeTrue();
+    }
 
     [Fact(DisplayName = "FR-028: an explicit decodeLog value that is named is kept as written")]
     public void Store_ExplicitDecodeLogValues_AreRespected()
