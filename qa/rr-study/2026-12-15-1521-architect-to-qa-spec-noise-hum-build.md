@@ -32,7 +32,7 @@ One measurement per **full** window. Partial-pass windows (FR-131) are not measu
 - **`level_dbfs`** = `20·log10(rms / 32768)` over the raw samples (no window, DC included, as `analyse_file`). If rms is 0: `-999.0`, as in the script.
 - **Spectrum:** subtract the mean (DC), apply a **Hann window over the whole window length** (`np.hanning(N)`: `0.5 − 0.5·cos(2πn/(N−1))`), real FFT, power = re² + im². Bin frequency `k·fs/N`, `fs` = 12 000.
   - **FFT length:** the script uses the exact window length (180 000 samples). The Developer may use that, or zero-pad to the next power of two if the shared `FftCompute` is radix-2 only, **provided §7 passes**. Zero-padding changes only the bin spacing.
-- **Band power** = `10·log10(mean power over bins with lo ≤ f < hi + 1e-9)`, as in `band_power_db`.
+- **Band power** = `10·log10(mean power over bins with lo ≤ f < hi, + 1e-9)`: the 1e-9 is added inside the log, to the mean, not to the band edge, as in `band_power_db` (`spectrum_scan.py:68-72`). *(Corrected 2026-12-15 16:10Z after QA's review; the first wording read as `hi + 1e-9`. The Developer followed the script, which is right.)*
 
 | column | band (Hz) | source |
 |---|---|---|
