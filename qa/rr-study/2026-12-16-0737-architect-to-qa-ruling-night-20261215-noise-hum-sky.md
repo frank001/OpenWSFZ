@@ -113,6 +113,9 @@ so screen and night read agree again (recommended, no code). **(b)** Save WAVs a
 floor: this changes `src/` and roughly 1.5 × the WAV storage, for a number that is already in the CSV. **(c)** Make the
 screen imitate the archive floor. This makes the screen worse to match an older tool, and I advise against it.
 
+✅ **DECIDED, Captain, 2026-12-16 07:49Z: "go with (a)".** The gap is accepted. There is no code change. Night reads from
+v1.24 on take hum and floor from `noise-levels.csv`, so the screen and the night read agree.
+
 ## 4. Ledger
 
 Rows NH2 (HIT), NH3 (MISS), SN1 (MISS), SN2 (MISS) are written in `architect-prediction-ledger.md`.
