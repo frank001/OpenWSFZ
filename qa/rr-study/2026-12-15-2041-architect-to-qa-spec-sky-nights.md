@@ -29,11 +29,15 @@ each in its own era (from each `ERA.txt`):
 | Night | Era (short) | Kp during the night (Architect's look, `indices.csv` 2026-12-15) |
 |---|---|---|
 | `20261114_2312` | XC ON, v0.72; USB Audio CODEC direct | 0 to 1.7 |
-| `20261128_0038` | FG ON | **2.7 to 4.7** (the most disturbed) |
+| `20261128_0038` | FG ON | **2.7 to 4** (the most disturbed; corrected 2026-12-16, was "to 4.7": the 4.7 is at 18Z, after the night) |
 | `20261205_2153` | v1.10 sprint | 1 to 3.3 |
-| `20261211_2352` | v1.17 Hound UI | 0.7 to 3 |
-| `20261212_2351` | v1.19 OSD-RESCUE | 0.7 to 3.3 |
-| `20261213_2133` | v1.22 PATH-LOG | 0.3 to 2.3 |
+| `20261211_2352` | v1.17 Hound UI | 1.3 to 3.3 (corrected 2026-12-16; was "0.7 to 3", read from the calendar day) |
+| `20261212_2351` | v1.19 OSD-RESCUE | 0 to 0.7 (corrected 2026-12-16; was "0.7 to 3.3", read from the calendar day) |
+| `20261213_2133` | v1.22 PATH-LOG | 1.3 to 2.3 (corrected 2026-12-16; was "0.3 to 2.3") |
+
+Correction 2026-12-16 (QA caught it, ruling `2026-12-16-0737-…-ruling-night-20261215-noise-hum-sky.md`): every row is now
+read over the night's own hours (3-hourly Kp slots the run overlaps). Before, 11-28 and 12-11 to 12-13 had taken values
+from outside the night.
 
 - The 12-13 night had fewer signals (WSJT-X 30,306 decodes in 9.4 h, board 2026-12-14 14:35Z) and was geomagnetically
   **quiet**, so Kp alone does not explain that one. Say what the data shows; do not start from my reading.
