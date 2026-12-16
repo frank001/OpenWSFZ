@@ -793,6 +793,29 @@ input.palette-box[aria-invalid="true"] { border-color: var(--color-danger); }
   background: var(--color-muted);
 }
 
+/* ── Level and mains-hum read-out (NOISE-HUM, FR-187). Palette tokens only. ──────────────── */
+#noise-readout {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  cursor: default;
+  white-space: nowrap;
+}
+#noise-readout .noise-item { display: inline-flex; align-items: center; gap: 0.25rem; }
+#noise-readout .noise-label {
+  color: var(--color-muted);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+#noise-readout .noise-sep { color: var(--color-muted); }
+#noise-readout .noise-trend { width: 60px; height: 16px; flex-shrink: 0; }
+#noise-readout .noise-trend polyline { fill: none; stroke: var(--color-muted); stroke-width: 1; vector-effect: non-scaling-stroke; }
+/* The alert is the colour AND the text mark (the triangle in the value): never colour alone. */
+#noise-readout.noise-alert #noise-hum { color: var(--color-warning); font-weight: 600; }
+#noise-readout.noise-alert #noise-hum-trend polyline { stroke: var(--color-warning); }
+
 /* ── Decode status/toggle control — compact status-bar sizing (FR-017).
    Single button that is both the state indicator and the click target; see
    openspec/changes/decode-status-control-merge/design.md Decisions 1-3. ── */
@@ -1751,6 +1774,8 @@ select#dial-freq {
   /* The connection state keeps its coloured dot (::before); its word is clipped beside it. */
   #status-bar #ws-state { flex: 0 0 8px; width: 8px; height: 8px; gap: 0; overflow: hidden; white-space: nowrap; }
   #audio-indicator, #cycle-timer { gap: 0; }
+  /* NOISE-HUM: the two numbers and the alert mark stay; the trend lines go on a narrow screen. */
+  #noise-readout .noise-trend { display: none; }
   #status-bar #dial-freq {
     flex: 1 1 0; min-width: 44px; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }

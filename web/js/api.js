@@ -662,6 +662,16 @@ export function getDecodeFilter() {
 }
 
 /**
+ * GET /api/v1/noise/history  (NOISE-HUM, FR-187)
+ * The daemon's in-memory level and hum rows, oldest first, at most 240 (the last hour), so a connect or a reload
+ * shows the trend at once.
+ * @returns {Promise<object[]>}
+ */
+export function getNoiseHistory() {
+  return fetchJson('/api/v1/noise/history');
+}
+
+/**
  * POST /api/v1/decode-filter
  * Whole-object replace of the daemon's decode-panel filter state (decode-panel-filtering
  * capability). Daemon-owned, ephemeral, and shared across all connected clients — the response

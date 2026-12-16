@@ -71,6 +71,9 @@ namespace OpenWSFZ.Web;
 [JsonSerializable(typeof(RegionLookupResponse))]
 [JsonSerializable(typeof(DecodeFilterState))]
 [JsonSerializable(typeof(WsDecodeFilterMessage))]
+[JsonSerializable(typeof(NoiseLevelRow))]
+[JsonSerializable(typeof(List<NoiseLevelRow>))]
+[JsonSerializable(typeof(WsNoiseMessage))]
 [JsonSerializable(typeof(PskReporterConfig))]
 [JsonSerializable(typeof(PskReporterStatus))]
 [JsonSerializable(typeof(ExternalReportingConfig))]
@@ -414,6 +417,12 @@ public sealed record RegionLookupResponse(
 /// Wire format: <c>{"type":"decodeFilterChanged","payload":{"allowedEntities":null,...}}</c>
 /// </summary>
 internal sealed record WsDecodeFilterMessage(string Type, DecodeFilterState Payload);
+
+/// <summary>
+/// Envelope for <c>noise</c> WebSocket text frames (NOISE-HUM, FR-187): one per measured window, carrying the numbers of the window, the alert state after it and the baseline.
+/// Wire format: <c>{"type":"noise","payload":{"utc":"261215_201500","dialMhz":7.074,"levelDbfs":-46.3,...,"alert":false,"baseline":null,"humDb":18.2}}</c>
+/// </summary>
+internal sealed record WsNoiseMessage(string Type, NoiseLevelRow Payload);
 
 /// <summary>
 /// Response body for <c>POST /api/v1/ptt/test</c> (cat-tx-ptt, task 17.3, FR-057).

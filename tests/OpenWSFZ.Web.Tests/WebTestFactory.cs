@@ -83,6 +83,10 @@ public sealed class WebTestFactory : WebApplicationFactory<Program>
             services.RemoveAll<ICatController>();
             services.AddSingleton<ICatController>(CatController);
 
+            // NOISE-HUM (FR-187): the history endpoint reads this; tests set its rows.
+            services.RemoveAll<INoiseHistory>();
+            services.AddSingleton<INoiseHistory>(new NoiseHumApiTests.FakeHistory());
+
             // Restore NullAuthPolicy so tests are isolated from the operator's live
             // auth configuration.  PassphraseAuthPolicy (registered by Program.cs when
             // RemoteAccess is enabled in the live config) would reject all in-process
