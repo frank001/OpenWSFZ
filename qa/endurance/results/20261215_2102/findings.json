@@ -1,0 +1,44 @@
+{
+ "data_quality": {
+  "ok": false,
+  "n_files": 2395,
+  "n_errors": 0,
+  "format_consistent": true,
+  "clipping_file_count": 1,
+  "silent_file_count": 0,
+  "hot_file_count": 0,
+  "dbfs_median": -26.96239273941908,
+  "dbfs_mad": 0.8524661471650603,
+  "dbfs_range": [
+   -31.886877969411323,
+   -22.02114081160708
+  ]
+ },
+ "hum": {
+  "this_run_median_db": 18.68558645412925,
+  "control_median_db": 25.658510331833746,
+  "delta_db": -6.9729238777044955,
+  "verdict": "diverges from control by -7.0 dB -- investigate, do not assume chain-caused without more data"
+ },
+ "spur": {
+  "ran": true,
+  "material": true,
+  "top_freq_hz": 1410,
+  "top_count": 512,
+  "share_of_files": 0.21377870563674323,
+  "xref_tolerance_hz": 3.0,
+  "n_hits": 1162,
+  "distinct_messages": 112,
+  "top_message_share": 0.7796901893287436,
+  "snr_min": -30,
+  "snr_max": 31,
+  "verdict": "RESOLVED: real station traffic, not a hardware/decoder artefact"
+ },
+ "representative_file": "261216_011000.wav",
+ "spectral_trace_panels": [
+  "QUIET",
+  "TYPICAL",
+  "LOUD",
+  "SPUR-RESOLVED"
+ ]
+}

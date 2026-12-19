@@ -441,9 +441,12 @@ static void fuzz(int runs)
         if (st.n_rounds > 0) loop_runs++;
         int sum_rounds = 0;
         for (int r = 0; r <= FTZ_MAX_ROUNDS; r++) sum_rounds += st.rounds[r].n_results;
-        CHECK(sum_rounds == (rc > 0 ? rc : 0), "run %d: per-round results %d, total %d", run, sum_rounds, rc);
+        /* OSD rows (FTZ_TIER_OSD) are placed in round 0 but are not counted in st.rounds[].n_results (ftz_decoder.h, FTZ_TIER_OSD); count the others from tiers[]. */
+        int n_non_osd = 0;
+        for (int i = 0; i < rc; i++) if (tiers[i] != FTZ_TIER_OSD) n_non_osd++;
+        CHECK(sum_rounds == n_non_osd, "run %d: per-round results %d, non-OSD total %d (rc %d)", run, sum_rounds, n_non_osd, rc);
         for (int i = 0; i < rc; i++) CHECK(rounds[i] <= FTZ_MAX_ROUNDS && (i == 0 || rounds[i] >= rounds[i - 1]), "run %d: result %d has round %d after %d", run, i, rounds[i], i ? rounds[i - 1] : 0);
-        for (int i = 0; i < rc; i++) CHECK(tiers[i] <= FTZ_TIER_CQ, "run %d: result %d has tier %d", run, i, tiers[i]);
+        for (int i = 0; i < rc; i++) CHECK(tiers[i] <= FTZ_TIER_OSD, "run %d: result %d has tier %d (highest known tier is FTZ_TIER_OSD)", run, i, tiers[i]);
         for (int i = 0; i < rc; i++) CHECK(memchr(out[i].message, '\0', sizeof(out[i].message)) != NULL, "run %d: result %d not terminated", run, i);
         free(x);
         if (failures > 20) break;

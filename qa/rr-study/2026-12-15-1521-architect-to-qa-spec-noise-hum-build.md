@@ -126,6 +126,7 @@ One measurement per **full** window. Partial-pass windows (FR-131) are not measu
 
 1. `noise-levels.csv` exists beside ALL.TXT. Its row count equals the number of full windows (each ALL.TXT cycle stamp has a row; cycles with no decodes have rows too).
 2. **Live against report:** on the night's archived WAVs, `spectrum_scan.py`'s per-file `hum2_over_floor_db` and `dbfs` against the CSV's `hum100_db` and `level_dbfs` on matching stamps, all within 0.5 dB. If the archive's WAV boundaries differ from the decode window (they should not), report the share within 0.5 dB and the Architect reads it.
+   - **Ruling note (Architect, 2026-12-16, night 20261215_2102):** compare hum on absolute power, `hum + floor_db`, not hum over the floor. The archived WAV is 16-bit, so its floor sits near 37.5 dB while the live floor goes lower, and hum over the floor then differs by about 5 dB on identical samples. Level, FT8 band and absolute hum agreed within 0.14 dB.
 3. The count of `alert = 1` rows, and their times. On an ordinary night: expected zero or a handful. Any alert gets one line saying what the spectrum did then.
 4. Decode figures as the usual Section 4. Nothing should move; this build touches no decode.
 
