@@ -94,3 +94,4 @@ separately archived). Rows below `osd-sign-fix` give the merge date of the pull 
 | OSD-ACT | Only ordered-statistics rows that pass a live pair or grid test act; the rest are hidden by default (v1.21) | 2026-12-13 | ✅ merged |
 | decode path log | `decode-paths.csv` records which part of the decoder delivered each row (v1.22) | 2026-12-13 | ✅ merged |
 | OSD-RESCUE3 | An order-3 OSD on the rescue of strong candidates, on by default (v1.23) | 2026-12-14 | ✅ merged |
+| NOISE-HUM (#375) | Live capture level and mains-hum read-out with a hum alert, and `noise-levels.csv` beside ALL.TXT (v1.24) | 2026-12-16 | ✅ merged |
